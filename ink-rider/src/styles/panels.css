@@ -1,0 +1,44 @@
+/* The room panel, status, toolbars, menus and ride stats. */
+#hud { top:12px; left:12px; padding:8px 10px; max-width:220px; }
+#hud .roomRow { display:flex; align-items:center; gap:6px; }
+#vis { font-size:12px; color:var(--muted); }
+#playersBtn { display:flex; align-items:center; gap:4px; padding:2px 4px; margin:2px 0 0 -4px; border-radius:6px; font-size:12px; color:var(--muted); }
+#playersBtn::before { content:'▸'; font-size:10px; transition:transform .15s; }
+#playersBtn[aria-expanded="true"]::before { transform:rotate(90deg); }
+#code { font: 600 18px/1 ui-monospace, Menlo, monospace; letter-spacing:.12em; -webkit-user-select:all; user-select:all; cursor:text; }
+#copyCode { width:26px; height:26px; padding:0; display:grid; place-items:center; color:var(--muted); margin-left:-2px; }
+#copyCode svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+#players, #me { list-style:none; margin:4px 0 0; padding:0; }
+#players li, #me li { display:flex; align-items:center; gap:6px; padding:2px 0; }
+#players li.away { opacity:.45; }
+#players small, #me small { color:var(--muted); }
+.dot { width:10px; height:10px; border-radius:50%; flex:none; }
+#status { top:12px; right:12px; padding:6px 10px; font-size:12px; color:var(--muted); }
+#status b { color:var(--ink); }
+.bar { left:50%; transform:translateX(-50%); display:flex; gap:4px; padding:5px; border-radius:999px; }
+#tools { top:12px; }
+#ride { bottom:14px; }
+.sep { width:1px; background:var(--line); margin:4px 3px; }
+.bar button { width:40px; height:40px; padding:0; display:grid; place-items:center; }
+.bar svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.bar svg .f { fill:currentColor; stroke:none; }
+button { font:inherit; border:1px solid transparent; background:#fff; color:var(--ink); border-radius:999px;
+  padding:7px 12px; cursor:pointer; white-space:nowrap; }
+button:hover { background:#eee; }
+button.on { background:var(--accentBg); color:var(--accent); }
+button.go { background:#14532d; color:#fff; }
+button.pause { background:#92400e; color:#fff; }
+#more { display:none !important; }
+#moreMenu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:230px; }
+#moreMenu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:7px 10px; }
+#moreMenu svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+#moreMenu svg .f { fill:currentColor; stroke:none; }
+#moreMenu button.on { background:var(--accentBg); color:var(--accent); }
+#typeMenu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:260px; }
+#typeMenu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:6px 10px; white-space:normal; }
+#typeMenu i { width:24px; height:5px; border-radius:3px; flex:none; }
+#typeMenu small { display:block; color:var(--muted); font-size:11px; }
+#rideInfo { bottom:14px; left:12px; padding:7px 10px; font-size:12px; color:var(--muted); }
+#rideInfo b { color:var(--ink); font-variant-numeric: tabular-nums; }
+#rideInfo .keys { margin-top:3px; }
+kbd { font: 11px ui-monospace, Menlo, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; color:var(--ink); }

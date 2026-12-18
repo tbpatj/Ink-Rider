@@ -1,0 +1,29 @@
+/* Crash banner, lobby and map cards, toast. */
+#banner { position:fixed; left:50%; top:40%; transform:translate(-50%,-50%); padding:12px 18px; font-size:16px;
+  text-align:center; pointer-events:none; }
+#banner.tap { pointer-events:auto; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+#banner.tap:active { transform:translate(-50%,-50%) scale(.97); }
+#banner small { display:block; color:var(--muted); font-size:13px; margin-top:2px; }
+.overlay { position:fixed; inset:0; display:grid; place-items:center; background:rgba(255,255,255,.86); }
+.card { width:min(360px, calc(100vw - 32px)); padding:22px; position:relative; }
+.card.wide { width:min(560px, calc(100vw - 32px)); }
+.card h2 { margin:0 0 4px; font-size:22px; }
+.card p { margin:0 0 14px; color:var(--muted); }
+.card label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+.card input[type=text], textarea { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; }
+textarea { height:180px; font: 12px/1.4 ui-monospace, Menlo, monospace; resize:vertical; user-select:text; }
+/* iOS zooms into any field under 16px and stays zoomed; keep typed text at 16px. */
+.card input[type=text] { font-size:16px; }
+@media (pointer: coarse) { textarea { font-size:16px; } }
+.card .row { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.card .row > * { flex:1; }
+.card button { border-color:var(--line); border-radius:8px; }
+.card button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+.card .check { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:13px; margin-top:10px; }
+.filebtn { display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:8px;
+  padding:7px 12px; cursor:pointer; color:var(--ink) !important; font-size:14px !important; margin:0 !important; }
+.err { color:#991b1b; min-height:1.2em; margin-top:10px; font-size:13px; }
+.or { text-align:center; color:var(--muted); font-size:12px; margin:14px 0 2px; }
+#toast { position:fixed; left:50%; top:62px; transform:translateX(-50%); background:var(--ink); color:#fff;
+  padding:7px 12px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
+#toast.show { opacity:.92; }

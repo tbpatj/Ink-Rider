@@ -1,0 +1,30 @@
+// Units are pixels and seconds; 50 px is a metre, as in the old version.
+
+/** Fixed physics step. */
+export const DT = 1 / 240;
+/** Gravity. */
+export const G = 1000;
+/** Speed limit for any point. */
+export const MAX_V = 2400;
+/** Air drag per step. */
+export const AIR = 0.99996;
+/** Constraint and collision passes per step. */
+export const ITER = 4;
+/** Rolling resistance per step. */
+export const ROLL = 0.99996;
+/** Friction for anything that is not a wheel. */
+export const RUB = 0.08;
+/** Restitution off normal lines. */
+export const BOUNCE = 0.05;
+/** Fastest a lean can spin the vehicle, rad/s. */
+export const MAX_SPIN = 7.5;
+
+// Special lines.
+export const BOOST = 2200;
+export const STICK = 2600;
+export const STICK_REACH = 10;
+export const BOUNCY = 1;
+export const POP = 450;
+
+/** 50 px is a metre: px/step to km/h. */
+export const PX_PER_METRE = 50;

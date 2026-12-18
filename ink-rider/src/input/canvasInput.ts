@@ -1,0 +1,128 @@
+// Mouse, pen and touch on the canvas: draw, erase, pan, pinch and wheel zoom.
+//
+// Touch: one finger draws (or erases, or pans with the pan tool). A second
+// finger turns it into a pinch: zoom and pan with both, take back whatever the
+// first finger had started, and draw nothing until every finger is up.
+import { canvas } from '../dom';
+import { cancelStroke, editor, eraseAt, newSeg, snap } from '../editor/editor';
+import { flush } from '../net/sync';
+import { cam, clampZoom, toWorld, view } from '../render/camera';
+import { room } from '../state';
+import { closeMenus } from '../ui/rideUi';
+import type { Vec } from '../util/math';
+
+/** Freehand adds a segment once the pointer is this far (squared, ~14 px) from the last. */
+const FREEHAND_STEP2 = 200;
+/** Shortest segment kept when a stroke ends (squared): straight lines, freehand. */
+const MIN_STRAIGHT2 = 50;
+const MIN_FREEHAND2 = 16;
+
+let panning: { sx: number; sy: number; cx: number; cy: number } | null = null;
+let eraseHeld = false;
+const touches = new Map<number, Vec>(); // pointerId -> screen position
+let pinch: { d0: number; zoom0: number; world: Vec } | null = null; // while two fingers are (or were) down
+
+function touchMid(): Vec & { d: number } {
+  const [a, b] = [...touches.values()];
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+}
+
+function startPinch(): void {
+  cancelStroke(); // take back the first finger's stroke
+  panning = null;
+  eraseHeld = false;
+  editor.pointer.snap = null;
+  const m = touchMid();
+  pinch = { d0: m.d, zoom0: cam.zoom, world: toWorld(m.x, m.y) };
+  cam.follow = false;
+}
+
+function movePinch(p: NonNullable<typeof pinch>): void {
+  if (touches.size < 2) return;
+  const m = touchMid();
+  cam.zoom = clampZoom(p.zoom0 * m.d / p.d0);
+  cam.x = p.world.x - (m.x - view.w / 2) / cam.zoom; // keep the pinched spot under the fingers
+  cam.y = p.world.y - (m.y - view.h / 2) / cam.zoom;
+}
+
+function onPointerDown(e: PointerEvent): void {
+  canvas.setPointerCapture(e.pointerId);
+  closeMenus();
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size >= 2) { if (touches.size === 2) startPinch(); return; }
+    if (pinch) return;
+  }
+  const w = toWorld(e.clientX, e.clientY);
+  if (editor.tool === 'pan' || e.button === 1 || e.button === 2) {
+    panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
+    cam.follow = false;
+    return;
+  }
+  if (!room.code) return;
+  if (editor.tool === 'erase') { eraseHeld = true; eraseAt(w.x, w.y); return; }
+  const p = snap(w);
+  editor.stroke = { start: { x: p.x, y: p.y }, last: { x: p.x, y: p.y }, straight: editor.tool === 'line', ids: [] };
+}
+
+function onPointerMove(e: PointerEvent): void {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch) { movePinch(pinch); return; }
+  const w = toWorld(e.clientX, e.clientY), pointer = editor.pointer, stroke = editor.stroke;
+  pointer.inside = true;
+  if (panning) {
+    cam.x = panning.cx - (e.clientX - panning.sx) / cam.zoom;
+    cam.y = panning.cy - (e.clientY - panning.sy) / cam.zoom;
+    return;
+  }
+  const p = snap(w, stroke?.straight ? stroke.start : null);
+  pointer.wx = p.x; pointer.wy = p.y; pointer.snap = p.snapped ? p : null; pointer.dirty = true;
+  if (eraseHeld) { eraseAt(w.x, w.y); return; }
+  if (!stroke || stroke.straight) return;
+  // Freehand: a new segment every ~14 px, like the old version.
+  if ((w.x - stroke.last.x) ** 2 + (w.y - stroke.last.y) ** 2 >= FREEHAND_STEP2) {
+    newSeg(stroke.last, w);
+    stroke.last = { x: w.x, y: w.y };
+  }
+}
+
+function onPointerEnd(e: PointerEvent): void {
+  if (touches.delete(e.pointerId) && pinch) {
+    if (!touches.size) pinch = null;
+    return; // fingers lifting after a pinch never draw
+  }
+  if (pinch) return;
+  panning = null;
+  eraseHeld = false;
+  const stroke = editor.stroke;
+  if (stroke) {
+    const end = snap(toWorld(e.clientX, e.clientY), stroke.straight ? stroke.start : null);
+    const from = stroke.straight ? stroke.start : stroke.last;
+    const min = stroke.straight ? MIN_STRAIGHT2 : MIN_FREEHAND2;
+    if ((end.x - from.x) ** 2 + (end.y - from.y) ** 2 >= min) newSeg(from, end);
+    editor.stroke = null;
+    flush();
+  }
+}
+
+function onWheel(e: WheelEvent): void {
+  e.preventDefault();
+  if (panning) return; // a nudged wheel while middle-dragging should not zoom
+  const before = toWorld(e.clientX, e.clientY);
+  cam.zoom = clampZoom(cam.zoom * Math.exp(-e.deltaY * 0.0015));
+  const after = toWorld(e.clientX, e.clientY);
+  cam.x += before.x - after.x; cam.y += before.y - after.y;
+}
+
+export function initCanvasInput(): void {
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Middle button: no autoscroll (it sends scrolls, which would zoom) and no paste.
+  canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerEnd);
+  canvas.addEventListener('pointercancel', onPointerEnd);
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') editor.pointer.inside = false; });
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+}

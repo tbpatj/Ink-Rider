@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Ink Rider</title>
+<!--
+  Ink Rider: draw a track together and ride it on a bike, live, with everyone
+  else riding at the same time.
+
+  A port of the linerider game from ws-game-server / ws-game-client, rebuilt
+  for /api/rooms. The source is in src/; `pnpm build` makes this page into one
+  self-contained dist/index.html. Upload that as files/games/ink-rider/index.html
+  and open /games/ink-rider (or ?room=CODE to join).
+
+  What changed from the old version:
+    - No Pixi or planck: a canvas renderer and a small point-and-spring physics
+      engine (Verlet integration), so the whole game builds to one small file.
+    - The vehicle controller drives like the classic browser bike games:
+      gas, brake, lean, turn around, and a crash when your head hits a line.
+      The old car is the Truck. The capsule and the gamepad rocket are gone.
+    - The server no longer keeps the track. Every player holds it; a new
+      player asks the room's host, who sends it in chunks under the 16 KB limit.
+
+  Room messages (inside the room's {t:'msg', d:{k, ...}}):
+    add    {s:[[id,x1,y1,x2,y2,by,type], ...]}  new segments (freehand is batched);
+                                            type is a LINE_TYPES key, left out for 'n'
+    erase  {ids:[...]}                      segments removed
+    clear  {}                               the sender's own segments removed
+    need   {}                               to the host: please send the track
+    state  {s:[...]}                        the track, in chunks
+    load   {s:[...], first}                 a loaded map; first chunk resets
+    cur    {x, y}                           cursor, about 20 a second
+    pose   {v, d, c, z, q:[x,y,...]}        your vehicle, about 20 a second: the first
+                                            point in world units, the rest relative to it
+  Maps import and export in the old .wsgame format: {chunks:{0:{id:{id,from,to}}}},
+  with a "type" on lines that are not plain track.
+-->
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="panel" hidden>
+  <div class="roomRow"><span id="vis"></span> <span id="code"></span><button id="copyCode" data-icon="copy" title="Copy the link to this room"></button></div>
+  <ul id="me"></ul>
+  <button id="playersBtn" aria-expanded="false" hidden></button>
+  <ul id="players" hidden></ul>
+</div>
+
+<div id="status" class="panel">Not connected</div>
+
+<div id="tools" class="panel bar" hidden>
+  <button data-tool="pan" data-icon="pan" title="Pan (1). Middle- or right-drag also pans."></button>
+  <button data-tool="draw" data-icon="draw" class="on" title="Draw freehand (2)"></button>
+  <button data-tool="line" data-icon="line" title="Straight line (3)"></button>
+  <button data-tool="erase" data-icon="erase" title="Erase (4)"></button>
+  <button id="typeBtn" data-icon="ltype" title="Line type: Track (T)"></button>
+  <span class="sep"></span>
+  <button id="snap" data-icon="snap" class="on" title="Snap to line ends"></button>
+  <button id="axis" data-icon="axis" title="Axis snap: straight lines go horizontal or vertical"></button>
+  <span class="sep"></span>
+  <button id="mapBtn" data-icon="map" title="Save or load a map"></button>
+  <button id="clear" data-icon="trash" title="Clear the lines you drew"></button>
+  <button id="more" data-icon="menu" title="More"></button>
+</div>
+<div id="moreMenu" class="panel menu" hidden></div>
+
+<div id="typeMenu" class="panel" hidden></div>
+
+<div id="ride" class="panel bar" hidden>
+  <button id="play" data-icon="play" class="go" title="Ride (Space)"></button>
+  <button id="restart" data-icon="restart" title="Restart at the flag (Enter)"></button>
+  <button id="vehicle" data-icon="bike" title="Vehicle: Bike (V to switch)"></button>
+</div>
+
+<div id="rideInfo" class="panel" hidden>
+  <div><b id="rTime">0.0</b> s · <b id="rSpeed">0</b> km/h · crashes <b id="rCrash">0</b></div>
+  <div class="keys"><kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> pause <kbd>Enter</kbd> restart</div>
+</div>
+
+<div id="banner" class="panel" hidden></div>
+
+<div id="touch" hidden>
+  <div class="lr"><button data-key="left" aria-label="Lean back">◀</button><button data-key="right" aria-label="Lean forward">▶</button></div>
+  <div class="act"><button data-key="turn" aria-label="Turn around">⇄</button><button data-key="gas" aria-label="Gas">▲</button><button data-key="brake" aria-label="Brake">▼</button></div>
+</div>
+
+<div id="lobby" class="overlay">
+  <div class="card panel">
+    <h2>Ink Rider</h2>
+    <p>Draw a track together and ride it at the same time.</p>
+    <label for="name">Your name</label>
+    <input id="name" type="text" maxlength="32" placeholder="Rider" autocomplete="off">
+    <div id="joinRow" class="row" hidden><button id="joinLink" class="on"></button></div>
+    <div id="createBox">
+      <label class="check"><input id="public" type="checkbox" checked> List this room on /rooms</label>
+      <div class="row"><button id="create" class="on">Create a room</button></div>
+      <div class="or">or join with a code</div>
+      <div class="row"><input id="joinCode" type="text" maxlength="8" placeholder="K7QXM" autocomplete="off"><button id="join">Join</button></div>
+    </div>
+    <div id="err" class="err"></div>
+  </div>
+</div>
+
+<div id="mapBox" class="overlay" hidden>
+  <div class="card panel wide">
+    <h2>Map</h2>
+    <p>Copy this text to keep the track. To load one, paste a map (old <code>.wsgame</code> files work too) or open a file, then load it. Loading replaces the track for everyone in the room.</p>
+    <textarea id="mapText" spellcheck="false"></textarea>
+    <div class="row">
+      <button id="mapCopy">Copy</button>
+      <label class="filebtn">Open file<input id="mapFile" type="file" accept=".wsgame,.json,application/json" hidden></label>
+      <button id="mapLoad" class="on">Load for everyone</button>
+      <button id="mapClose">Close</button>
+    </div>
+    <div id="mapErr" class="err"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

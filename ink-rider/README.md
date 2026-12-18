@@ -1,0 +1,55 @@
+# Ink Rider
+
+Draw a track together and ride it live on a bike, scooter, skateboard,
+wheelchair or truck, with everyone else in the room riding at the same time.
+
+The source is TypeScript in `src/`. [Vite](https://vite.dev) with
+[`vite-plugin-singlefile`](https://github.com/richardtallent/vite-plugin-singlefile)
+builds it into one self-contained `dist/index.html` (all JS and CSS inlined),
+which is what the portfolio site serves.
+
+## Commands
+
+```bash
+pnpm install     # once
+pnpm dev         # http://localhost:5173, with a local mock rooms server
+pnpm build       # typecheck, then build dist/index.html
+pnpm preview     # serve the built file (mock rooms server included)
+pnpm typecheck
+```
+
+`pnpm dev` and `pnpm preview` include `dev/mockRooms.ts`, a stand-in for the
+site's `/api/rooms` server, so the game is playable on its own. Open a second
+tab with `?room=CODE` to play against yourself. The mock is never part of the
+build.
+
+## Publishing
+
+Upload `dist/index.html` as `files/games/ink-rider/index.html` on the site.
+To try it in the portfolio's dev server, copy it there:
+
+```bash
+pnpm build && mkdir -p ../../portfolio/luebke/files/games/ink-rider && cp dist/index.html ../../portfolio/luebke/files/games/ink-rider/
+```
+
+## Layout
+
+```
+index.html            markup, and the room protocol in the header comment
+src/main.ts           starts everything, in a fixed order (see the comment there)
+src/config.ts         game id, start point, limits
+src/state.ts          the room: who we are, the host, the other players
+src/track/            segments + spatial grid, line types, wire format, .wsgame maps
+src/physics/          Verlet points and sticks, vehicles, crash ragdoll, rider joints
+src/game/ride.ts      the player's ride: spawn, play/pause/restart, fixed-step loop
+src/net/              socket + reconnect, server/room messages, sending, other players
+src/editor/editor.ts  drawing, erasing, snapping
+src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch buttons
+src/render/           camera, frame loop, track, vehicles, riders, cursors
+src/ui/               lobby, room panel, toolbar, ride controls, map card, icons, toast
+src/styles/           CSS, split in its original cascade order
+dev/mockRooms.ts      dev-only rooms server
+```
+
+Modules have no side effects on import; `main.ts` calls each `init*()` in
+order. Physics, track and geometry code never touches the DOM or network.

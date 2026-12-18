@@ -1,0 +1,130 @@
+// What the rooms server and the other players tell us.
+//
+// Room messages, inside the server's {t:'msg', d:{k, ...}}:
+//   add    {s:[[id,x1,y1,x2,y2,by,type], ...]}  new segments (freehand is batched);
+//                                           type is a LINE_TYPES key, left out for 'n'
+//   erase  {ids:[...]}                      segments removed
+//   clear  {}                               the sender's own segments removed
+//   need   {}                               to the host: please send the track
+//   state  {s:[...]}                        the track, in chunks
+//   load   {s:[...], first}                 a loaded map; first chunk resets
+//   cur    {x, y}                           cursor, about 20 a second
+//   pose   {v, d, c, z, q:[x,y,...]}        your vehicle, about 20 a second
+import { game, spawn } from '../game/ride';
+import { room, nameOf } from '../state';
+import { addSeg, clearSegs, removeSeg, segs } from '../track/track';
+import { parseSeg } from '../track/wire';
+import { renderHud } from '../ui/hud';
+import { hideLobby } from '../ui/lobby';
+import { toast } from '../ui/toast';
+import { announceRoom } from './embed';
+import { onCursor, onPose } from './remote';
+import { gameMsg, net, startPinging } from './socket';
+import { sendPose, sendState, sync } from './sync';
+
+interface PeerInfo {
+  id: string;
+  name: string;
+  away?: boolean;
+}
+
+/** Server messages (docs/WEBRTC_PLAN.md in the portfolio repo). */
+export type ServerMessage =
+  | { t: 'welcome'; you: string; host: string; room: string; public: boolean; resume: string; peers: PeerInfo[] }
+  | { t: 'join'; peer: PeerInfo }
+  | { t: 'leave'; id: string; host: string }
+  | { t: 'away' | 'back' | 'host'; id: string }
+  | { t: 'msg'; from: string; d?: Record<string, unknown> }
+  | { t: 'pong'; n: number; now: number }
+  | { t: 'throttled'; dropped?: number };
+
+export function onMessage(m: ServerMessage): void {
+  switch (m.t) {
+    case 'welcome': {
+      const sameRoom = room.code === m.room && room.me === m.you;
+      room.me = m.you; room.host = m.host; room.code = m.room; room.isPublic = m.public; net.resume = m.resume;
+      net.wantCode = m.room;
+      net.retries = 0;
+      room.peers.clear();
+      for (const p of m.peers) room.peers.set(p.id, { name: p.name, away: !!p.away });
+      hideLobby();
+      announceRoom();
+      startPinging();
+      if (room.host !== room.me) gameMsg({ k: 'need' }, room.host);
+      else if (!sameRoom && segs.size && m.peers.length) sendState();
+      if (!game.ride) spawn(game.vehicle, true);
+      sendPose();
+      toast(m.peers.length ? `Joined room ${m.room}` : `Room ${m.room} is ready. Share the code!`);
+      break;
+    }
+    case 'join': {
+      const id = m.peer.id;
+      room.peers.set(id, { name: m.peer.name, away: false });
+      toast(`${m.peer.name || 'Someone'} joined`);
+      setTimeout(() => sendPose(id), 200); // so they see where we are
+      break;
+    }
+    case 'leave':
+      toast(`${nameOf(m.id)} left`);
+      room.peers.delete(m.id);
+      room.host = m.host;
+      break;
+    case 'away': { const p = room.peers.get(m.id); if (p) p.away = true; break; }
+    case 'back': { const p = room.peers.get(m.id); if (p) p.away = false; break; }
+    case 'host':
+      room.host = m.id;
+      if (m.id === room.me) toast('You are the host now');
+      break;
+    case 'msg':
+      onGameMessage(m.from, m.d || {});
+      break;
+    case 'pong': {
+      const now = Date.now();
+      net.rtt = now - m.n;
+      net.clockOffset = m.now - (m.n + now) / 2;
+      break;
+    }
+    case 'throttled':
+      sync.sendMs = Math.min(400, sync.sendMs * 2);
+      break;
+  }
+  renderHud();
+}
+
+/** Add every sane segment in a list from the wire. */
+function addWireSegs(list: unknown, from: string): void {
+  for (const a of (list as unknown[]) || []) {
+    const s = parseSeg(a, from);
+    if (s) addSeg(s);
+  }
+}
+
+function onGameMessage(from: string, d: Record<string, unknown>): void {
+  switch (d.k) {
+    case 'add':
+      addWireSegs(d.s, from);
+      break;
+    case 'erase':
+      for (const id of (d.ids as string[]) || []) removeSeg(id);
+      break;
+    case 'clear':
+      for (const [id, s] of segs) if (s.by === from) removeSeg(id);
+      break;
+    case 'need':
+      if (room.host === room.me) sendState(from);
+      break;
+    case 'state':
+      addWireSegs(d.s, from);
+      break;
+    case 'load':
+      if (d.first) { clearSegs(); toast(`${nameOf(from)} loaded a map`); }
+      addWireSegs(d.s, from);
+      break;
+    case 'cur':
+      onCursor(from, d);
+      break;
+    case 'pose':
+      onPose(from, d);
+      break;
+  }
+}

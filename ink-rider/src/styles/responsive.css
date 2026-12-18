@@ -1,0 +1,13 @@
+/* Phones, portrait or landscape: toolbar at the bottom with the rarer tools
+   in the menu; the room card top left, ride stats top right. */
+@media (max-width:720px), (max-height:500px) {
+  #hud { top:calc(8px + env(safe-area-inset-top)); left:calc(8px + env(safe-area-inset-left)); max-width:170px; font-size:12px; }
+  #status, #rideInfo .keys { display:none; }
+  #tools { top:auto; bottom:calc(60px + env(safe-area-inset-bottom)); }
+  #ride { bottom:calc(10px + env(safe-area-inset-bottom)); }
+  .bar button { width:38px; height:38px; } .bar svg { width:21px; height:21px; }
+  #tools #snap, #tools #axis, #tools #mapBtn, #tools #clear, #tools .sep { display:none; }
+  #more { display:grid !important; }
+  #typeMenu, #moreMenu { top:auto; bottom:calc(112px + env(safe-area-inset-bottom)); }
+  #rideInfo { bottom:auto; left:auto; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right)); }
+}

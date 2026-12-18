@@ -1,0 +1,41 @@
+// Ink Rider: draw a track together and ride it, live, with everyone else
+// riding at the same time. See index.html for the room protocol.
+//
+// Modules have no side effects when imported; everything starts here, in
+// this order. Timers that fire on the same tick run in the order they were
+// set up, which decides the order of outgoing messages, so keep it.
+import './styles/index.css';
+import { initBoundsLoop, initRideClock } from './game/ride';
+import { initCanvasInput } from './input/canvasInput';
+import { initKeyboard, initPageGuards, initTouchButtons } from './input/keyboard';
+import { initEmbed } from './net/embed';
+import { initCursorLoop, initFlushLoop, initPoseLoop, initSendRateEase } from './net/sync';
+import { initCamera } from './render/camera';
+import { startLoop } from './render/loop';
+import { initCopyCode, initPlayersToggle } from './ui/hud';
+import { initIcons } from './ui/icons';
+import { initLobby } from './ui/lobby';
+import { initMapDialog } from './ui/mapDialog';
+import { initRideButtons } from './ui/rideUi';
+import { initToolbar } from './ui/toolbar';
+
+initIcons();
+initCopyCode();
+initEmbed();
+initRideClock();
+initBoundsLoop();
+initPoseLoop();
+initPlayersToggle();
+initLobby();
+initRideButtons();
+initKeyboard();
+initTouchButtons();
+initPageGuards();
+initCamera();
+initToolbar();
+initFlushLoop();
+initCanvasInput();
+initCursorLoop();
+initSendRateEase();
+initMapDialog();
+startLoop();

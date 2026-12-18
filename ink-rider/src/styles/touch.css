@@ -1,0 +1,15 @@
+/* On-screen controls for touch screens while riding. */
+#touch { position:fixed; left:0; right:0; bottom:calc(18px + env(safe-area-inset-bottom)); display:flex; justify-content:space-between;
+  align-items:flex-end; padding:0 calc(18px + env(safe-area-inset-right)) 0 calc(18px + env(safe-area-inset-left)); pointer-events:none; }
+#touch .lr { display:flex; gap:12px; pointer-events:auto; }
+/* Gas above brake, turn-around to their left between them: a triangle. */
+#touch .act { display:grid; grid-template-columns:auto auto; gap:10px 12px; align-items:center; pointer-events:auto; }
+#touch .act [data-key=turn] { grid-column:1; grid-row:1 / span 2; width:54px; height:54px; font-size:20px; }
+#touch .act [data-key=gas] { grid-column:2; grid-row:1; }
+#touch .act [data-key=brake] { grid-column:2; grid-row:2; }
+#touch button { width:64px; height:64px; padding:0; border-radius:50%; font-size:22px; background:rgba(255,255,255,.9);
+  border:1px solid var(--line); box-shadow:0 2px 10px rgba(0,0,0,.08); }
+#touch button.held { background:var(--accentBg); color:var(--accent); }
+body.riding-touch #tools, body.riding-touch #hud, body.riding-touch #typeMenu, body.riding-touch #moreMenu,
+body.riding-touch #restart, body.riding-touch #vehicle, body.riding-touch #status { display:none !important; }
+body.riding-touch #ride { top:calc(8px + env(safe-area-inset-top)); bottom:auto; left:calc(8px + env(safe-area-inset-left)); transform:none; }
