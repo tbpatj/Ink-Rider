@@ -329,6 +329,9 @@ const mapReady = (): boolean => vs.mapLoad === 'ok';
 
 const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, killY: killY(), banner });
 
+/** No drawing or objects this close to the start or the finish while drawing: a clear run-up, a clean finish. */
+const KEEP_CLEAR = 150;
+
 /** This round's item, if we have one. */
 export const myItem = (): VsItem | null => (vs.item && vs.item.round === vs.round ? vs.item : null);
 
@@ -341,7 +344,7 @@ function drawingRules(): Partial<Rules> {
   const me = inRound(), it = me ? myItem() : null;
   // The objects run from the round's start (worked out from the shared deadline), as they will from "go".
   const clock = vs.deadline - FLYOVER_MS - vs.opts.drawS * 1000;
-  const r: Partial<Rules> = { ...baseRules(), draw: me && mapReady(), ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady, clock };
+  const r: Partial<Rules> = { ...baseRules(), draw: me && mapReady(), ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady, clock, keepClear: KEEP_CLEAR };
   if (it?.line) r.forceType = it.line;
   if (it?.obj) { r.draw = false; r.place = it.placed ? null : it.obj; r.onPlace = onPlaced; }
   // While the camera flies over the course (or the map is still coming), nothing yet.

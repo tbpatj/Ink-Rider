@@ -34,6 +34,11 @@ export interface Rules {
   forceType: LineTypeId | null;
   /** Putting down objects: free draw's object tool. */
   objects: boolean;
+  /**
+   * No new lines and no objects within this distance of the start and the
+   * finish (versus drawing); null for no such zone. Erase and replace still work there.
+   */
+  keepClear: number | null;
   /** The one object to put down now (a versus item), instead of drawing. */
   place: ObjKind | null;
   /** An object was put down (the versus item is used up). */
@@ -66,7 +71,7 @@ export interface Rules {
 }
 
 const FREE: Rules = {
-  draw: true, flags: true, lineTypes: true, forceType: null, objects: true, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
+  draw: true, flags: true, lineTypes: true, forceType: null, objects: true, keepClear: null, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
   onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null,
 };
 

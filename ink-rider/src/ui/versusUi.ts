@@ -120,6 +120,8 @@ export function syncVsUi(changed = false): void {
     $('inkFill').style.width = `${(100 * left) / max}%`;
     $('inkLeft').textContent = left < INK_EPS ? 'empty' : `${Math.round(left)} / ${max}`;
     $('ink').classList.toggle('low', left < max * 0.15);
+    // Full: the item's colours, as only a full bar can erase an object (or roll an item).
+    $('ink').classList.toggle('full', left >= max - INK_EPS);
   }
   // 3, 2, 1, GO.
   const cd = $('countdown');
@@ -161,7 +163,7 @@ function syncItem(): void {
     $('placeIcon').innerHTML = iconSvg('hazard');
     $('placeName').textContent = info.name;
     const waiting = [...vs.players].filter((id) => !vs.ready.has(id)).length;
-    $('placeHow').textContent = it.placed ? `Down! Waiting for ${waiting} more…` : `${info.how}. Not too close to a flag.`;
+    $('placeHow').textContent = it.placed ? `Down! Waiting for ${waiting} more…` : `${info.how}. Not near the start or the finish.`;
     $('placeBar').classList.toggle('done', it.placed);
   }
 }

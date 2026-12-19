@@ -38,3 +38,10 @@ textarea { height:180px; font: 12px/1.4 ui-monospace, Menlo, monospace; resize:v
 #toast { position:fixed; left:50%; top:62px; transform:translateX(-50%); background:var(--ink); color:#fff;
   padding:7px 12px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
 #toast.show { opacity:.92; }
+/* A tool's name, for a moment after tapping it (src/ui/tapTip.ts); a little arrow points at the button. */
+#tapTip { position:fixed; z-index:8; background:var(--ink); color:#fff; padding:5px 9px; border-radius:7px; font:600 12px/1.2 system-ui, sans-serif;
+  white-space:nowrap; pointer-events:none; opacity:0; transform:translateY(-3px); transition:opacity .15s, transform .15s; }
+#tapTip.above { transform:translateY(3px); }
+#tapTip.show { opacity:.94; transform:none; }
+#tapTip::before { content:''; position:absolute; left:calc(var(--ax, 50%) - 5px); top:-5px; border:5px solid transparent; border-top:0; border-bottom-color:var(--ink); }
+#tapTip.above::before { top:auto; bottom:-5px; border:5px solid transparent; border-bottom:0; border-top-color:var(--ink); }

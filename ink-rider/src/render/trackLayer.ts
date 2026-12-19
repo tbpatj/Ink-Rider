@@ -1,7 +1,7 @@
 // The world behind the riders: dot grid, flags, the track, and the preview
 // of the line being drawn.
 import { ctx } from '../dom';
-import { editor, inkClip, lineTypeNow, objBlocked, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
+import { clearClip, clearSpots, editor, lineTypeNow, objBlocked, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
 import { drawObjGhost } from './objects';
 import { rules } from '../mode/rules';
 import { game } from '../game/ride';
@@ -50,8 +50,22 @@ function finishFlag(f: Vec): void {
   ctx.strokeStyle = '#111'; ctx.lineWidth = 1 / cam.zoom; ctx.strokeRect(x0, y0, 4 * s, 3 * s);
 }
 
+/** The zones round the start and the finish where nothing new can go (versus drawing): shaded, dashed edge. */
+function drawKeepClear(): void {
+  if (!rules.keepClear) return; // the drawing phase, flyover included
+  ctx.lineWidth = 2 / cam.zoom;
+  ctx.setLineDash([8 / cam.zoom, 6 / cam.zoom]);
+  for (const f of clearSpots()) {
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(220,38,38,.06)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(220,38,38,.45)'; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
 /** Start, checkpoints (filled once you have passed them this run) and finish. */
 export function drawFlags(): void {
+  drawKeepClear();
   pennant(flags.start, '#16a34a', true);
   for (const c of flags.cps) pennant(c, '#2563eb', game.reached.has(c.id));
   if (flags.finish) finishFlag(flags.finish);
@@ -133,8 +147,16 @@ export function drawPreview(t: number): void {
     ctx.strokeStyle = LINE_TYPES[lineTypeNow()].color;
     ctx.globalAlpha = 0.6;
     ctx.lineWidth = 3;
-    const end = inkClip(stroke.start, { x: pointer.wx, y: pointer.wy }); // only as far as the ink goes
-    ctx.beginPath(); ctx.moveTo(stroke.start.x, stroke.start.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+    // Not in a keep-clear zone, and only as far as the ink goes.
+    let ink = rules.ink ? rules.ink.left : Infinity;
+    ctx.beginPath();
+    for (const [a, b] of clearClip(stroke.start, { x: pointer.wx, y: pointer.wy })) {
+      if (ink <= 0) break;
+      const l = Math.hypot(b.x - a.x, b.y - a.y), k = Math.min(1, ink / l);
+      ink -= l;
+      ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
+    }
+    ctx.stroke();
     ctx.globalAlpha = 1;
   }
   if (tool === 'replace' && pointer.inside && rules.draw) replacePreview(pointer.wx, pointer.wy);

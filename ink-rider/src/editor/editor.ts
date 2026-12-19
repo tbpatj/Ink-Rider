@@ -98,11 +98,98 @@ export function inkClip(a: Vec, b: Vec): Vec {
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
 }
 
+/** A keep-clear zone: round the start or the finish. */
+export interface ClearZone extends Vec { r: number }
+
+/** How far inside the zone's edge a map line's open end has to stay, so it can be drawn from. */
+const OPEN_END_GAP = 20;
+/** The smallest a zone gets. */
+const MIN_CLEAR = 40;
+
+/** Does a map line end at (x, y) with no other map line going on from it? */
+function openMapEnd(x: number, y: number): boolean {
+  const ends = new Set<Seg>(); // near() may visit a line more than once
+  near(x, y, 1, (s) => {
+    if (s.by === MAP_OWNER && ((Math.abs(s.x1 - x) < 0.5 && Math.abs(s.y1 - y) < 0.5) || (Math.abs(s.x2 - x) < 0.5 && Math.abs(s.y2 - y) < 0.5))) ends.add(s);
+  });
+  return ends.size <= 1;
+}
+
+/**
+ * The zones rules.keepClear keeps free of new lines and objects: round the
+ * start and the finish, each shrunk to stay short of the nearest open end of
+ * a map line, so a short start ledge or finish island can still be drawn onto.
+ */
+export function clearSpots(): ClearZone[] {
+  const R = rules.keepClear;
+  if (!R) return [];
+  return [flags.start, ...(flags.finish ? [flags.finish] : [])].map((f) => {
+    let r = R;
+    near(f.x, f.y, R, (s) => {
+      if (s.by !== MAP_OWNER) return;
+      for (const [x, y] of [[s.x1, s.y1], [s.x2, s.y2]]) {
+        const d = Math.hypot(x - f.x, y - f.y);
+        if (d < R && d - OPEN_END_GAP < r && openMapEnd(x, y)) r = Math.max(MIN_CLEAR, d - OPEN_END_GAP);
+      }
+    });
+    return { x: f.x, y: f.y, r };
+  });
+}
+
+/**
+ * The pieces of the line from a to b that lie outside every keep-clear zone,
+ * in order (none if it is all inside one). The line itself without zones.
+ */
+export function clearClip(a: Vec, b: Vec): [Vec, Vec][] {
+  const spots = clearSpots();
+  if (!spots.length) return [[a, b]];
+  const dx = b.x - a.x, dy = b.y - a.y, A = dx * dx + dy * dy;
+  // Where along the line (0..1) it is inside each zone.
+  const inside: [number, number][] = [];
+  for (const f of spots) {
+    const fx = a.x - f.x, fy = a.y - f.y, C = fx * fx + fy * fy - f.r * f.r;
+    if (A < 1e-9) { if (C < 0) return []; continue; }
+    const B = fx * dx + fy * dy, disc = B * B - A * C;
+    if (disc <= 0) continue;
+    const q = Math.sqrt(disc), t0 = (-B - q) / A, t1 = (-B + q) / A;
+    if (t1 > 0 && t0 < 1) inside.push([Math.max(0, t0), Math.min(1, t1)]);
+  }
+  if (!inside.length) return [[a, b]];
+  inside.sort((p, q) => p[0] - q[0]);
+  const at = (t: number): Vec => ({ x: a.x + dx * t, y: a.y + dy * t });
+  const out: [Vec, Vec][] = [];
+  let from = 0;
+  for (const [t0, t1] of inside) {
+    if (t0 > from + 1e-6) out.push([at(from), at(t0)]);
+    from = Math.max(from, t1);
+  }
+  if (from < 1 - 1e-6) out.push([at(from), b]);
+  return out;
+}
+
+let clearToastAt = 0;
+
+/** Say (now and then, not every segment) that lines can't go here. */
+function clearToast(): void {
+  const now = performance.now();
+  if (now - clearToastAt < 2500) return;
+  clearToastAt = now;
+  toast('No drawing near the start or the finish');
+}
+
 /**
  * Add one of our own segments from a to b, to be sent with the next flush.
- * With an ink limit it is cut short to the ink left (none left: nothing added).
+ * With an ink limit it is cut short to the ink left (none left: nothing added);
+ * a keep-clear zone cuts it too.
  */
 export function newSeg(a: Vec, b: Vec): void {
+  const pieces = clearClip(a, b);
+  if (pieces.length !== 1 || pieces[0][0] !== a || pieces[0][1] !== b) clearToast();
+  for (const [p, q] of pieces) if ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 >= 1) addOwnSeg(p, q);
+}
+
+/** newSeg for one piece outside the keep-clear zones. */
+function addOwnSeg(a: Vec, b: Vec): void {
   if (segs.size >= MAX_SEGS) { toast('The track is full'); return; }
   if (!hasInk()) return;
   b = inkClip(a, b);
@@ -247,6 +334,8 @@ export function objBlocked(o: Obj): string | null {
   if (o.kind === 'plat') for (const [x, y] of [[o.x1, o.y1], [o.x2, o.y2]]) reach.push({ x: x - PLAT_LEN / 2, y }, { x: x + PLAT_LEN / 2, y });
   const near = (f: Vec): boolean => objDist2(o, f.x, f.y) < FLAG_CLEAR ** 2 || reach.some((p) => (p.x - f.x) ** 2 + (p.y - f.y) ** 2 < FLAG_CLEAR ** 2);
   if ([flags.start, ...flags.cps, ...(flags.finish ? [flags.finish] : [])].some(near)) return 'Too close to a flag';
+  // The keep-clear zones reach further than that.
+  if (clearSpots().some((f) => objDist2(o, f.x, f.y) < f.r * f.r || reach.some((p) => (p.x - f.x) ** 2 + (p.y - f.y) ** 2 < f.r * f.r))) return 'Too close to the start or the finish';
   return null;
 }
 

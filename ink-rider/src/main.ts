@@ -25,6 +25,7 @@ import { initMenuUi } from './ui/menuUi';
 import { initPicker } from './ui/picker';
 import { initRaceUi } from './ui/raceUi';
 import { initRideButtons } from './ui/rideUi';
+import { initTapTips } from './ui/tapTip';
 import { initToolbar } from './ui/toolbar';
 import { initVersusUi } from './ui/versusUi';
 
@@ -42,6 +43,7 @@ initTouchButtons();
 initPageGuards();
 initCamera();
 initToolbar();
+initTapTips();
 initFlushLoop();
 initCanvasInput();
 initCursorLoop();
