@@ -173,10 +173,11 @@ function checkFlags(b: Ride): void {
     if (game.reached.has(c.id) || !near(c)) continue;
     game.reached.add(c.id);
     game.saved = { id: c.id, gx: b.gx, gy: b.gy, t: b.t, dir: b.dir };
-    toast(`Checkpoint ${game.reached.size} of ${flags.cps.length} saved`);
+    if (rules.onCheckpoint) rules.onCheckpoint(c.id);
+    else toast(`Checkpoint ${game.reached.size} of ${flags.cps.length} saved`);
     updateRideUi();
   }
-  if (flags.finish && near(flags.finish)) {
+  if (flags.finish && near(flags.finish) && (!rules.canFinish || rules.canFinish())) {
     game.finished = true;
     if (rules.onFinish) rules.onFinish(b);
     else {

@@ -53,8 +53,12 @@ export interface Rules {
   clock: number | null;
   /** Instead of the usual finish toast and message. */
   onFinish: ((ride: Ride) => void) | null;
-  /** Fell out of bounds. */
+  /** Fell out of bounds (versus: out of the round; race: back to the last checkpoint). */
   onLost: (() => void) | null;
+  /** Does crossing the finish count now? Null: always (race mode asks for every checkpoint first). */
+  canFinish: (() => boolean) | null;
+  /** Passed a checkpoint (its id), each time. */
+  onCheckpoint: ((id: string) => void) | null;
   /** The ink ran out. */
   onInkOut: (() => void) | null;
   /** The crash/lost/finish banner text, instead of the usual. */
@@ -63,7 +67,7 @@ export interface Rules {
 
 const FREE: Rules = {
   draw: true, flags: true, lineTypes: true, forceType: null, objects: true, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
-  onFinish: null, onLost: null, onInkOut: null, banner: null,
+  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null,
 };
 
 export const rules: Rules = { ...FREE };

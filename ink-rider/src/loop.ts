@@ -12,9 +12,11 @@ import { cameraTarget, game, ridePose, simulate } from './game/ride';
 import { cam, followTarget, rotFor, turnTowards } from './render/camera';
 import { settings } from './settings';
 import { render } from './render/scene';
+import { raceSpectateTarget, tickRace } from './mode/race';
 import { spectateTarget, tickVs } from './mode/versus';
 import { renderPicker } from './ui/picker';
 import { syncRideUi } from './ui/rideUi';
+import { syncRaceUi } from './ui/raceUi';
 import { syncVsUi } from './ui/versusUi';
 
 /** Longest frame we catch up on; after a stall the game just runs slower. */
@@ -26,11 +28,12 @@ function frame(now: number): void {
   const dt = Math.min(Math.max(0, (now - last) / 1000), MAX_FRAME);
   last = now;
   tickVs();
+  tickRace();
   const alpha = simulate(dt);
   const pose = ridePose(alpha);
   const ride = game.ride;
-  // Versus, done or sat out: watch someone else, level.
-  const watch = spectateTarget();
+  // Versus or race, done or sat out: watch someone else, level.
+  const watch = spectateTarget() ?? raceSpectateTarget();
   if (watch) {
     if (cam.follow) followTarget(watch, dt);
     turnTowards(0, dt);
@@ -44,6 +47,7 @@ function frame(now: number): void {
   render(pose, alpha);
   syncRideUi();
   syncVsUi();
+  syncRaceUi();
   renderPicker();
   requestAnimationFrame(frame);
 }

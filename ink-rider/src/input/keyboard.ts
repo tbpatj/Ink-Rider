@@ -3,6 +3,7 @@
 import { $ } from '../dom';
 import { cycleVehicle, game, isOver, restart, toCheckpoint, toggleOnion, togglePlay, turn } from '../game/ride';
 import type { Controls } from '../physics/body';
+import { cycleFollow, raceSpectating } from '../mode/race';
 import { rules } from '../mode/rules';
 import { skipOffered, voteSkip } from '../net/skipVote';
 import { room } from '../state';
@@ -29,6 +30,8 @@ function onKeyDown(e: KeyboardEvent): void {
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && skipOffered()) { e.preventDefault(); if (!e.repeat) voteSkip(); return; }
   // On a menu screen only V (the vehicle) does anything.
   if (!$('menu').hidden) { if (e.code === 'KeyV' && !e.repeat) cycleVehicle(); return; }
+  // Watching a race: ← and → pick who.
+  if (raceSpectating() && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); cycleFollow(e.code === 'ArrowLeft' ? -1 : 1); return; }
   const key = KEYMAP[e.code];
   if (key) { game.keys[key] = true; e.preventDefault(); return; }
   if (e.repeat) return;

@@ -3,8 +3,12 @@
 // menu's hover, and everyone else sees that button outlined.
 import { $ } from '../dom';
 import { MAPS, type BuiltinMap } from '../maps';
+import { CUSTOM_MAP, RACE_MAPS } from '../maps/race';
+import { RACE_CHOICES } from '../mode/race';
+import { flags } from '../track/flags';
+import { segs } from '../track/track';
 import { iconSvg } from './icons';
-import { chooseFreeDraw, chooseVersusStart, go, menu, menuEvents, setHover, setOpt } from '../mode/menu';
+import { chooseFreeDraw, chooseRaceStart, chooseVersusStart, go, menu, menuEvents, setHover, setOpt, setRaceOpt } from '../mode/menu';
 import { isHost, VS_CHOICES, vsEvents, type VsOpts } from '../mode/versus';
 import { nameOf, room } from '../state';
 import { layout } from './layout';
@@ -22,6 +26,7 @@ function mainMenu(): string {
     <p class="who">${isHost() ? 'You\'re the host: pick a game.' : `${hostName()} is picking a game…`}</p>
     <div class="modes">
       <button data-mid="versus" class="big"><b>Versus</b><small>Draw with a little ink, then race to the finish. Rounds of points.</small></button>
+      <button data-mid="race"><b>Race</b><small>Ride a big map against everyone, every checkpoint to the finish. No drawing.</small></button>
       <button data-mid="free"><b>Free draw</b><small>A blank canvas: draw together and ride</small></button>
       <button data-mid="load"><b>Load a map</b><small>Open a map file, then ride it in free draw</small></button>
     </div>
@@ -64,6 +69,29 @@ function versusMaps(settingsOpen: boolean): string {
     ${settingsOpen ? settingsPanel() : ''}`;
 }
 
+const mins = (s: number): string => `${s / 60} min`;
+
+function raceMaps(): string {
+  const o = menu.race, n = segs.size;
+  const tiles = RACE_MAPS.map((m) => `<button data-mid="rmap:${m.id}" class="${o.map === m.id ? 'on' : ''}">
+      <img src="${m.thumb}" alt="" draggable="false"><b>${esc(m.name)}</b><small>${esc(m.blurb)}</small></button>`).join('');
+  const custom = `<button data-mid="rcustom" class="custom${o.map === CUSTOM_MAP ? ' on' : ''}">
+      <span class="ph">${iconSvg('dots')}</span><b>Custom map</b>
+      <small>${n ? `The track in the room now (${n} lines). Load a map file to change it.` : 'Open a map file (or paste one) and load it for everyone'}</small></button>`;
+  const warn = o.map === CUSTOM_MAP && n > 0 && !flags.finish ? '<p class="warn">This track has no finish flag: the race ends on the time limit.</p>' : '';
+  const canStart = o.map !== CUSTOM_MAP || n > 0;
+  return `<h2>Race</h2>
+    <p>${isHost() ? 'Pick a map. Everyone rides it at once, through every checkpoint to the finish.' : `${hostName()} is picking a map…`}</p>
+    <div class="maps race">${tiles}${custom}</div>
+    <div class="setRow rounds"><div class="setLabel"><b>Time limit</b><small>The race ends after this, finished or not</small></div>${segRace()}</div>
+    ${warn}
+    <div class="row"><button data-mid="back">Back</button>${o.map === CUSTOM_MAP ? '<button data-mid="openmap">Load a map file</button>' : ''}<button data-mid="rstart" class="on"${canStart ? '' : ' disabled'}>Start</button></div>`;
+}
+
+const segRace = (): string =>
+  `<div class="seg">${RACE_CHOICES.limitS.map((v) =>
+    `<button data-mid="ropt:limitS:${v}" class="${menu.race.limitS === v ? 'on' : ''}">${mins(v)}</button>`).join('')}</div>`;
+
 function loadMap(): string {
   return isHost()
     ? `<h2>Load a map</h2><p>Paste a map or open a file in the map card, then load it for everyone.</p>
@@ -99,6 +127,7 @@ export function renderMenu(): void {
   if ($('menu').hidden) return;
   card.classList.toggle('remote', !isHost());
   card.innerHTML = s === 'main-menu:1' ? mainMenu() : s === 'versus:maps' || s === 'versus:settings' ? versusMaps(s === 'versus:settings') : s === 'load-map' ? loadMap()
+    : s === 'race:maps' ? raceMaps()
     : '<h2>Ink Rider</h2><p>Joining… waiting for the host.</p>';
   for (const c of card.querySelectorAll<HTMLCanvasElement>('canvas[data-thumb]')) {
     const m = MAPS.find((x) => x.id === c.dataset.thumb);
@@ -117,6 +146,12 @@ function act(mid: string): void {
   const [a, b, c] = mid.split(':');
   if (a === 'versus') go('versus:maps');
   else if (a === 'free') chooseFreeDraw();
+  else if (a === 'race') go('race:maps');
+  else if (a === 'rmap') setRaceOpt('map', b);
+  // The custom tile: race the track the room has, or load one if there is none.
+  else if (a === 'rcustom') { if (segs.size) setRaceOpt('map', CUSTOM_MAP); else openMapDialog(); }
+  else if (a === 'ropt' && b === 'limitS') setRaceOpt('limitS', Number(c));
+  else if (a === 'rstart') chooseRaceStart();
   else if (a === 'load') go('load-map');
   else if (a === 'settings') go(menu.screen === 'versus:settings' ? 'versus:maps' : 'versus:settings');
   else if (a === 'back') go('main-menu:1');

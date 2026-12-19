@@ -9,7 +9,8 @@ import { applyFlags, flagsMsg, resetFlags } from '../track/flags';
 import { exportMap, importMap, type ImportedMap } from '../track/mapFormat';
 import { addSeg, clearSegs, segs } from '../track/track';
 import { chunked } from '../track/wire';
-import { go, menu } from '../mode/menu';
+import { CUSTOM_MAP } from '../maps/race';
+import { go, menu, setRaceOpt } from '../mode/menu';
 import { toast } from './toast';
 
 const LOAD_LABEL = 'Load for everyone';
@@ -41,8 +42,9 @@ function loadForEveryone(): void {
   $('mapBox').hidden = true;
   if (game.ride) spawn(game.vehicle, true);
   toast(`Loaded ${list.length} lines`);
-  // Chosen from the main menu: everyone rides it in free draw.
+  // Chosen from the main menu: everyone rides it in free draw. From the race maps: it's the map to race.
   if (menu.screen === 'load-map') go('freedraw');
+  else if (menu.screen === 'race:maps') setRaceOpt('map', CUSTOM_MAP);
 }
 
 export function openMapDialog(): void {

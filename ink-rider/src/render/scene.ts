@@ -2,6 +2,7 @@
 // Reads state only; the frame loop (src/loop.ts) decides what to draw.
 import { canvas, ctx } from '../dom';
 import { game } from '../game/ride';
+import { raceHidden } from '../mode/race';
 import { vsHidden } from '../mode/versus';
 import { ghostPose } from '../net/remote';
 import { settings } from '../settings';
@@ -39,10 +40,10 @@ export function render(pose: DrawPose | null, alpha = 1): void {
   drawObjects(t, game.ride);
   drawPreview(t);
   for (const [id, p] of room.peers) {
-    if (!p.ghost?.snaps.length || p.away || vsHidden(id)) continue;
+    if (!p.ghost?.snaps.length || p.away || vsHidden(id) || raceHidden(id)) continue;
     drawVehicle(ghostPose(p.ghost), colorOf(id), 0.55, settings.names ? p.name || 'Rider' : null);
   }
-  if (pose && room.code && !vsHidden(room.me)) {
+  if (pose && room.code && !vsHidden(room.me) && !raceHidden(room.me)) {
     if (game.ride?.paused && settings.onion) drawOnion(colorOf(room.me));
     drawVehicle(pose, colorOf(room.me), 1, null);
   }

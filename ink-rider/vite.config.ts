@@ -1,12 +1,13 @@
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { mockRooms } from './dev/mockRooms';
+import { raceMaps } from './dev/raceMaps';
 
 // The site serves each game as one files/games/<name>/index.html, so the
 // build inlines all JS and CSS into dist/index.html.
 export default defineConfig({
   base: './',
-  plugins: [viteSingleFile(), mockRooms()],
+  plugins: [viteSingleFile(), mockRooms(), raceMaps()],
   build: {
     // Ship the syntax as written (?., ||=, **): every browser the game targets has it.
     target: 'es2022',

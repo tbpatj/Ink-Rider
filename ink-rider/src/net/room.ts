@@ -12,14 +12,18 @@
 //   pose   {v, d, c, z, q:[x,y,...]}        your vehicle, about 20 a second
 //   flags  {s:[x,y], c:[[id,x,y],...], f}   every flag: start, checkpoints, finish or null
 //   wipe   {}                               from the host: every line removed
-//   finish {t, v, r?}                       the sender crossed the finish in t seconds (r: versus round)
-//   menu   {m, o, h}                        from the host: the screen, versus options, hovered button
+//   finish {t, v, r?, n?}                   the sender crossed the finish in t seconds (r: versus round, n: race)
+//   menu   {m, o, r, h}                     from the host: the screen, versus and race options, hovered button
 //   vs     {ph, r, left, go, sc, rp, pl, o, j}  from the host: the versus match (mode/versus.ts)
 //   ready  {r}                              versus: out of ink, or pressed Ready
 //   out    {r}                              versus: fell out of bounds this round
 //   skip   {v}                              vote to skip the wait named v (net/skipVote.ts)
+//   race   {ph, n, left, go, pl, o, cn, dn, cp, j}  from the host: the race (mode/race.ts)
+//   rload  {n}                              race: my map is loaded
+//   rcp    {n, c}                           race: I've passed c checkpoints
 import { editor } from '../editor/editor';
 import { arrive, becameHost, menu, onMenuMsg, sendMenu } from '../mode/menu';
+import { applyRace, onRaceLeave, onRacePlayerMsg, raceOwnsTrack, sendRaceTo } from '../mode/race';
 import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo } from '../mode/versus';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
@@ -87,6 +91,7 @@ export function onMessage(m: ServerMessage): void {
       toast(`${nameOf(m.id)} left`);
       room.peers.delete(m.id);
       onVsLeave(m.id);
+      onRaceLeave(m.id);
       room.host = m.host;
       if (room.host === room.me) becameHost();
       break;
@@ -149,7 +154,8 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     }
     case 'need':
       // The screen and match first: a `vs` for a new round rebuilds the track, so it must not land after it.
-      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendState(from); gameMsg(flagsMsg(), from); }
+      // A built-in race map is fetched by each player, never sent (it is megabytes of lines).
+      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from); gameMsg(flagsMsg(), from); }
       break;
     case 'flags':
       applyFlags(d);
@@ -169,12 +175,19 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'vs':
       if (from === room.host) applyVs(d);
       break;
+    case 'race':
+      if (from === room.host) applyRace(d);
+      break;
+    case 'rload':
+    case 'rcp':
+      onRacePlayerMsg(from, d);
+      break;
     case 'ready':
     case 'out':
-      onVsPlayerMsg(from, d);
+      if (!onRacePlayerMsg(from, d)) onVsPlayerMsg(from, d);
       break;
     case 'finish':
-      if (onVsPlayerMsg(from, d)) break;
+      if (onRacePlayerMsg(from, d) || onVsPlayerMsg(from, d)) break;
       if (typeof d.t === 'number' && Number.isFinite(d.t)) {
         const on = isVehicleId(d.v) ? ` on the ${VEHICLES[d.v].name.toLowerCase()}` : '';
         toast(`${nameOf(from)} finished in ${d.t.toFixed(1)} s${on}`);

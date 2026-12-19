@@ -1,0 +1,59 @@
+/* Race: the map tiles in the menu, the bar at the top, the countdown, the watch bar, and the loading and results card. */
+.maps.race { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); }
+.maps.race img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; pointer-events:none; }
+.maps.race .custom .ph { display:grid; place-items:center; width:100%; aspect-ratio:16/9; border:1px dashed #cbd0d6; border-radius:6px; margin-bottom:6px; color:var(--muted); }
+.maps.race .custom .ph svg { width:26px; height:26px; fill:currentColor; }
+#menuCard .warn { color:#b45309; font-size:12px; margin:8px 0 0; }
+#menuCard button:disabled { opacity:.45; cursor:default; }
+
+#raceHud { top:12px; left:50%; transform:translateX(-50%); padding:6px 8px 6px 14px; display:flex; align-items:center; gap:10px; font-size:13px; z-index:1; white-space:nowrap; }
+#raceTime { font-variant-numeric:tabular-nums; min-width:4.2em; }
+#raceCps { font-weight:600; font-variant-numeric:tabular-nums; padding:2px 9px; border-radius:999px; background:var(--accentBg); color:var(--accent); }
+#raceHud button { padding:5px 12px; border:1px solid var(--line); font-size:13px; }
+/* The race keeps the screen clear: the bar shows the clock instead of the ride stats. */
+body.race #rideInfo { display:none !important; }
+#raceCount { position:fixed; left:50%; top:32%; transform:translate(-50%,-50%); font:800 96px/1 system-ui, sans-serif; color:var(--ink);
+  text-shadow:0 2px 0 #fff, 0 0 24px #fff; pointer-events:none; }
+
+/* ◀ who you're watching ▶ */
+#raceWatch { bottom:16px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:6px; padding:6px; border-radius:999px; box-shadow:0 8px 24px rgba(0,0,0,.1); }
+#raceWatch > button { width:38px; height:38px; padding:0; border-radius:50%; border:1px solid var(--line); font-size:14px; }
+#raceWatch > button:disabled { opacity:.35; }
+#raceWatchWho { display:grid; grid-template-columns:auto auto; column-gap:7px; align-items:center; justify-content:center; min-width:190px; padding:0 8px; text-align:center; }
+#raceWatchWho b { font-size:14px; }
+#raceWatchWho small { grid-column:1 / -1; color:var(--muted); font-size:11.5px; }
+
+/* The loading and results card. */
+#raceCardIn { padding:22px 24px; }
+#raceCardIn h2 { margin:2px 0 6px; font-size:24px; }
+#raceCardIn .muted { color:var(--muted); font-size:13px; }
+#raceCardIn .err { color:#b91c1c; font-size:13px; }
+#raceCardIn .wait { color:var(--muted); font-size:13px; margin:18px 0 0; text-align:center; }
+.you { color:var(--muted); font-weight:400; font-size:12px; }
+.rLoad { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:6px; }
+.rLoad li { display:flex; align-items:center; gap:8px; font-size:14px; }
+.rLoad li > span:last-child { margin-left:auto; font-size:12px; }
+.rLoad .ok { color:#15803d; font-weight:600; }
+.rLoad .wait { color:var(--muted); }
+.rRows { display:grid; gap:6px; margin-top:16px; }
+.rRow { display:grid; grid-template-columns:34px 1fr auto; align-items:center; gap:12px; padding:9px 12px; border-radius:10px; background:#f7f8f9; border-left:4px solid var(--c); }
+.rRow.me { background:var(--accentBg); }
+.rRow.dnf { opacity:.75; }
+.rPlace { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; font-weight:800; font-size:14px; background:#e5e7eb; color:var(--ink); }
+.rPlace.p1 { background:#facc15; color:#713f12; }
+.rPlace.p2 { background:#d1d5db; color:#1f2937; }
+.rPlace.p3 { background:#f59e0b; color:#451a03; }
+.rWho { display:flex; align-items:center; gap:7px; min-width:0; }
+.rWho b { font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rWho svg { width:22px; height:22px; flex:none; fill:none; stroke:var(--muted); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.rWho svg .f { fill:var(--muted); stroke:none; }
+.rRes { display:grid; justify-items:end; font-variant-numeric:tabular-nums; }
+.rT { font-size:16px; }
+.rGap { color:var(--muted); font-size:11.5px; }
+.rDnf { color:var(--muted); font-size:12.5px; }
+
+@media (max-width:720px), (max-height:500px) {
+  #raceHud { top:calc(8px + env(safe-area-inset-top)); left:auto; right:calc(8px + env(safe-area-inset-right)); transform:none; flex-wrap:wrap; max-width:62vw; white-space:normal; }
+  #raceCount { font-size:72px; }
+  #raceWatch { bottom:calc(10px + env(safe-area-inset-bottom)); }
+}

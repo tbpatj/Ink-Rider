@@ -3,12 +3,15 @@
 // versus options the host is setting, and which button the host's pointer is
 // over, so everyone sees the host choosing.
 //
-//   menu {m, o, h}   host → everyone: screen, versus options, hovered button id (or null)
+//   menu {m, o, r, h}   host → everyone: screen, versus options, race options,
+//                       hovered button id (or null)
 import { clearAll } from '../editor/editor';
 import { game, spawn } from '../game/ride';
 import { gameMsg } from '../net/socket';
 import { room } from '../state';
 import { flagsMsg, resetFlags } from '../track/flags';
+import { prefetchRaceMap } from '../maps/race';
+import { DEFAULT_RACE_OPTS, race, raceEvents, sanitizeRaceOpts, startRace, stopRace, type RaceOpts } from './race';
 import { setRules } from './rules';
 import { DEFAULT_OPTS, isHost, sanitizeOpts, startMatch, stopVersus, vs, vsEvents, type VsOpts } from './versus';
 
@@ -22,11 +25,17 @@ export type Screen =
   /** The host is opening a map file. */
   | 'load-map'
   | 'freedraw'
-  | 'versus';
+  | 'versus'
+  /** Race: the host picks a map (or loads a custom one). */
+  | 'race:maps'
+  | 'race';
 
-const SCREENS: Screen[] = ['join', 'main-menu:1', 'versus:maps', 'versus:settings', 'load-map', 'freedraw', 'versus'];
+const SCREENS: Screen[] = ['join', 'main-menu:1', 'versus:maps', 'versus:settings', 'load-map', 'freedraw', 'versus', 'race:maps', 'race'];
 
-export const isMenuScreen = (s: Screen): boolean => s !== 'freedraw' && s !== 'versus';
+/** Screens where a game is on (everything else is a menu card). */
+const GAME_SCREENS: Screen[] = ['freedraw', 'versus', 'race'];
+
+export const isMenuScreen = (s: Screen): boolean => !GAME_SCREENS.includes(s);
 
 export const menu = {
   screen: 'join' as Screen,
@@ -34,12 +43,14 @@ export const menu = {
   hover: null as string | null,
   /** Versus options as the host is setting them. */
   opts: { ...DEFAULT_OPTS } as VsOpts,
+  /** Race options as the host is setting them. */
+  race: { ...DEFAULT_RACE_OPTS } as RaceOpts,
 };
 
 /** The UI redraws when the screen, options or hover change. */
 export const menuEvents = { changed: (): void => {}, hover: (): void => {} };
 
-const menuMsg = (): { k: 'menu'; m: Screen; o: VsOpts; h: string | null } => ({ k: 'menu', m: menu.screen, o: menu.opts, h: menu.hover });
+const menuMsg = (): { k: 'menu'; m: Screen; o: VsOpts; r: RaceOpts; h: string | null } => ({ k: 'menu', m: menu.screen, o: menu.opts, r: menu.race, h: menu.hover });
 
 /** Our screen, to one player (a newcomer) or everyone. */
 export function sendMenu(to?: string): void {
@@ -52,12 +63,17 @@ export function applyScreen(s: Screen): void {
   menu.screen = s;
   if (s !== prev) menu.hover = null;
   if (s !== 'versus' && vs.on) stopVersus();
+  if (s !== 'race' && race.on) stopRace();
+  if (s === 'race:maps') prefetchRaceMap(menu.race.map);
   if (isMenuScreen(s)) {
     setRules({ draw: false, flags: false, lineTypes: false, ride: 'off' });
     if (s !== prev || !game.ride) spawn(game.vehicle, true);
   } else if (s === 'freedraw') {
     setRules({});
     if (s !== prev) spawn(game.vehicle, true);
+  } else if (s === 'race') {
+    // Before its first `race` arrives: nothing to do yet (the race sets its own rules).
+    if (!race.on) setRules({ draw: false, flags: false, ride: 'off' });
   } else if (!vs.on) {
     // Versus, before its first `vs` arrives: nothing to do yet.
     setRules({ draw: false, flags: false, ride: 'off' });
@@ -80,6 +96,15 @@ export function setOpt<K extends keyof VsOpts>(k: K, v: VsOpts[K]): void {
   menuEvents.changed();
 }
 
+/** As host: change a race option. */
+export function setRaceOpt<K extends keyof RaceOpts>(k: K, v: RaceOpts[K]): void {
+  if (!isHost()) return;
+  menu.race = sanitizeRaceOpts({ ...menu.race, [k]: v });
+  if (k === 'map') prefetchRaceMap(menu.race.map);
+  sendMenu();
+  menuEvents.changed();
+}
+
 let hoverSent = 0;
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -97,6 +122,9 @@ export function setHover(id: string | null): void {
 export function onMenuMsg(from: string, d: Record<string, unknown>): void {
   if (from !== room.host || !SCREENS.includes(d.m as Screen)) return;
   menu.opts = sanitizeOpts(d.o);
+  const r = sanitizeRaceOpts(d.r);
+  if (r.map !== menu.race.map) prefetchRaceMap(r.map);
+  menu.race = r;
   const h = typeof d.h === 'string' && d.h.length < 40 ? d.h : null;
   if (d.m !== menu.screen) { applyScreen(d.m as Screen); menu.hover = h; menuEvents.hover(); return; }
   if (h !== menu.hover) { menu.hover = h; menuEvents.hover(); }
@@ -121,6 +149,13 @@ export function chooseVersusStart(): void {
   startMatch(menu.opts);
 }
 
+export function chooseRaceStart(): void {
+  if (!isHost()) return;
+  menu.screen = 'race';
+  sendMenu();
+  startRace(menu.race);
+}
+
 /** We arrived in a room (not a resume): the host opens the menu; others wait to hear where it is. */
 export function arrive(): void {
   applyScreen(isHost() ? 'main-menu:1' : 'join');
@@ -134,4 +169,5 @@ export function becameHost(): void {
 export function initMenu(): void {
   // A `vs` can arrive before (or without) the `menu` that says "versus".
   vsEvents.enterVersus = () => { if (menu.screen !== 'versus') applyScreen('versus'); };
+  raceEvents.enterRace = () => { if (menu.screen !== 'race') applyScreen('race'); };
 }

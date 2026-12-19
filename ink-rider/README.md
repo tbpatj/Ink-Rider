@@ -2,7 +2,9 @@
 
 After joining a room everyone lands on a main menu the host drives (the
 others watch the host choose): **Versus** (draw with a little ink, then race,
-over several rounds), **Free draw** (a blank canvas) or **Load a map**.
+over several rounds), **Race** (everyone rides a big hand-made map, through
+every checkpoint to the finish; finishers watch the rest, then the results),
+**Free draw** (a blank canvas) or **Load a map**.
 
 Draw a track together and ride it live on a bike, scooter, skateboard,
 wheelchair, truck, sled, hoverboard or hover bike, with everyone else in the
@@ -38,6 +40,20 @@ To try it in the portfolio's dev server, copy it there:
 pnpm build && mkdir -p ../../portfolio/luebke/files/games/ink-rider && cp dist/index.html ../../portfolio/luebke/files/games/ink-rider/
 ```
 
+### Race maps
+
+The race maps are too big to build into the page (1.5–3 MB each), so every
+player fetches the one being raced. Upload them next to the game, as
+`files/games/ink-rider/maps/<name>.json`: the game runs in a sandboxed
+iframe, and only files under `files/games/` may be fetched from it. (It also
+tries `files/resources/ink-rider/maps/`, which works only if that folder ever
+allows other origins.) `pnpm dev` and `pnpm preview` answer `/maps/` from the
+resources folder (`dev/raceMaps.ts`), so nothing needs uploading to try it.
+
+To add a race map: put its JSON there, add it to `RACE_MAPS` in
+`src/maps/race.ts`, and draw its thumbnail with
+`node dev/raceThumbs.mjs path/to/map.json` (writes `src/maps/thumbs/`).
+
 ## Layout
 
 ```
@@ -52,16 +68,18 @@ src/physics/          Verlet points and sticks, vehicles, crash ragdoll, rider j
 src/mode/rules.ts     what the player may do now (free draw = everything); the rest of the code checks it
 src/mode/menu.ts      the room's screen ("main-menu:1", "versus:maps", ...), synced from the host
 src/mode/versus.ts    versus: rounds, phases, ink, points, spectating; the host drives the timers
-src/maps/             built-in versus maps
+src/mode/race.ts      race: loading the map, the race, spectating, results; the host drives the timers
+src/maps/             built-in versus maps; race maps (fetched) and their thumbnails
 src/game/ride.ts      the player's ride: spawn, play/pause/restart, checkpoints, onion trail, fixed-step loop
 src/net/              socket + reconnect, server/room messages, sending, other players
 src/editor/editor.ts  drawing, erasing, snapping, placing flags, clearing
 src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch buttons
 src/render/           camera, drawing a frame (scene.ts), track, vehicles, riders, cursors
-src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, screen layout, room panel, toolbar and its menus, ride controls, map and clear cards, icons, toast
+src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, race HUD and results, screen layout, room panel, toolbar and its menus, ride controls, map and clear cards, icons, toast
 src/styles/           CSS, split in its original cascade order
 dev/mockRooms.ts      dev-only rooms server
-docs/                 design notes (the main menu and versus plan)
+dev/raceMaps.ts       dev-only /maps/ for the race maps; dev/raceThumbs.mjs draws their thumbnails
+docs/                 design notes (the main menu and versus plan, the race plan)
 ```
 
 Modules have no side effects on import; `main.ts` calls each `init*()` in

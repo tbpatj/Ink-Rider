@@ -36,11 +36,13 @@
     flags  {s:[x,y], c:[[id,x,y],...], f}   every flag: the start, checkpoints, and the
                                             finish (or null); sent whole on any change
     wipe   {}                               from the host only: every line removed
-    finish {t, v, r?}                       the sender crossed the finish in t seconds;
-                                            in versus r is the round and t the race time
-    menu   {m, o, h}                        from the host: the screen everyone is on
+    finish {t, v, r?, n?}                   the sender crossed the finish in t seconds;
+                                            in versus r is the round and t the race time;
+                                            in a race n is the race's number
+    menu   {m, o, r, h}                     from the host: the screen everyone is on
                                             ("main-menu:1", "versus:maps", "versus:settings", "load-map",
-                                            "freedraw", "versus"), the versus options, and
+                                            "freedraw", "versus", "race:maps", "race"), the versus
+                                            options, the race options ({map, limitS}), and
                                             the button the host is pointing at (or null)
     vs     {ph, r, left, go, sc, rp, pl, o, j}  from the host: the versus match. ph is the
                                             phase (draw, race, results, final), r the round,
@@ -48,7 +50,8 @@
                                             sc/rp total and round points, pl the round's
                                             players, o the options; j:1 to a late joiner
     ready  {r}                              versus: out of ink, or pressed Ready
-    out    {r}                              versus: fell out of bounds, out for the round
+    out    {r} or {n}                       versus: fell out of bounds, out for the round;
+                                            race: gave up
     obj    {o:[[id,by,kind,x1,y1,x2,y2]]}   objects you put down (spike, plat, gate, pend,
                                             launch): two points each; their motion is worked
                                             out from the race clock, never sent. erase removes
@@ -56,6 +59,16 @@
     retype {t, ids:[...]}                   lines someone replaced: same shape and id, now type t
     skip   {v}                              a vote to skip the wait named v ("vs:3:results");
                                             when everyone present has voted, it ends
+    race   {ph, n, left, go, pl, o, cn, dn, cp, j}  from the host: the race. ph is the phase
+                                            (load, race, results), n the race's number, left/go
+                                            ms to the deadline and to "go", pl the racers, o the
+                                            options, cn the lines in a custom map, dn/cp who is
+                                            done (time, or null for gave up) and checkpoints
+                                            passed; j:1 to a late joiner
+    rload  {n}                              race: I have the map on my track
+    rcp    {n, c}                           race: I have passed c checkpoints
+  Race maps are fetched by every player from maps/<file>.json next to the game
+  (src/maps/race.ts), never sent over the room.
   Maps import and export in the old .wsgame format: {chunks:{0:{id:{id,from,to}}}},
   with a "type" on lines that are not plain track, and "flags" as in the flags message.
 -->
@@ -138,6 +151,19 @@
 </div>
 <div id="placeBar" class="panel" hidden><i id="placeIcon"></i><span><b id="placeName"></b><small id="placeHow"></small></span></div>
 <div id="countdown" hidden></div>
+
+<div id="raceHud" class="panel" hidden>
+  <span id="raceInfo"></span> <b id="raceTime"></b> <span id="raceCps" hidden></span>
+  <button id="raceGiveUp" hidden title="Stop riding this race: counts as not finishing">Give up</button>
+  <button id="raceEnd" hidden title="End the race now and show the results">End race</button>
+</div>
+<div id="raceCount" hidden></div>
+<div id="raceWatch" class="panel" hidden>
+  <button id="raceWatchPrev" aria-label="Watch the previous rider" title="Previous rider (←)">◀</button>
+  <span id="raceWatchWho"></span>
+  <button id="raceWatchNext" aria-label="Watch the next rider" title="Next rider (→)">▶</button>
+</div>
+<div id="raceCard" class="overlay" hidden><div id="raceCardIn" class="card panel wide"></div></div>
 <div id="spectate" class="panel" hidden></div>
 
 <div id="touch" hidden>

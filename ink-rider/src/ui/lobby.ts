@@ -7,20 +7,23 @@ import { room } from '../state';
 import { resetFlags } from '../track/flags';
 import { clearSegs } from '../track/track';
 import { menu } from '../mode/menu';
+import { stopRace } from '../mode/race';
 import { stopVersus } from '../mode/versus';
 import { layout } from './layout';
 
 /** Panels that only show in a room. */
 const IN_ROOM = ['hud', 'tools', 'ride', 'rideInfo', 'banner', 'touch', 'typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'placeBar', 'settingsMenu', 'clearBox',
-  'mpPanel', 'menu', 'scores', 'picker', 'vsHud', 'ink', 'countdown', 'spectate', 'mapBox'];
+  'mpPanel', 'menu', 'scores', 'picker', 'vsHud', 'ink', 'countdown', 'spectate', 'mapBox',
+  'raceHud', 'raceCard', 'raceCount', 'raceWatch'];
 
 /** Back to the lobby, with an error if there is one. Closes the socket. */
 export function showLobby(err?: string): void {
   $('err').textContent = err || '';
   $('lobby').hidden = false;
   for (const id of IN_ROOM) $(id).hidden = true;
-  document.body.classList.remove('riding-touch', 'versus');
+  document.body.classList.remove('riding-touch', 'versus', 'race');
   stopVersus();
+  stopRace();
   menu.screen = 'join';
   setStatus('Not connected');
   room.code = null; net.wantCode = ''; net.resume = null; net.retries = 0;
