@@ -45,10 +45,10 @@ pnpm build && mkdir -p ../../portfolio/luebke/files/games/ink-rider && cp dist/i
 The race maps are too big to build into the page (1.5–3 MB each), so every
 player fetches the one being raced. Upload them next to the game, as
 `files/games/ink-rider/maps/<name>.json`: the game runs in a sandboxed
-iframe, and only files under `files/games/` may be fetched from it. (It also
-tries `files/resources/ink-rider/maps/`, which works only if that folder ever
-allows other origins.) `pnpm dev` and `pnpm preview` answer `/maps/` from the
-resources folder (`dev/raceMaps.ts`), so nothing needs uploading to try it.
+iframe, and only files under `files/games/` may be fetched from it. The game
+fetches the full URL, `https://tj.luebke.app/files/games/ink-rider/maps/<name>.json`,
+then falls back to `maps/` next to the page. `pnpm dev` and `pnpm preview`
+answer `/maps/` from the same files (`dev/raceMaps.ts`).
 
 To add a race map: put its JSON there, add it to `RACE_MAPS` in
 `src/maps/race.ts`, and draw its thumbnail with

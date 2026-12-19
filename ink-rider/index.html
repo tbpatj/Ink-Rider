@@ -133,6 +133,8 @@
 <div id="banner" class="panel" hidden></div>
 
 <div id="picker" class="panel" hidden>
+  <button id="pickMin" title="Hide the vehicle picker" aria-label="Hide the vehicle picker">–</button>
+  <button id="pickOpen" data-icon="bike" title="Pick a vehicle"></button>
   <canvas id="pickCanvas"></canvas>
   <div class="pickRow"><button id="pickPrev" aria-label="Previous vehicle">◀</button><span id="pickName"></span><button id="pickNext" aria-label="Next vehicle">▶</button></div>
   <div id="pickWho"></div>
@@ -141,8 +143,13 @@
 <div id="vsHud" class="panel" hidden>
   <span id="vsInfo"></span> <b id="vsTime"></b>
   <button id="vsReady" hidden>Ready</button>
-  <button id="vsGiveUp" hidden title="Stop riding this round: counts as out">Give up</button>
-  <button id="vsEnd" hidden title="End this round now and score it">End round</button>
+  <span class="acts">
+    <button class="actsMore" data-icon="dots" title="Give up or end the round" aria-haspopup="true" hidden></button>
+    <span class="actsList">
+      <button id="vsGiveUp" hidden title="Stop riding this round: counts as out"><i data-icon="surrender"></i><span>Give up</span></button>
+      <button id="vsEnd" hidden title="End this round now and score it"><i data-icon="stop"></i><span>End round</span></button>
+    </span>
+  </span>
 </div>
 <div id="ink" class="panel" hidden>
   <button id="vsItem" hidden title="Mystery item: before you draw, roll for a special line type or an object to put on the course">? Item</button>
@@ -154,8 +161,13 @@
 
 <div id="raceHud" class="panel" hidden>
   <span id="raceInfo"></span> <b id="raceTime"></b> <span id="raceCps" hidden></span>
-  <button id="raceGiveUp" hidden title="Stop riding this race: counts as not finishing">Give up</button>
-  <button id="raceEnd" hidden title="End the race now and show the results">End race</button>
+  <span class="acts">
+    <button class="actsMore" data-icon="dots" title="Give up or end the race" aria-haspopup="true" hidden></button>
+    <span class="actsList">
+      <button id="raceGiveUp" hidden title="Stop riding this race: counts as not finishing"><i data-icon="surrender"></i><span>Give up</span></button>
+      <button id="raceEnd" hidden title="End the race now and show the results"><i data-icon="stop"></i><span>End race</span></button>
+    </span>
+  </span>
 </div>
 <div id="raceCount" hidden></div>
 <div id="raceWatch" class="panel" hidden>

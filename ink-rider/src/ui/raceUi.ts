@@ -14,6 +14,7 @@ import { nameOf, room } from '../state';
 import { colorOf } from '../util/color';
 import { vehicleOf } from './hud';
 import { iconSvg } from './icons';
+import { initActs, setInfo, syncActs } from './hudActs';
 import { layout } from './layout';
 import { renderPicker } from './picker';
 
@@ -99,15 +100,16 @@ export function syncRaceUi(): void {
   if (menu.screen === 'race:maps' && segs.size !== menuLines) { menuLines = segs.size; renderMenu(); }
   if ($('raceHud').hidden) { if (!race.on) for (const id of ['raceCard', 'raceCount', 'raceWatch']) $(id).hidden = true; return; }
   if (!race.on) {
-    $('raceInfo').textContent = 'Starting…';
+    setInfo($('raceInfo'), 'Starting…');
     $('raceTime').textContent = '';
     $('raceCps').textContent = '';
     for (const id of ['raceGiveUp', 'raceEnd', 'raceCard', 'raceCount', 'raceWatch']) $(id).hidden = true;
+    syncActs('raceHud', isHost());
     return;
   }
   const now = performance.now(), ph = race.phase, live = ph === 'race' && now >= race.go;
   const label = ph === 'load' ? 'Loading' : ph === 'results' ? 'Results' : !live ? 'Get ready' : raceSpectating() ? (inRace() ? 'Done · watching' : 'Watching') : 'Racing';
-  $('raceInfo').textContent = `${raceMapName()} · ${label}`;
+  setInfo($('raceInfo'), label, `${raceMapName()} · `);
   // While racing: your time; otherwise the time left.
   const t = live && inRace() && !amDone() ? (now - race.go) / 1000 : null;
   $('raceTime').textContent = ph === 'results' ? '' : t !== null ? clock(t) : `${mmss(Math.ceil(raceLeft()))}${live ? ' left' : ''}`;
@@ -118,6 +120,7 @@ export function syncRaceUi(): void {
   $('raceCps').hidden = !$('raceCps').textContent;
   $('raceGiveUp').hidden = !(live && inRace() && !amDone());
   $('raceEnd').hidden = !(isHost() && live);
+  syncActs('raceHud', isHost());
   // 3, 2, 1, GO.
   const cd = $('raceCount');
   if (ph === 'race' && now < race.go) { cd.hidden = false; cd.textContent = String(Math.ceil((race.go - now) / 1000)); }
@@ -130,6 +133,7 @@ export function syncRaceUi(): void {
 export function initRaceUi(): void {
   $('raceGiveUp').onclick = giveUp;
   $('raceEnd').onclick = endRace;
+  initActs('raceHud');
   $('raceWatchPrev').onclick = () => cycleFollow(-1);
   $('raceWatchNext').onclick = () => cycleFollow(1);
   raceEvents.changed = () => { layout(); cardKey = ''; watchKey = ''; renderPicker(true); };

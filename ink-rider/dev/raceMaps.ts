@@ -1,12 +1,12 @@
 // For `pnpm dev` and `pnpm preview` only (never part of the build): answer
 // /maps/<file>.json, where the race maps sit next to the game on the site, by
-// fetching them from the site's resources folder. The site doesn't let other
-// origins fetch from there, so the browser can't do it itself from localhost.
+// fetching them from the site's copy next to the game. A fallback: the game
+// fetches that URL itself first.
 // Each file is fetched once and kept in memory.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
-const SOURCE = 'https://tj.luebke.app/files/resources/ink-rider/maps/';
+const SOURCE = 'https://tj.luebke.app/files/games/ink-rider/maps/';
 
 const cache = new Map<string, Promise<Buffer | null>>();
 

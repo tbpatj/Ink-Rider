@@ -30,6 +30,8 @@ export const ICONS = {
   flag: '<path d="M6 21V4"/><path class="f" d="M6 4h12l-3 4 3 4H6z"/>',
   checkpoint: '<path d="M6 21V4"/><path d="M6 4h12l-3 4 3 4H6z"/>',
   finish: '<path d="M6 21V4"/><path d="M6 4h13v9H6z"/><path class="f" d="M6 4h4.3v3H6zM14.6 4H19v3h-4.4zM10.3 7h4.3v3h-4.3zM6 10h4.3v3H6zM14.6 10H19v3h-4.4z"/>',
+  surrender: '<path d="M6 21V4"/><path d="M6 4.5c2.5-1.5 4.5-1 6 0s3.5 1.5 6 0v8c-2.5 1.5-4.5 1-6 0s-3.5-1.5-6 0"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   dots: '<circle class="f" cx="5.5" cy="12" r="1.8"/><circle class="f" cx="12" cy="12" r="1.8"/><circle class="f" cx="18.5" cy="12" r="1.8"/>',
   cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/><circle cx="12" cy="12" r="6.5"/>',
   onion: '<circle cx="15" cy="12" r="5" /><circle cx="10" cy="12" r="5" style="opacity:.55"/><circle cx="5.5" cy="12" r="4.5" style="opacity:.3"/>',

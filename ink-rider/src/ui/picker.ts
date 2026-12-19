@@ -7,6 +7,7 @@ import { VEHICLES } from '../physics/vehicles';
 import { drawVehicle, type DrawPose } from '../render/vehicles';
 import { nameOf, room } from '../state';
 import { colorOf } from '../util/color';
+import { setIcon } from './icons';
 
 let shown = '';
 
@@ -39,6 +40,8 @@ export function renderPicker(force = false): void {
   g.beginPath(); g.moveTo(x0 - 40, y1 + 1); g.lineTo(x1 + 40, y1 + 1); g.stroke();
   drawOn(g, () => drawVehicle(pose, colorOf(room.me), 1, null));
   $('pickName').textContent = VEHICLES[game.vehicle].name;
+  setIcon($('pickOpen'), game.vehicle);
+  $('pickOpen').title = `Pick a vehicle: ${VEHICLES[game.vehicle].name}`;
   $('pickWho').innerHTML = `<span class="dot" style="background:${colorOf(room.me)}"></span>`;
   $('pickWho').append(nameOf(room.me));
 }
@@ -46,4 +49,7 @@ export function renderPicker(force = false): void {
 export function initPicker(): void {
   $('pickPrev').onclick = () => { cycleVehicle(-1); renderPicker(); };
   $('pickNext').onclick = () => { cycleVehicle(1); renderPicker(); };
+  // On a phone the picker folds down to an icon in the corner, out of the way (see the CSS).
+  $('pickMin').onclick = () => $('picker').classList.add('min');
+  $('pickOpen').onclick = () => { $('picker').classList.remove('min'); renderPicker(true); };
 }

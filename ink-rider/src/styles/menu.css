@@ -109,7 +109,7 @@ body.versus .menu, body.versus #typeMenu { top:110px; }
 @media (max-width:720px), (max-height:500px) {
   #picker { top:auto; bottom:calc(10px + env(safe-area-inset-bottom)); right:calc(8px + env(safe-area-inset-right)); width:150px; }
   #pickCanvas { width:134px; height:70px; }
-  #vsHud { top:calc(8px + env(safe-area-inset-top)); left:auto; right:calc(8px + env(safe-area-inset-right)); transform:none; flex-wrap:wrap; max-width:60vw; }
+  #vsHud { top:calc(8px + env(safe-area-inset-top)); left:auto; right:calc(8px + env(safe-area-inset-right)); transform:none; }
   body.versus #tools { top:auto; }
   body.versus .menu, body.versus #typeMenu { top:auto; }
   #ink { bottom:calc(112px + env(safe-area-inset-bottom)); }
@@ -132,3 +132,45 @@ body.versus .menu, body.versus #typeMenu { top:110px; }
 #placeBar b { font-size:14px; }
 #placeBar small { color:var(--muted); font-size:12px; }
 @media (max-width:720px), (max-height:500px) { #placeBar { bottom:calc(112px + env(safe-area-inset-bottom)); } }
+
+/* Give up / End round in the versus and race bars (src/ui/hudActs.ts): plain buttons on a wide screen. */
+.acts, .actsList { display:contents; }
+.acts .actsMore, .actsList i { display:none; }
+.actsList i svg, .actsMore svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.actsMore svg .f { fill:currentColor; stroke:none; }
+
+/* The vehicle picker's fold button and folded icon: phones only. */
+#pickMin, #pickOpen { display:none; }
+
+@media (max-width:720px), (max-height:500px) {
+  /* Phones: the versus and race bars stay on one line, top right beside the room button. */
+  #vsHud, #raceHud { flex-wrap:nowrap; white-space:nowrap; gap:8px; padding:4px 4px 4px 12px;
+    max-width:calc(100vw - 84px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+  #vsHud > *, #raceHud > * { flex:none; }
+  #vsInfo, #raceInfo { flex:0 1 auto !important; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #vsInfo .extra, #raceInfo .extra { display:none; }
+  #raceTime, #vsTime { min-width:0; }
+  #vsHud > button, #raceHud > button { padding:5px 10px; }
+  /* A rider gets the give-up icon alone; the host gets ⋯ with both in a drop-down. */
+  .acts { display:flex; position:relative; }
+  .acts:not(:has(button:not([hidden]))) { display:none; }
+  .actsList { display:flex; gap:6px; }
+  #vsHud .acts button, #raceHud .acts button { padding:0; width:32px; height:32px; display:grid; place-items:center; border-radius:8px; }
+  .acts .actsMore { display:grid; }
+  .actsList i { display:grid; }
+  .actsList span { display:none; }
+  .host .actsList { display:none; position:absolute; top:calc(100% + 8px); right:0; z-index:6; flex-direction:column; gap:2px; padding:5px;
+    background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.14); }
+  .host .acts.open .actsList { display:flex; }
+  .host .acts.open .actsMore { background:var(--accentBg); color:var(--accent); }
+  #vsHud.host .actsList button, #raceHud.host .actsList button { width:auto; height:auto; display:flex; align-items:center; gap:8px; padding:8px 12px; border:none; white-space:nowrap; font-size:14px; }
+  .host .actsList span { display:inline; }
+
+  /* The vehicle picker folds into an icon in the bottom right. */
+  #pickMin { display:grid; place-items:center; position:absolute; top:3px; right:3px; width:26px; height:26px; padding:0; border-radius:50%; font:600 18px/1 system-ui, sans-serif; color:var(--muted); z-index:1; }
+  #picker.min { width:auto; padding:4px; border-radius:50%; }
+  #picker.min > :not(#pickOpen) { display:none; }
+  #picker.min #pickOpen { display:grid; place-items:center; width:46px; height:46px; padding:0; border-radius:50%; }
+  #pickOpen svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  #pickOpen svg .f { fill:currentColor; stroke:none; }
+}

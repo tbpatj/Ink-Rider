@@ -1,7 +1,7 @@
 // Keyboard shortcuts, the on-screen ride buttons, and guards that stop the
 // page itself from zooming, selecting or scrolling.
 import { $ } from '../dom';
-import { cycleVehicle, game, isOver, restart, toCheckpoint, toggleOnion, togglePlay, turn } from '../game/ride';
+import { cycleVehicle, game, isOver, restart, resumeFollow, toCheckpoint, toggleOnion, togglePlay, turn } from '../game/ride';
 import type { Controls } from '../physics/body';
 import { cycleFollow, raceSpectating } from '../mode/race';
 import { rules } from '../mode/rules';
@@ -33,13 +33,13 @@ function onKeyDown(e: KeyboardEvent): void {
   // Watching a race: ← and → pick who.
   if (raceSpectating() && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); cycleFollow(e.code === 'ArrowLeft' ? -1 : 1); return; }
   const key = KEYMAP[e.code];
-  if (key) { game.keys[key] = true; e.preventDefault(); return; }
+  if (key) { game.keys[key] = true; resumeFollow(); e.preventDefault(); return; }
   if (e.repeat) return;
   switch (e.code) {
     case 'Space': e.preventDefault(); togglePlay(); break;
     case 'Enter': case 'NumpadEnter': e.preventDefault(); toCheckpoint(); break;
     case 'KeyR': restart(); break;
-    case 'KeyZ': turn(); break;
+    case 'KeyZ': resumeFollow(); turn(); break;
     case 'KeyV': cycleVehicle(); break;
     case 'KeyO': if (game.ride?.paused) toggleOnion(); break;
   }
@@ -67,7 +67,7 @@ export function initKeyboard(): void {
 export function initTouchButtons(): void {
   for (const b of document.querySelectorAll<HTMLElement>('#touch button')) {
     const k = b.dataset.key as keyof Controls | 'turn';
-    const down = (e: Event): void => { e.preventDefault(); b.classList.add('held'); if (k === 'turn') turn(); else game.keys[k] = true; };
+    const down = (e: Event): void => { e.preventDefault(); b.classList.add('held'); resumeFollow(); if (k === 'turn') turn(); else game.keys[k] = true; };
     const up = (): void => { b.classList.remove('held'); if (k !== 'turn') game.keys[k] = false; };
     b.addEventListener('pointerdown', down);
     b.addEventListener('pointerup', up);

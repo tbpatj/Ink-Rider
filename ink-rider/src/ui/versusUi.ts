@@ -15,6 +15,7 @@ import { colorOf } from '../util/color';
 import { LINE_TYPES } from '../track/lineTypes';
 import { OBJ_INFO } from '../track/objects';
 import { iconSvg } from './icons';
+import { initActs, setInfo, syncActs } from './hudActs';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -90,12 +91,13 @@ function renderScores(): void {
 export function syncVsUi(changed = false): void {
   if (!vs.on) {
     for (const id of ['countdown', 'spectate', 'scores']) $(id).hidden = true;
-    if (!$('vsHud').hidden) { $('vsInfo').textContent = 'Starting…'; $('vsTime').textContent = ''; $('vsReady').hidden = true; }
+    if (!$('vsHud').hidden) { setInfo($('vsInfo'), 'Starting…'); $('vsTime').textContent = ''; $('vsReady').hidden = true; }
     return;
   }
   const now = performance.now(), ph = vs.phase;
   const label = ph === 'draw' ? 'Draw' : ph === 'race' ? (now < vs.go ? 'Get ready' : 'Race') : ph === 'results' ? 'Results' : 'Final';
-  $('vsInfo').textContent = `Round ${vs.round}/${vs.opts.rounds} · ${label}${!inRound() && ph !== 'final' && ph !== 'results' ? ' (watching: you join next round)' : ''}`;
+  const watching = !inRound() && ph !== 'final' && ph !== 'results';
+  setInfo($('vsInfo'), `Round ${vs.round}/${vs.opts.rounds} · ${watching ? 'Watching' : label}`, '', watching ? ' (you join next round)' : '');
   $('vsTime').textContent = ph === 'final' ? '' : clock(Math.ceil(phaseLeft()));
   // Ready: while drawing.
   const ready = $<HTMLButtonElement>('vsReady');
@@ -109,6 +111,7 @@ export function syncVsUi(changed = false): void {
   const racing = ph === 'race' && now >= vs.go;
   $('vsEnd').hidden = !(isHost() && racing);
   $('vsGiveUp').hidden = !(racing && inRound() && !amDone());
+  syncActs('vsHud', isHost());
   // The item: the button while you can roll, then what you got.
   syncItem();
   // Ink.
@@ -183,5 +186,6 @@ export function initVersusUi(): void {
   $('vsReady').onclick = sendReady;
   $('vsGiveUp').onclick = giveUp;
   $('vsEnd').onclick = endRound;
+  initActs('vsHud');
 }
 

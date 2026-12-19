@@ -135,6 +135,14 @@ export function cycleVehicle(step = 1): void {
   setVehicle(VEHICLE_ORDER[(VEHICLE_ORDER.indexOf(game.vehicle) + step + n) % n]);
 }
 
+/**
+ * A ride control was pressed: if pinching or panning had let the camera go
+ * while riding, pick the rider up again.
+ */
+export function resumeFollow(): void {
+  if (game.ride && !game.ride.paused) cam.follow = true;
+}
+
 export function turn(): void {
   const ride = game.ride;
   if (!ride || ride.crashed || !hasControls(ride.def)) return;

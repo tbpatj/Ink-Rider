@@ -5,8 +5,8 @@
 //
 // Where the files come from: the game runs in a sandboxed iframe (an opaque
 // origin), so each fetch is cross-origin. The site lets anyone fetch files
-// next to the game (/files/games/ink-rider/maps/...); the resources folder
-// is tried after that. `pnpm dev` answers /maps/ from the resources folder.
+// next to the game (https://tj.luebke.app/files/games/ink-rider/maps/<file>),
+// so that comes first; `pnpm dev` also answers /maps/, as a fallback.
 import { MAP_OWNER } from '../config';
 import { editor } from '../editor/editor';
 import { applyFlags, resetFlags } from '../track/flags';
@@ -38,7 +38,7 @@ export const CUSTOM_MAP = 'custom';
 export const raceMapById = (id: unknown): RaceMap | null => RACE_MAPS.find((m) => m.id === id) ?? null;
 
 /** Tried in order. Relative URLs resolve against the game's page. */
-const MAP_BASES = ['maps/', 'https://tj.luebke.app/files/resources/ink-rider/maps/'];
+const MAP_BASES = ['https://tj.luebke.app/files/games/ink-rider/maps/', 'maps/'];
 
 const cache = new Map<string, Promise<ImportedMap>>();
 
