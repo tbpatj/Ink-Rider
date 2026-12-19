@@ -1,5 +1,9 @@
 # Ink Rider
 
+After joining a room everyone lands on a main menu the host drives (the
+others watch the host choose): **Versus** (draw with a little ink, then race,
+over several rounds), **Free draw** (a blank canvas) or **Load a map**.
+
 Draw a track together and ride it live on a bike, scooter, skateboard,
 wheelchair, truck, sled, hoverboard or hover bike, with everyone else in the
 room riding at the same time. Flags mark the start, checkpoints and a finish;
@@ -45,14 +49,19 @@ src/settings.ts       the player's preferences (grid, names, onion skin), kept i
 src/state.ts          the room: who we are, the host, the other players
 src/track/            segments + spatial grid, line types, flags, wire format, .wsgame maps
 src/physics/          Verlet points and sticks, vehicles, crash ragdoll, rider joints
+src/mode/rules.ts     what the player may do now (free draw = everything); the rest of the code checks it
+src/mode/menu.ts      the room's screen ("main-menu:1", "versus:maps", ...), synced from the host
+src/mode/versus.ts    versus: rounds, phases, ink, points, spectating; the host drives the timers
+src/maps/             built-in versus maps
 src/game/ride.ts      the player's ride: spawn, play/pause/restart, checkpoints, onion trail, fixed-step loop
 src/net/              socket + reconnect, server/room messages, sending, other players
 src/editor/editor.ts  drawing, erasing, snapping, placing flags, clearing
 src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch buttons
 src/render/           camera, drawing a frame (scene.ts), track, vehicles, riders, cursors
-src/ui/               lobby, room panel, toolbar and its menus, ride controls, map and clear cards, icons, toast
+src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, screen layout, room panel, toolbar and its menus, ride controls, map and clear cards, icons, toast
 src/styles/           CSS, split in its original cascade order
 dev/mockRooms.ts      dev-only rooms server
+docs/                 design notes (the main menu and versus plan)
 ```
 
 Modules have no side effects on import; `main.ts` calls each `init*()` in

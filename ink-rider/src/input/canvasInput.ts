@@ -4,7 +4,9 @@
 // finger turns it into a pinch: zoom and pan with both, take back whatever the
 // first finger had started, and draw nothing until every finger is up.
 import { canvas } from '../dom';
-import { cancelStroke, editor, eraseAt, newSeg, placeFlag, snap } from '../editor/editor';
+import { cancelStroke, editor, eraseAt, hasInk, newSeg, placeFlag, snap } from '../editor/editor';
+import { toast } from '../ui/toast';
+import { onRulesChange, rules } from '../mode/rules';
 import { flush } from '../net/sync';
 import { cam, clampZoom, screenToWorldDelta, toWorld, view } from '../render/camera';
 import { room } from '../state';
@@ -60,10 +62,11 @@ function onPointerDown(e: PointerEvent): void {
     cam.follow = false;
     return;
   }
-  if (!room.code) return;
+  if (!room.code || !rules.draw) return;
   if (editor.tool === 'erase') { eraseHeld = true; eraseAt(w.x, w.y); return; }
   const p = snap(w);
   if (editor.tool === 'flag') { placeFlag(p); return; }
+  if (!hasInk()) { toast('Out of ink'); return; }
   editor.stroke = { start: { x: p.x, y: p.y }, last: { x: p.x, y: p.y }, straight: editor.tool === 'line', ids: [] };
 }
 
@@ -80,6 +83,7 @@ function onPointerMove(e: PointerEvent): void {
   }
   const p = snap(w, stroke?.straight ? stroke.start : null);
   pointer.wx = p.x; pointer.wy = p.y; pointer.snap = p.snapped ? p : null; pointer.dirty = true;
+  if (!rules.draw) return;
   if (eraseHeld) { eraseAt(w.x, w.y); return; }
   if (!stroke || stroke.straight) return;
   // Freehand: a new segment every ~14 px, like the old version.
@@ -117,7 +121,15 @@ function onWheel(e: WheelEvent): void {
   cam.x += before.x - after.x; cam.y += before.y - after.y;
 }
 
+/** End any stroke or erase drag the rules no longer allow (a phase or screen changed under it). */
+function onRules(): void {
+  if (rules.draw) return;
+  eraseHeld = false;
+  if (editor.stroke) { editor.stroke = null; flush(); }
+}
+
 export function initCanvasInput(): void {
+  onRulesChange(onRules);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   // Middle button: no autoscroll (it sends scrolls, which would zoom) and no paste.
   canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });

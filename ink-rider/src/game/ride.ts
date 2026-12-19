@@ -1,6 +1,7 @@
 // The player's own ride: which vehicle, spawning, play/pause/restart,
 // checkpoints and the finish, the onion-skin trail, and the gameplay tick
 // (physics in fixed steps). The frame loop is in src/loop.ts.
+import { rules } from '../mode/rules';
 import { gameMsg } from '../net/socket';
 import { sendPose } from '../net/sync';
 import { centre, createRide, settle, step, type Controls, type Ride } from '../physics/body';
@@ -78,6 +79,8 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false): void
     game.ride = createRide(v, flags.start, !!paused, crashes);
     game.reached.clear();
   }
+  // Racing: the clock is the race's, from the moment it went, respawns or not.
+  if (rules.raceStart !== null) game.ride.t = Math.max(0, (performance.now() - rules.raceStart) / 1000);
   game.finished = false;
   game.trail = [];
   skinSteps = 0;
@@ -86,8 +89,21 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false): void
   sendPose();
 }
 
+/** Can we be put back on the track now? Not once out or finished in a race. */
+const mayRespawn = (): boolean => {
+  if (rules.ride === 'off') return false;
+  if (rules.ride === 'race') return !!game.ride && !game.ride.lost && !game.finished && rules.raceStart !== null && performance.now() >= rules.raceStart;
+  return true;
+};
+
 export function togglePlay(): void {
   const ride = game.ride;
+  if (rules.ride === 'off') return;
+  if (rules.ride === 'race') {
+    // No pausing in a race: Space only gets you going again after a crash.
+    if (ride?.crashed && mayRespawn()) spawn(game.vehicle, false, true);
+    return;
+  }
   if (!ride) spawn(game.vehicle, false);
   else if (isOver()) spawn(game.vehicle, false, !game.finished);
   else { ride.paused = !ride.paused; if (!ride.paused) cam.follow = true; }
@@ -97,18 +113,25 @@ export function togglePlay(): void {
 
 /** From the start. The saved checkpoint stays, to go back to. */
 export function restart(): void {
-  spawn(game.vehicle, false);
+  if (mayRespawn()) spawn(game.vehicle, false);
 }
 
 /** Back to the saved checkpoint, or the start if there is none. */
 export function toCheckpoint(): void {
-  spawn(game.vehicle, false, true);
+  if (mayRespawn()) spawn(game.vehicle, false, true);
 }
 
-export function cycleVehicle(): void {
+/** Ride a different vehicle (not mid-race). It waits at the start, parked unless it was riding. */
+export function setVehicle(v: VehicleId): void {
+  if (rules.ride === 'race') return;
   const ride = game.ride;
-  game.vehicle = VEHICLE_ORDER[(VEHICLE_ORDER.indexOf(game.vehicle) + 1) % VEHICLE_ORDER.length];
-  spawn(game.vehicle, ride ? ride.paused && ride.t === 0 : true);
+  game.vehicle = v;
+  spawn(v, rules.ride === 'off' || (ride ? ride.paused && ride.t === 0 : true));
+}
+
+export function cycleVehicle(step = 1): void {
+  const n = VEHICLE_ORDER.length;
+  setVehicle(VEHICLE_ORDER[(VEHICLE_ORDER.indexOf(game.vehicle) + step + n) % n]);
 }
 
 export function turn(): void {
@@ -154,8 +177,11 @@ function checkFlags(b: Ride): void {
   }
   if (flags.finish && near(flags.finish)) {
     game.finished = true;
-    toast(`Finished in ${b.t.toFixed(1)} s`);
-    gameMsg({ k: 'finish', t: r1(b.t), v: b.v });
+    if (rules.onFinish) rules.onFinish(b);
+    else {
+      toast(`Finished in ${b.t.toFixed(1)} s`);
+      gameMsg({ k: 'finish', t: r1(b.t), v: b.v });
+    }
     updateRideUi();
     sendPose();
   }
@@ -187,7 +213,13 @@ export function simulate(dt: number): number {
   if (!running(ride)) { acc = 0; settle(ride); return 1; } // finished mid-frame: show where it stopped
   // Fell off the world? (Any way: gravity lines can turn it.)
   const p = ride.pts[0], B = bounds;
-  if (B && (p.y > B.y1 + FAR || p.y < B.y0 - FAR || p.x < B.x0 - FAR || p.x > B.x1 + FAR)) { ride.lost = true; updateRideUi(); sendPose(); }
+  const below = rules.killY !== null && p.y > rules.killY;
+  if (below || (B && (p.y > B.y1 + FAR || p.y < B.y0 - FAR || p.x < B.x0 - FAR || p.x > B.x1 + FAR))) {
+    ride.lost = true;
+    rules.onLost?.();
+    updateRideUi();
+    sendPose();
+  }
   return acc / DT;
 }
 

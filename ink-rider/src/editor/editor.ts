@@ -1,6 +1,7 @@
 // Drawing and erasing the track. Tool buttons are in ui/toolbar.ts, pointer
 // handling in input/canvasInput.ts.
 import { MAX_SEGS } from '../config';
+import { INK_EPS, rules } from '../mode/rules';
 import { gameMsg } from '../net/socket';
 import { cam } from '../render/camera';
 import { room } from '../state';
@@ -61,13 +62,45 @@ export function snap(w: Vec, from?: Vec | null): SnapResult {
   return b ? { x: b.x, y: b.y, snapped: true } : { x: w.x, y: w.y, snapped: false };
 }
 
-/** Add one of our own segments from a to b, to be sent with the next flush. */
+/** Length of a segment, for ink. Plain Euclidean: squared lengths would not add up along a stroke. */
+export const segLen = (s: { x1: number; y1: number; x2: number; y2: number }): number => Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+
+/** Spend ink, and say when it has run out. */
+function spendInk(n: number): void {
+  const ink = rules.ink;
+  if (!ink) return;
+  const was = ink.left;
+  ink.left = Math.max(0, ink.left - n);
+  if (was >= INK_EPS && ink.left < INK_EPS) rules.onInkOut?.();
+}
+
+/** Is there ink to draw with (always, without an ink limit)? */
+export const hasInk = (): boolean => !rules.ink || rules.ink.left >= INK_EPS;
+
+/**
+ * Where a line from a towards b has to stop with the ink left: b itself
+ * without an ink limit.
+ */
+export function inkClip(a: Vec, b: Vec): Vec {
+  const ink = rules.ink, l = Math.hypot(b.x - a.x, b.y - a.y);
+  if (!ink || l <= ink.left) return b;
+  const k = ink.left / l;
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+}
+
+/**
+ * Add one of our own segments from a to b, to be sent with the next flush.
+ * With an ink limit it is cut short to the ink left (none left: nothing added).
+ */
 export function newSeg(a: Vec, b: Vec): void {
   if (segs.size >= MAX_SEGS) { toast('The track is full'); return; }
-  const s: Seg = { id: `${room.me}:${(++room.seq).toString(36)}`, by: room.me as string, x1: r1(a.x), y1: r1(a.y), x2: r1(b.x), y2: r1(b.y), type: editor.lineType };
+  if (!hasInk()) return;
+  b = inkClip(a, b);
+  const s: Seg = { id: `${room.me}:${(++room.seq).toString(36)}`, by: room.me as string, x1: r1(a.x), y1: r1(a.y), x2: r1(b.x), y2: r1(b.y), type: rules.lineTypes ? editor.lineType : 'n' };
   addSeg(s);
   editor.pending.push(s);
   if (editor.stroke) editor.stroke.ids.push(s.id);
+  spendInk(segLen(s));
 }
 
 /** Remove segments by id, here and for everyone. */
@@ -77,14 +110,29 @@ function eraseIds(gone: Set<string>): void {
   if (gone.size) gameMsg({ k: 'erase', ids: [...gone] });
 }
 
-/** Erase every line within 8 screen px of (x, y), and any checkpoint or finish flag there. */
+/**
+ * Erase every line within 8 screen px of (x, y), and any checkpoint or finish
+ * flag there. With an ink limit only your own lines can go (never the map's),
+ * each costs its length, and one longer than the ink left stays.
+ */
 export function eraseAt(x: number, y: number): void {
-  const reach = 8 / cam.zoom, gone = new Set<string>();
+  const reach = 8 / cam.zoom, gone = new Set<string>(), ink = rules.ink;
+  let short = false;
   near(x, y, reach, (s) => {
+    if (gone.has(s.id)) return;
     const [qx, qy] = closestOnSeg(x, y, s);
-    if ((qx - x) ** 2 + (qy - y) ** 2 < reach * reach) gone.add(s.id);
+    if ((qx - x) ** 2 + (qy - y) ** 2 >= reach * reach) return;
+    if (ink) {
+      if (s.by !== room.me) return;
+      const l = segLen(s);
+      if (l > ink.left) { short = true; return; }
+      spendInk(l);
+    }
+    gone.add(s.id);
   });
   if (gone.size) eraseIds(gone);
+  if (short) toast('Not enough ink left to erase that');
+  if (!rules.flags) return;
   const p = { x, y }, hit = (f: { x: number; y: number }): boolean => poleDist2(p, f) < reach * reach;
   const cps = flags.cps.filter((c) => !hit(c));
   if (cps.length === flags.cps.length && !(flags.finish && hit(flags.finish))) return;
@@ -95,6 +143,7 @@ export function eraseAt(x: number, y: number): void {
 
 /** Put down a flag of the chosen kind at p: the start and finish move, checkpoints add up. */
 export function placeFlag(p: Vec): void {
+  if (!rules.flags) return;
   const at = { x: r1(p.x), y: r1(p.y) };
   if (editor.flagKind === 'start') flags.start = at;
   else if (editor.flagKind === 'finish') flags.finish = at;
@@ -106,6 +155,8 @@ export function placeFlag(p: Vec): void {
 /** Take back the stroke in progress (a second finger turned it into a pinch). */
 export function cancelStroke(): void {
   if (!editor.stroke) return;
+  // Ink spent on it comes back.
+  if (rules.ink) for (const id of editor.stroke.ids) { const s = segs.get(id); if (s) rules.ink.left = Math.min(rules.ink.max, rules.ink.left + segLen(s)); }
   eraseIds(new Set(editor.stroke.ids));
   editor.stroke = null;
 }

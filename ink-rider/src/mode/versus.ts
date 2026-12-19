@@ -1,0 +1,477 @@
+// Versus: rounds of "draw with a little ink, then race to the finish".
+//
+// Every client keeps the match state; the host decides when a phase ends and
+// sends the next one as a `vs` message, applying it to itself the same way
+// (the server does not echo our own messages). If the host leaves, the next
+// host already has the same state and its timer takes over.
+//
+//   draw     everyone in the round draws (and erases their own lines) with a
+//            length budget; ends on the timer or when all are ready
+//   race     3 s to "go", then everyone rides at once; crash = respawn, out of
+//            bounds = out; ends when everyone is done or on the time limit
+//   results  points for the round, then the next round's draw
+//   final    standings after the last round
+import { game, spawn } from '../game/ride';
+import { buildMap, MAP_OWNER, mapById } from '../maps';
+import { segs } from '../track/track';
+import { allVoted, offerSkip } from '../net/skipVote';
+import { gameMsg } from '../net/socket';
+import type { Ride } from '../physics/body';
+import { cam, clampZoom, view } from '../render/camera';
+import { nameOf, room } from '../state';
+import { toast } from '../ui/toast';
+import { r1, type Vec } from '../util/math';
+import { setRules, type BannerKind, type InkBudget, type Rules } from './rules';
+
+export interface VsOpts {
+  map: string;
+  rounds: number;
+  /** Ink per round, px. */
+  ink: number;
+  /** Drawing time, s. */
+  drawS: number;
+  /** Race time limit, s. */
+  raceS: number;
+  /** First to this many points wins the match (or the most after the last round). */
+  win: number;
+}
+
+export const VS_CHOICES = {
+  rounds: [3, 5, 10, 15],
+  ink: [400, 600, 800, 1200, 1600],
+  drawS: [20, 30, 45, 60, 90],
+  raceS: [60, 120, 180, 240, 300],
+  win: [20, 30, 50, 75, 100],
+} as const satisfies Record<Exclude<keyof VsOpts, 'map'>, readonly number[]>;
+
+export const DEFAULT_OPTS: VsOpts = { map: 'platforms', rounds: 10, ink: 800, drawS: 45, raceS: 240, win: 50 };
+
+export type Phase = 'draw' | 'race' | 'results' | 'final';
+const PHASES: Phase[] = ['draw', 'race', 'results', 'final'];
+
+/** From the race starting to "go". */
+export const GO_DELAY = 3000;
+/** How long the round's results show. */
+const RESULTS_MS = 7000;
+/** Each round opens on the finish and pans back over the course to the start. */
+export const FLYOVER_MS = 3200;
+const FLY_HOLD = 700;
+/** Out of the round this far below the lowest line. */
+const KILL_BELOW = 450;
+
+export const vs = {
+  on: false,
+  round: 0,
+  opts: { ...DEFAULT_OPTS } as VsOpts,
+  phase: 'draw' as Phase,
+  /** performance.now() when the phase times out. */
+  deadline: 0,
+  /** performance.now() of the race's "go". */
+  go: 0,
+  /** Points so far, by player. */
+  scores: new Map<string, number>(),
+  /** Points from the round just raced. */
+  roundPts: new Map<string, number>(),
+  /** Who is in this round (late joiners wait for the next). */
+  players: new Set<string>(),
+  /** Done racing this round: race time in seconds, or null for out of bounds. */
+  done: new Map<string, number | null>(),
+  /** Out of ink or pressed Ready, this round. */
+  ready: new Set<string>(),
+  /** Whose ride we watch once we are done. */
+  follow: null as string | null,
+  ink: { max: DEFAULT_OPTS.ink, left: DEFAULT_OPTS.ink } as InkBudget,
+  /** The round and phase whose start we last acted on. */
+  entered: '',
+  /** The round whose race we have set off in. */
+  started: 0,
+};
+
+/** Points for a finishing place (0 is first): 10, 9, 8, ... never under 5. Out or not finished: 0. */
+export const placePoints = (place: number): number => Math.max(5, 10 - place);
+
+export const isHost = (): boolean => !!room.me && room.host === room.me;
+const present = (id: string): boolean => id === room.me || (room.peers.has(id) && !room.peers.get(id)!.away);
+/** Round players still here. */
+export const active = (): string[] => [...vs.players].filter(present);
+export const inRound = (): boolean => vs.on && !!room.me && vs.players.has(room.me);
+export const amDone = (): boolean => !!room.me && vs.done.has(room.me);
+export const raceLive = (): boolean => vs.on && vs.phase === 'race' && performance.now() >= vs.go;
+/** Watching others: in the race but not riding (done, out, or sat out). */
+export const spectating = (): boolean => vs.on && vs.phase === 'race' && (!inRound() || amDone());
+
+/** Hidden from the track: not in the round, or done racing (they would sit on the flag). */
+export const vsHidden = (id: string | null): boolean =>
+  !!id && vs.on && (vs.phase === 'draw' || vs.phase === 'race') && (!vs.players.has(id) || (vs.phase === 'race' && vs.done.has(id)));
+
+/** The vote-to-skip key for this round's results. */
+export const resultsSkipKey = (): string => `vs:${vs.round}:results`;
+
+const ordinal = (n: number): string => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+
+/** Finishers so far, fastest first. */
+export const finishers = (): [string, number][] =>
+  [...vs.done].filter((e): e is [string, number] => e[1] !== null).sort((a, b) => a[1] - b[1]);
+
+// ---- The wire -------------------------------------------------------------
+
+interface VsWire {
+  k: 'vs';
+  ph: Phase;
+  /** Round, from 1. */
+  r: number;
+  /** ms left in the phase. */
+  left: number;
+  /** Race: ms until "go". */
+  go?: number;
+  sc: [string, number][];
+  rp: [string, number][];
+  pl: string[];
+  o: VsOpts;
+  /** Sent to a late joiner: the track comes separately, so don't rebuild the map. */
+  j?: 1;
+  [field: string]: unknown;
+}
+
+function wire(): VsWire {
+  const now = performance.now();
+  const w: VsWire = {
+    k: 'vs', ph: vs.phase, r: vs.round, left: Math.max(0, Math.round(vs.deadline - now)),
+    sc: [...vs.scores], rp: [...vs.roundPts], pl: [...vs.players], o: vs.opts,
+  };
+  if (vs.phase === 'race') w.go = Math.max(0, Math.round(vs.go - now));
+  return w;
+}
+
+/** The match as it stands, to a late joiner. */
+export function sendVsTo(to: string): void {
+  if (vs.on) gameMsg({ ...wire(), j: 1 }, to);
+}
+
+const num = (v: unknown, ok: readonly number[], d: number): number => (ok.includes(v as number) ? (v as number) : d);
+
+export function sanitizeOpts(o: unknown): VsOpts {
+  const x = (o && typeof o === 'object' ? o : {}) as Partial<VsOpts>;
+  return {
+    map: mapById(x.map).id,
+    rounds: num(x.rounds, VS_CHOICES.rounds, DEFAULT_OPTS.rounds),
+    ink: num(x.ink, VS_CHOICES.ink, DEFAULT_OPTS.ink),
+    drawS: num(x.drawS, VS_CHOICES.drawS, DEFAULT_OPTS.drawS),
+    raceS: num(x.raceS, VS_CHOICES.raceS, DEFAULT_OPTS.raceS),
+    win: num(x.win, VS_CHOICES.win, DEFAULT_OPTS.win),
+  };
+}
+
+const pairs = (a: unknown): [string, number][] =>
+  Array.isArray(a) ? a.filter((p): p is [string, number] => Array.isArray(p) && typeof p[0] === 'string' && Number.isFinite(p[1])) : [];
+
+/** Hooks the UI sets: a phase began (or the match ended), to redraw. */
+export const vsEvents = { changed: (): void => {}, enterVersus: (): void => {} };
+
+/** Take a `vs` from the host (or our own, as host). */
+export function applyVs(d: Record<string, unknown>): void {
+  const ph = d.ph as Phase, r = d.r as number;
+  if (!PHASES.includes(ph) || !Number.isInteger(r) || r < 1) return;
+  const now = performance.now();
+  const wasOn = vs.on;
+  vs.on = true;
+  vs.round = r;
+  vs.phase = ph;
+  vs.opts = sanitizeOpts(d.o);
+  vs.deadline = now + (Number(d.left) || 0);
+  if (ph === 'race') vs.go = now + (Number(d.go) || 0);
+  vs.scores = new Map(pairs(d.sc));
+  vs.roundPts = new Map(pairs(d.rp));
+  vs.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
+  vsEvents.enterVersus();
+  const key = `${r}:${ph}`;
+  if (key !== vs.entered) {
+    vs.entered = key;
+    enterPhase(ph, !d.j || wasOn);
+  }
+  vsEvents.changed();
+}
+
+/** As host: apply a new state here and send it to everyone. */
+function publish(): void {
+  const w = wire();
+  applyVs(w);
+  gameMsg(w);
+}
+
+// ---- Phases ---------------------------------------------------------------
+
+function banner(kind: BannerKind): string {
+  if (kind === 'crashed') return 'Crashed!<small>Press Space, tap, or <kbd>Enter</kbd> to respawn</small>';
+  if (kind === 'lost') return 'Out of bounds<small>You\'re out this round: pick someone to watch</small>';
+  const place = finishers().findIndex(([id]) => id === room.me);
+  return `Finished ${ordinal(place + 1)}!<small>Pick someone to watch</small>`;
+}
+
+/** Out below the map's kill line, or further down if the track has been drawn lower. */
+function killY(): number {
+  let low = -Infinity;
+  for (const s of segs.values()) low = Math.max(low, s.y1, s.y2);
+  return Math.max(mapById(vs.opts.map).killY, low + KILL_BELOW);
+}
+
+const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, killY: killY(), banner });
+
+/** Fit the whole map on screen. */
+function drawView(): CamShot {
+  // The start and everything drawn so far, with room to carry on to the right.
+  const st = mapById(vs.opts.map).start;
+  let x0 = st.x - 250, x1 = st.x + 700, y0 = st.y - 150, y1 = st.y + 250;
+  for (const s of segs.values()) {
+    if (s.by === MAP_OWNER) continue;
+    x0 = Math.min(x0, s.x1, s.x2); x1 = Math.max(x1, s.x1 + 500, s.x2 + 500); y0 = Math.min(y0, s.y1, s.y2); y1 = Math.max(y1, s.y1, s.y2);
+  }
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, zoom: clampZoom(Math.min(view.w / (x1 - x0 + 300), view.h / (y1 - y0 + 400), 1.2)) };
+}
+
+interface CamShot { x: number; y: number; zoom: number }
+
+/** The camera flying from the finish back to the start; null when not. */
+let fly: { t0: number; from: CamShot; to: CamShot; last: CamShot; then: Partial<Rules> } | null = null;
+
+/** Open the round on the finish, then pan back over the course to the drawing view. Drawing waits for it. */
+function flyover(to: CamShot, then: Partial<Rules>): void {
+  const f = mapById(vs.opts.map).finish;
+  const from = { x: f.x, y: f.y - 60, zoom: clampZoom(Math.min(1, view.h / 700)) };
+  Object.assign(cam, from);
+  cam.rot = 0;
+  cam.follow = false;
+  fly = { t0: performance.now(), from, to, last: { ...from }, then };
+  setRules({ ...then, draw: false });
+}
+
+function endFlyover(): void {
+  if (!fly) return;
+  const then = fly.then;
+  fly = null;
+  if (vs.on && vs.phase === 'draw') setRules(then);
+}
+
+/** Each frame while flying. Panning or zooming by hand takes over at once. */
+function tickFlyover(): void {
+  if (!fly) return;
+  const moved = Math.abs(cam.x - fly.last.x) > 0.5 || Math.abs(cam.y - fly.last.y) > 0.5 || Math.abs(cam.zoom - fly.last.zoom) > 1e-3;
+  if (moved || !vs.on || vs.phase !== 'draw') { endFlyover(); return; }
+  const t = Math.min(1, Math.max(0, (performance.now() - fly.t0 - FLY_HOLD) / (FLYOVER_MS - FLY_HOLD)));
+  const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // ease in and out
+  const { from, to } = fly;
+  cam.x = from.x + (to.x - from.x) * e;
+  cam.y = from.y + (to.y - from.y) * e;
+  // Pull back a little mid-way to take in more of the course.
+  cam.zoom = clampZoom((from.zoom + (to.zoom - from.zoom) * e) * (1 - 0.35 * Math.sin(Math.PI * e)));
+  fly.last = { x: cam.x, y: cam.y, zoom: cam.zoom };
+  if (t >= 1) endFlyover();
+}
+
+/**
+ * A phase began. `rebuild`: build the map at a new round's drawing phase (a
+ * late joiner gets the track from the host instead).
+ */
+function enterPhase(ph: Phase, rebuild: boolean): void {
+  const me = inRound();
+  // Only the results wait can be voted past.
+  offerSkip(ph === 'results' ? resultsSkipKey() : null);
+  if (ph === 'draw') {
+    // The track builds up over the match: the map goes down once, in round 1, and lines stay after that.
+    if (rebuild && vs.round === 1) buildMap(mapById(vs.opts.map));
+    vs.done.clear();
+    vs.ready.clear();
+    vs.follow = null;
+    vs.ink = { max: vs.opts.ink, left: vs.opts.ink };
+    const drawing: Partial<Rules> = { ...baseRules(), draw: me, ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady };
+    setRules(drawing);
+    spawn(game.vehicle, true);
+    // A late joiner lands mid-round: straight to the drawing view.
+    if (rebuild) flyover(drawView(), drawing);
+    else { Object.assign(cam, drawView()); cam.follow = false; }
+    if (me) toast(`Round ${vs.round}: draw your way to the finish`);
+  } else if (ph === 'race') {
+    endFlyover();
+    vs.ready.clear();
+    setRules({ ...baseRules(), draw: false, ride: me ? 'race' : 'off', raceStart: vs.go, onFinish, onLost });
+    spawn(game.vehicle, true);
+    cam.follow = true;
+  } else {
+    setRules({ ...baseRules(), draw: false, ride: 'off' });
+    spawn(game.vehicle, true);
+  }
+}
+
+/** Each frame: set off at "go". */
+export function tickVs(): void {
+  tickFlyover();
+  if (!vs.on || vs.phase !== 'race' || vs.started === vs.round || !inRound() || amDone()) return;
+  if (performance.now() < vs.go) return;
+  vs.started = vs.round;
+  spawn(game.vehicle, false);
+}
+
+// ---- Our own events -------------------------------------------------------
+
+export function sendReady(): void {
+  if (!inRound() || vs.phase !== 'draw' || vs.ready.has(room.me as string)) return;
+  vs.ready.add(room.me as string);
+  gameMsg({ k: 'ready', r: vs.round });
+  vsEvents.changed();
+}
+
+function onFinish(ride: Ride): void {
+  const t = r1(Math.max(0, (performance.now() - vs.go) / 1000));
+  vs.done.set(room.me as string, t);
+  gameMsg({ k: 'finish', t, v: ride.v, r: vs.round });
+  vsEvents.changed();
+}
+
+function onLost(): void {
+  if (amDone()) return;
+  vs.done.set(room.me as string, null);
+  gameMsg({ k: 'out', r: vs.round });
+  vsEvents.changed();
+}
+
+// ---- Theirs ---------------------------------------------------------------
+
+/** ready / finish / out from another player. True if versus took it. */
+export function onVsPlayerMsg(from: string, d: Record<string, unknown>): boolean {
+  if (!vs.on) return false;
+  if (d.r !== vs.round || !vs.players.has(from)) return true; // another round's, or a spectator's
+  if (d.k === 'ready' && vs.phase === 'draw') vs.ready.add(from);
+  else if (d.k === 'finish' && vs.phase === 'race' && !vs.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
+    vs.done.set(from, Math.max(0, d.t));
+    const place = finishers().findIndex(([id]) => id === from);
+    toast(`${nameOf(from)} finished ${ordinal(place + 1)} (${d.t.toFixed(1)} s)`);
+  } else if (d.k === 'out' && vs.phase === 'race' && !vs.done.has(from)) {
+    vs.done.set(from, null);
+    toast(`${nameOf(from)} is out`);
+  }
+  vsEvents.changed();
+  return true;
+}
+
+/** Someone left the room. */
+export function onVsLeave(id: string): void {
+  if (!vs.on) return;
+  vs.players.delete(id);
+  vs.ready.delete(id);
+  if (vs.follow === id) vs.follow = null;
+  vsEvents.changed();
+}
+
+// ---- Host -----------------------------------------------------------------
+
+/** Everyone here now, for a new round. */
+export const everyonePresent = (): string[] => everyone();
+const everyone = (): string[] => [room.me as string, ...[...room.peers].filter(([, p]) => !p.away).map(([id]) => id)];
+
+function startRound(r: number): void {
+  vs.round = r;
+  vs.phase = 'draw';
+  vs.players = new Set(everyone());
+  vs.roundPts = new Map();
+  // The flyover over the course comes out of nobody's drawing time.
+  vs.deadline = performance.now() + FLYOVER_MS + vs.opts.drawS * 1000;
+  publish();
+}
+
+/** As host: a new match with these options. */
+export function startMatch(opts: VsOpts): void {
+  vs.opts = sanitizeOpts(opts);
+  vs.scores = new Map();
+  vs.entered = '';
+  vs.started = 0;
+  vs.on = false; // so round 1 builds the map like any new round
+  startRound(1);
+}
+
+function scoreRound(): void {
+  vs.roundPts = new Map(active().map((id) => [id, 0]));
+  finishers().forEach(([id], i) => vs.roundPts.set(id, placePoints(i)));
+  for (const [id, p] of vs.roundPts) vs.scores.set(id, (vs.scores.get(id) || 0) + p);
+}
+
+function hostTick(): void {
+  if (!vs.on || !isHost()) return;
+  const now = performance.now(), here = active();
+  switch (vs.phase) {
+    case 'draw':
+      if (now >= vs.deadline || here.every((id) => vs.ready.has(id))) {
+        vs.phase = 'race';
+        vs.go = now + GO_DELAY;
+        vs.deadline = vs.go + vs.opts.raceS * 1000;
+        publish();
+      }
+      break;
+    case 'race':
+      if (now >= vs.deadline || (now >= vs.go && here.every((id) => vs.done.has(id)))) {
+        scoreRound();
+        // The match ends when someone reaches the points to win, or after the last round.
+        const won = [...vs.scores.values()].some((p) => p >= vs.opts.win);
+        vs.phase = won || vs.round >= vs.opts.rounds ? 'final' : 'results';
+        vs.deadline = now + RESULTS_MS;
+        publish();
+      }
+      break;
+    case 'results':
+      // On the timer, or as soon as everyone here has voted to skip.
+      if (now >= vs.deadline || allVoted(resultsSkipKey(), everyone())) startRound(vs.round + 1);
+      break;
+    case 'final':
+      break;
+  }
+}
+
+/** As host: end the race now and score it (whoever has finished so far). */
+export function endRound(): void {
+  if (!vs.on || !isHost() || vs.phase !== 'race') return;
+  vs.deadline = performance.now();
+  hostTick();
+}
+
+/** Stop riding this round (stuck, or can't make it): counts as out. */
+export function giveUp(): void {
+  if (!vs.on || vs.phase !== 'race' || !inRound() || amDone() || performance.now() < vs.go) return;
+  const ride = game.ride;
+  if (ride) { ride.lost = true; ride.paused = true; }
+  onLost();
+}
+
+/** Leaving versus (back to a menu): no more match, ordinary rules come from the screen. */
+export function stopVersus(): void {
+  fly = null;
+  offerSkip(null);
+  vs.on = false;
+  vs.entered = '';
+  vs.follow = null;
+}
+
+// ---- Spectating -----------------------------------------------------------
+
+/** Riders still going, other than us: who we can watch. */
+export const watchable = (): string[] => active().filter((id) => id !== room.me && !vs.done.has(id));
+
+/** Where the camera looks while we spectate, or null to leave it be. */
+export function spectateTarget(): Vec | null {
+  if (!spectating()) return null;
+  const list = watchable();
+  if (vs.follow === null || !list.includes(vs.follow)) vs.follow = list[0] ?? null;
+  const snaps = vs.follow ? room.peers.get(vs.follow)?.ghost?.snaps : null;
+  const s = snaps?.[snaps.length - 1];
+  if (!s || s.p.length < 4) return null;
+  return { x: (s.p[0] + s.p[2]) / 2, y: (s.p[1] + s.p[3]) / 2 };
+}
+
+export function initVersus(): void {
+  setInterval(hostTick, 200);
+}
+
+/** For the HUD: seconds left in the phase (to "go" while counting down). */
+export function phaseLeft(): number {
+  const now = performance.now();
+  return Math.max(0, ((vs.phase === 'race' && now < vs.go ? vs.go : vs.deadline) - now) / 1000);
+}
+

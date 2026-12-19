@@ -3,6 +3,8 @@
 import { $ } from '../dom';
 import { cycleVehicle, game, isOver, restart, toCheckpoint, toggleOnion, togglePlay, turn } from '../game/ride';
 import type { Controls } from '../physics/body';
+import { rules } from '../mode/rules';
+import { skipOffered, voteSkip } from '../net/skipVote';
 import { room } from '../state';
 import { LINE_TYPES } from '../track/lineTypes';
 import { toast } from '../ui/toast';
@@ -23,6 +25,10 @@ const CARDS = ['mapBox', 'clearBox'];
 function onKeyDown(e: KeyboardEvent): void {
   if (e.code === 'Escape') { closeMenus(); for (const id of CARDS) $(id).hidden = true; return; }
   if (typing(e) || !room.code || CARDS.some((id) => !$(id).hidden)) return;
+  // Enter votes to skip a wait (the scores between rounds, ...).
+  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && skipOffered()) { e.preventDefault(); if (!e.repeat) voteSkip(); return; }
+  // On a menu screen only V (the vehicle) does anything.
+  if (!$('menu').hidden) { if (e.code === 'KeyV' && !e.repeat) cycleVehicle(); return; }
   const key = KEYMAP[e.code];
   if (key) { game.keys[key] = true; e.preventDefault(); return; }
   if (e.repeat) return;
@@ -32,13 +38,17 @@ function onKeyDown(e: KeyboardEvent): void {
     case 'KeyR': restart(); break;
     case 'KeyZ': turn(); break;
     case 'KeyV': cycleVehicle(); break;
-    case 'KeyT': setLineType(nextLineType()); toast(`${LINE_TYPES[editor.lineType].name} lines`); break;
+    case 'KeyO': if (game.ride?.paused) toggleOnion(); break;
+  }
+  if (!rules.draw) return;
+  switch (e.code) {
+    case 'KeyT': if (!rules.lineTypes) break;
+      setLineType(nextLineType()); toast(`${LINE_TYPES[editor.lineType].name} lines`); break;
     case 'Digit1': setTool('pan'); break;
     case 'Digit2': setTool('draw'); break;
     case 'Digit3': setTool('line'); break;
     case 'Digit4': setTool('erase'); break;
-    case 'Digit5': setTool('flag'); break;
-    case 'KeyO': if (game.ride?.paused) toggleOnion(); break;
+    case 'Digit5': if (rules.flags) setTool('flag'); break;
   }
 }
 

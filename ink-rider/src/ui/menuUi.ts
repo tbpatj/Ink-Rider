@@ -1,0 +1,144 @@
+// The menu card. Everyone sees the same screen; only the host's clicks count.
+// Each button has a data-mid id: the host's pointer over one is sent as the
+// menu's hover, and everyone else sees that button outlined.
+import { $ } from '../dom';
+import { MAPS, type BuiltinMap } from '../maps';
+import { iconSvg } from './icons';
+import { chooseFreeDraw, chooseVersusStart, go, menu, menuEvents, setHover, setOpt } from '../mode/menu';
+import { isHost, VS_CHOICES, vsEvents, type VsOpts } from '../mode/versus';
+import { nameOf, room } from '../state';
+import { layout } from './layout';
+import { openMapDialog } from './mapDialog';
+import { renderPicker } from './picker';
+import { syncVsUi } from './versusUi';
+
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+
+const hostName = (): string => (isHost() ? 'You' : esc(nameOf(room.host)));
+
+function mainMenu(): string {
+  return `<h2>Ink Rider</h2>
+    <p class="who">${isHost() ? 'You\'re the host: pick a game.' : `${hostName()} is picking a game…`}</p>
+    <div class="modes">
+      <button data-mid="versus" class="big"><b>Versus</b><small>Draw with a little ink, then race to the finish. Rounds of points.</small></button>
+      <button data-mid="free"><b>Free draw</b><small>A blank canvas: draw together and ride</small></button>
+      <button data-mid="load"><b>Load a map</b><small>Open a map file, then ride it in free draw</small></button>
+    </div>
+    <p class="hint">Pick your vehicle in the box ${matchMedia('(max-width:720px), (max-height:500px)').matches ? 'below' : 'at the top right'} (or press V).</p>`;
+}
+
+/** The settings behind the cog: label, a line on what it does, how a value reads. */
+const SETTINGS: [Exclude<keyof VsOpts, 'map' | 'rounds'>, string, string, (v: number) => string][] = [
+  ['win', 'Points to win', 'First to this many wins, even before the last round', String],
+  ['ink', 'Ink per round', 'How much line each player can draw or erase', (v) => `${v}`],
+  ['drawS', 'Drawing time', 'How long everyone has to draw', (v) => `${v}s`],
+  ['raceS', 'Race time limit', 'The round ends after this, finished or not', (v) => `${v / 60} min`],
+];
+
+/** A row of choices, one picked: a segmented control. */
+const seg = (k: Exclude<keyof VsOpts, 'map'>, fmt: (v: number) => string): string =>
+  `<div class="seg">${(VS_CHOICES[k] as readonly number[]).map((v) =>
+    `<button data-mid="opt:${k}:${v}" class="${menu.opts[k] === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>`;
+
+function settingsPanel(): string {
+  const rows = SETTINGS.map(([k, label, note, fmt]) =>
+    `<div class="setRow"><div class="setLabel"><b>${label}</b><small>${note}</small></div>${seg(k, fmt)}</div>`).join('');
+  return `<div class="vsSettings panel" role="dialog" aria-label="Versus settings">
+      <div class="setHead"><b>Settings</b><button data-mid="settings" class="setClose" aria-label="Close settings">✕</button></div>
+      ${rows}
+      <p class="setFoot">1st place gets 10 points, 2nd 9, and so on (never under 5). Fall off and you're out for the round; crash and you respawn. Lines stay from round to round.</p>
+    </div>`;
+}
+
+function versusMaps(settingsOpen: boolean): string {
+  const o = menu.opts;
+  const maps = MAPS.map((m) => `<button data-mid="map:${m.id}" class="${o.map === m.id ? 'on' : ''}"><canvas data-thumb="${m.id}"></canvas><b>${esc(m.name)}</b><small>${esc(m.blurb)}</small></button>`).join('');
+  return `<button data-mid="settings" class="cog${settingsOpen ? ' open' : ''}" title="Ink and time limits" aria-expanded="${settingsOpen}">${iconSvg('cog')}<span>Settings</span></button>
+    <h2>Versus</h2>
+    <p>${isHost() ? 'Pick a map.' : `${hostName()} is picking a map…`}</p>
+    <div class="maps">${maps}</div>
+    <div class="setRow rounds"><div class="setLabel"><b>Rounds</b><small>At most; the match can end sooner</small></div>${seg('rounds', String)}</div>
+    <p class="summary">First to ${o.win} points · ${o.ink} ink a round · ${o.drawS}s to draw · ${o.raceS / 60} min races</p>
+    <div class="row"><button data-mid="back">Back</button><button data-mid="start" class="on">Start</button></div>
+    ${settingsOpen ? settingsPanel() : ''}`;
+}
+
+function loadMap(): string {
+  return isHost()
+    ? `<h2>Load a map</h2><p>Paste a map or open a file in the map card, then load it for everyone.</p>
+       <div class="row"><button data-mid="back">Back</button><button data-mid="openmap" class="on">Open the map card</button></div>`
+    : `<h2>Load a map</h2><p>${hostName()} is choosing a map…</p>`;
+}
+
+/** A map's lines, small. */
+function drawThumb(c: HTMLCanvasElement, m: BuiltinMap): void {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth || 180, h = c.clientHeight || 70;
+  c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext('2d')!;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [ax, ay, bx, by] of m.lines) { x0 = Math.min(x0, ax, bx); x1 = Math.max(x1, ax, bx); y0 = Math.min(y0, ay, by); y1 = Math.max(y1, ay, by); }
+  const k = Math.min((w - 16) / (x1 - x0), (h - 16) / (y1 - y0));
+  g.setTransform(dpr * k, 0, 0, dpr * k, dpr * (w / 2 - k * (x0 + x1) / 2), dpr * (h / 2 - k * (y0 + y1) / 2));
+  g.lineCap = 'round'; g.lineWidth = 3 / k; g.strokeStyle = '#111';
+  g.beginPath();
+  for (const [ax, ay, bx, by] of m.lines) { g.moveTo(ax, ay); g.lineTo(bx, by); }
+  g.stroke();
+  for (const [f, col] of [[m.start, '#16a34a'], [m.finish, '#111']] as const) {
+    g.fillStyle = col;
+    g.beginPath(); g.arc(f.x, f.y - 6 / k, 5 / k, 0, Math.PI * 2); g.fill();
+  }
+}
+
+let shown = '';
+
+export function renderMenu(): void {
+  const s = menu.screen, card = $('menuCard');
+  if (s === 'load-map' && shown !== 'load-map' && isHost()) openMapDialog();
+  shown = s;
+  if ($('menu').hidden) return;
+  card.classList.toggle('remote', !isHost());
+  card.innerHTML = s === 'main-menu:1' ? mainMenu() : s === 'versus:maps' || s === 'versus:settings' ? versusMaps(s === 'versus:settings') : s === 'load-map' ? loadMap()
+    : '<h2>Ink Rider</h2><p>Joining… waiting for the host.</p>';
+  for (const c of card.querySelectorAll<HTMLCanvasElement>('canvas[data-thumb]')) {
+    const m = MAPS.find((x) => x.id === c.dataset.thumb);
+    if (m) drawThumb(c, m);
+  }
+  markHover();
+}
+
+/** Outline the button the host points at (for everyone but the host). */
+export function markHover(): void {
+  for (const el of $('menuCard').querySelectorAll<HTMLElement>('[data-mid]')) el.classList.toggle('hl', !isHost() && el.dataset.mid === menu.hover);
+}
+
+function act(mid: string): void {
+  if (!isHost()) return;
+  const [a, b, c] = mid.split(':');
+  if (a === 'versus') go('versus:maps');
+  else if (a === 'free') chooseFreeDraw();
+  else if (a === 'load') go('load-map');
+  else if (a === 'settings') go(menu.screen === 'versus:settings' ? 'versus:maps' : 'versus:settings');
+  else if (a === 'back') go('main-menu:1');
+  else if (a === 'start') chooseVersusStart();
+  else if (a === 'openmap') openMapDialog();
+  else if (a === 'map') setOpt('map', b);
+  else if (a === 'opt' && (b === 'rounds' || b === 'ink' || b === 'drawS' || b === 'raceS' || b === 'win')) setOpt(b, Number(c));
+}
+
+export function initMenuUi(): void {
+  const card = $('menuCard');
+  card.addEventListener('click', (e) => {
+    const el = (e.target as Element).closest<HTMLElement>('[data-mid]');
+    if (el?.dataset.mid) act(el.dataset.mid);
+  });
+  card.addEventListener('pointerover', (e) => {
+    const el = (e.target as Element).closest<HTMLElement>('[data-mid]');
+    setHover(el?.dataset.mid ?? null);
+  });
+  card.addEventListener('pointerleave', () => setHover(null));
+  menuEvents.changed = () => { layout(); renderMenu(); renderPicker(); };
+  menuEvents.hover = markHover;
+  vsEvents.changed = () => { layout(); syncVsUi(true); };
+}
+

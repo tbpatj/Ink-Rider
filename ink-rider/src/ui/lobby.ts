@@ -6,17 +6,22 @@ import { connect, dropSocket, net } from '../net/socket';
 import { room } from '../state';
 import { resetFlags } from '../track/flags';
 import { clearSegs } from '../track/track';
-import { updateRideUi } from './rideUi';
+import { menu } from '../mode/menu';
+import { stopVersus } from '../mode/versus';
+import { layout } from './layout';
 
 /** Panels that only show in a room. */
-const IN_ROOM = ['hud', 'tools', 'ride', 'rideInfo', 'banner', 'touch', 'typeMenu', 'moreMenu', 'flagMenu', 'settingsMenu', 'clearBox'];
+const IN_ROOM = ['hud', 'tools', 'ride', 'rideInfo', 'banner', 'touch', 'typeMenu', 'moreMenu', 'flagMenu', 'settingsMenu', 'clearBox',
+  'mpPanel', 'menu', 'scores', 'picker', 'vsHud', 'ink', 'countdown', 'spectate', 'mapBox'];
 
 /** Back to the lobby, with an error if there is one. Closes the socket. */
 export function showLobby(err?: string): void {
   $('err').textContent = err || '';
   $('lobby').hidden = false;
   for (const id of IN_ROOM) $(id).hidden = true;
-  document.body.classList.remove('riding-touch');
+  document.body.classList.remove('riding-touch', 'versus');
+  stopVersus();
+  menu.screen = 'join';
   setStatus('Not connected');
   room.code = null; net.wantCode = ''; net.resume = null; net.retries = 0;
   dropSocket();
@@ -24,13 +29,13 @@ export function showLobby(err?: string): void {
 
 export function hideLobby(): void {
   $('lobby').hidden = true;
-  for (const id of ['hud', 'tools', 'ride']) $(id).hidden = false;
-  updateRideUi();
+  layout();
 }
 
 /** The connection panel, top right. Takes HTML. */
 export function setStatus(text: string): void {
   $('status').innerHTML = text;
+  $('status').hidden = false;
 }
 
 /** Connect to a room by code, or create one with ''. */

@@ -12,8 +12,15 @@
 //   pose   {v, d, c, z, q:[x,y,...]}        your vehicle, about 20 a second
 //   flags  {s:[x,y], c:[[id,x,y],...], f}   every flag: start, checkpoints, finish or null
 //   wipe   {}                               from the host: every line removed
-//   finish {t, v}                           the sender crossed the finish in t seconds
+//   finish {t, v, r?}                       the sender crossed the finish in t seconds (r: versus round)
+//   menu   {m, o, h}                        from the host: the screen, versus options, hovered button
+//   vs     {ph, r, left, go, sc, rp, pl, o, j}  from the host: the versus match (mode/versus.ts)
+//   ready  {r}                              versus: out of ink, or pressed Ready
+//   out    {r}                              versus: fell out of bounds this round
+//   skip   {v}                              vote to skip the wait named v (net/skipVote.ts)
 import { editor } from '../editor/editor';
+import { arrive, becameHost, menu, onMenuMsg, sendMenu } from '../mode/menu';
+import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo } from '../mode/versus';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
 import { applyFlags, flagsMsg } from '../track/flags';
@@ -25,6 +32,7 @@ import { hideLobby } from '../ui/lobby';
 import { toast } from '../ui/toast';
 import { announceRoom } from './embed';
 import { onCursor, onPose } from './remote';
+import { onSkipMsg } from './skipVote';
 import { gameMsg, net, startPinging } from './socket';
 import { sendPose, sendState, sync } from './sync';
 
@@ -56,9 +64,12 @@ export function onMessage(m: ServerMessage): void {
       hideLobby();
       announceRoom();
       startPinging();
-      if (room.host !== room.me) gameMsg({ k: 'need' }, room.host);
-      else if (!sameRoom && segs.size && m.peers.length) { sendState(); gameMsg(flagsMsg()); }
       if (!game.ride) spawn(game.vehicle, true);
+      // A new room for us: the host opens the menu, others wait to hear where the room is.
+      // A resumed seat keeps its screen.
+      if (!sameRoom) arrive();
+      if (room.host !== room.me) gameMsg({ k: 'need' }, room.host);
+      else if (!sameRoom && m.peers.length) { sendMenu(); if (segs.size) sendState(); gameMsg(flagsMsg()); }
       sendPose();
       toast(m.peers.length ? `Joined room ${m.room}` : `Room ${m.room} is ready. Share the code!`);
       break;
@@ -73,13 +84,15 @@ export function onMessage(m: ServerMessage): void {
     case 'leave':
       toast(`${nameOf(m.id)} left`);
       room.peers.delete(m.id);
+      onVsLeave(m.id);
       room.host = m.host;
+      if (room.host === room.me) becameHost();
       break;
     case 'away': { const p = room.peers.get(m.id); if (p) p.away = true; break; }
     case 'back': { const p = room.peers.get(m.id); if (p) p.away = false; break; }
     case 'host':
       room.host = m.id;
-      if (m.id === room.me) toast('You are the host now');
+      if (m.id === room.me) { toast('You are the host now'); becameHost(); }
       break;
     case 'msg':
       onGameMessage(m.from, m.d || {});
@@ -117,7 +130,8 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       for (const [id, s] of segs) if (s.by === from) removeSeg(id);
       break;
     case 'need':
-      if (room.host === room.me) { sendState(from); gameMsg(flagsMsg(), from); }
+      // The screen and match first: a `vs` for a new round rebuilds the track, so it must not land after it.
+      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendState(from); gameMsg(flagsMsg(), from); }
       break;
     case 'flags':
       applyFlags(d);
@@ -126,9 +140,23 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       if (from !== room.host) break;
       clearSegs();
       editor.pending = [];
-      toast(`${nameOf(from)} cleared every line`);
+      if (menu.screen === 'freedraw') toast(`${nameOf(from)} cleared every line`);
+      break;
+    case 'skip':
+      onSkipMsg(from, d);
+      break;
+    case 'menu':
+      onMenuMsg(from, d);
+      break;
+    case 'vs':
+      if (from === room.host) applyVs(d);
+      break;
+    case 'ready':
+    case 'out':
+      onVsPlayerMsg(from, d);
       break;
     case 'finish':
+      if (onVsPlayerMsg(from, d)) break;
       if (typeof d.t === 'number' && Number.isFinite(d.t)) {
         const on = isVehicleId(d.v) ? ` on the ${VEHICLES[d.v].name.toLowerCase()}` : '';
         toast(`${nameOf(from)} finished in ${d.t.toFixed(1)} s${on}`);

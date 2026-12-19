@@ -36,7 +36,21 @@
     flags  {s:[x,y], c:[[id,x,y],...], f}   every flag: the start, checkpoints, and the
                                             finish (or null); sent whole on any change
     wipe   {}                               from the host only: every line removed
-    finish {t, v}                           the sender crossed the finish in t seconds
+    finish {t, v, r?}                       the sender crossed the finish in t seconds;
+                                            in versus r is the round and t the race time
+    menu   {m, o, h}                        from the host: the screen everyone is on
+                                            ("main-menu:1", "versus:maps", "versus:settings", "load-map",
+                                            "freedraw", "versus"), the versus options, and
+                                            the button the host is pointing at (or null)
+    vs     {ph, r, left, go, sc, rp, pl, o, j}  from the host: the versus match. ph is the
+                                            phase (draw, race, results, final), r the round,
+                                            left/go ms to the phase's end and the race's go,
+                                            sc/rp total and round points, pl the round's
+                                            players, o the options; j:1 to a late joiner
+    ready  {r}                              versus: out of ink, or pressed Ready
+    out    {r}                              versus: fell out of bounds, out for the round
+    skip   {v}                              a vote to skip the wait named v ("vs:3:results");
+                                            when everyone present has voted, it ends
   Maps import and export in the old .wsgame format: {chunks:{0:{id:{id,from,to}}}},
   with a "type" on lines that are not plain track, and "flags" as in the flags message.
 -->
@@ -44,11 +58,17 @@
 <body>
 <canvas id="c"></canvas>
 
-<div id="hud" class="panel" hidden>
-  <div class="roomRow"><span id="vis"></span> <span id="code"></span><button id="copyCode" data-icon="copy" title="Copy the link to this room"></button></div>
-  <ul id="me"></ul>
-  <button id="playersBtn" aria-expanded="false" hidden></button>
-  <ul id="players" hidden></ul>
+<div id="menu" class="overlay" hidden><div id="menuCard" class="card panel wide"></div></div>
+<div id="scores" class="overlay" hidden><div id="scoresCard" class="card panel wide"></div></div>
+
+<div id="hud" hidden>
+  <button id="mpBtn" class="panel" data-icon="people" title="Room and players" aria-expanded="false"></button><span id="mpCount" class="badge">1</span>
+  <div id="mpPanel" class="panel" hidden>
+    <div class="roomRow"><span id="vis"></span> <span id="code"></span><button id="copyCode" data-icon="copy" title="Copy the link to this room"></button></div>
+    <ul id="players"></ul>
+    <div id="ping"></div>
+    <button id="mpMenu" hidden></button>
+  </div>
 </div>
 
 <div id="status" class="panel">Not connected</div>
@@ -89,6 +109,22 @@
 </div>
 
 <div id="banner" class="panel" hidden></div>
+
+<div id="picker" class="panel" hidden>
+  <canvas id="pickCanvas"></canvas>
+  <div class="pickRow"><button id="pickPrev" aria-label="Previous vehicle">◀</button><span id="pickName"></span><button id="pickNext" aria-label="Next vehicle">▶</button></div>
+  <div id="pickWho"></div>
+</div>
+
+<div id="vsHud" class="panel" hidden>
+  <span id="vsInfo"></span> <b id="vsTime"></b>
+  <button id="vsReady" hidden>Ready</button>
+  <button id="vsGiveUp" hidden title="Stop riding this round: counts as out">Give up</button>
+  <button id="vsEnd" hidden title="End this round now and score it">End round</button>
+</div>
+<div id="ink" class="panel" hidden><span class="inkLabel">Ink</span><div class="inkBar"><i id="inkFill"></i></div><b id="inkLeft"></b></div>
+<div id="countdown" hidden></div>
+<div id="spectate" class="panel" hidden></div>
 
 <div id="touch" hidden>
   <div class="lr"><button data-key="left" aria-label="Lean back">◀</button><button data-key="right" aria-label="Lean forward">▶</button></div>

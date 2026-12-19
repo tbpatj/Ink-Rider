@@ -4,6 +4,7 @@ import { $, coarsePointer } from '../dom';
 import { cycleVehicle, game, isOver, restart, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay } from '../game/ride';
 import { PX_PER_METRE, DT } from '../physics/constants';
 import { hasControls, VEHICLES } from '../physics/vehicles';
+import { rules } from '../mode/rules';
 import { settings } from '../settings';
 import { room } from '../state';
 import { setIcon } from './icons';
@@ -57,7 +58,9 @@ export function updateRideUi(): void {
   const tap = coarsePointer() ? 'Tap' : 'Press Space or click';
   const back = cp ? `${tap} or <kbd>Enter</kbd>: back to the checkpoint · <kbd>R</kbd> starts over` : `${tap} to restart`;
   let text = '';
-  if (inRoom && ride && game.finished) text = `Finished in ${ride.t.toFixed(1)} s!<small>${tap} to ride again</small>`;
+  const custom = rules.banner;
+  if (custom && inRoom && ride) text = game.finished ? custom('finished') : ride.lost ? custom('lost') : ride.crashed ? custom('crashed') : '';
+  else if (inRoom && ride && game.finished) text = `Finished in ${ride.t.toFixed(1)} s!<small>${tap} to ride again</small>`;
   else if (inRoom && ride?.lost) text = `You fell off the world<small>${back}</small>`;
   else if (inRoom && ride?.crashed) text = `Crashed!<small>${back}</small>`;
   banner.innerHTML = text;
@@ -99,7 +102,7 @@ export function initRideButtons(): void {
   $('restart').onclick = restart;
   $('toCp').onclick = toCheckpoint;
   $('banner').onclick = () => { if (isOver()) togglePlay(); };
-  $('vehicle').onclick = cycleVehicle;
+  $('vehicle').onclick = () => cycleVehicle();
   // Keep focus off buttons so Space and Enter never "click" the last one pressed.
   document.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button')) e.preventDefault(); });
 }

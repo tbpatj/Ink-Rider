@@ -9,6 +9,7 @@ import { applyFlags, flagsMsg, resetFlags } from '../track/flags';
 import { exportMap, importMap, type ImportedMap } from '../track/mapFormat';
 import { addSeg, clearSegs, segs } from '../track/track';
 import { chunked } from '../track/wire';
+import { go, menu } from '../mode/menu';
 import { toast } from './toast';
 
 const LOAD_LABEL = 'Load for everyone';
@@ -40,6 +41,8 @@ function loadForEveryone(): void {
   $('mapBox').hidden = true;
   if (game.ride) spawn(game.vehicle, true);
   toast(`Loaded ${list.length} lines`);
+  // Chosen from the main menu: everyone rides it in free draw.
+  if (menu.screen === 'load-map') go('freedraw');
 }
 
 export function openMapDialog(): void {
@@ -52,7 +55,10 @@ export function openMapDialog(): void {
 
 export function initMapDialog(): void {
   const text = $<HTMLTextAreaElement>('mapText');
-  $('mapClose').onclick = () => { $('mapBox').hidden = true; };
+  $('mapClose').onclick = () => {
+    $('mapBox').hidden = true;
+    if (menu.screen === 'load-map') go('main-menu:1');
+  };
   $('mapCopy').onclick = async () => {
     text.select();
     try { await navigator.clipboard.writeText(text.value); toast('Copied'); }

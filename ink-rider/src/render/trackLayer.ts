@@ -1,7 +1,8 @@
 // The world behind the riders: dot grid, flags, the track, and the preview
 // of the line being drawn.
 import { ctx } from '../dom';
-import { editor } from '../editor/editor';
+import { editor, inkClip } from '../editor/editor';
+import { rules } from '../mode/rules';
 import { game } from '../game/ride';
 import { flags, POLE } from '../track/flags';
 import type { Vec } from '../util/math';
@@ -106,10 +107,11 @@ function lineMarks(s: Seg, t: LineTypeId): void {
 export function drawPreview(): void {
   const { stroke, pointer, tool } = editor;
   if (stroke?.straight) {
-    ctx.strokeStyle = LINE_TYPES[editor.lineType].color;
+    ctx.strokeStyle = LINE_TYPES[rules.lineTypes ? editor.lineType : 'n'].color;
     ctx.globalAlpha = 0.6;
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(stroke.start.x, stroke.start.y); ctx.lineTo(pointer.wx, pointer.wy); ctx.stroke();
+    const end = inkClip(stroke.start, { x: pointer.wx, y: pointer.wy }); // only as far as the ink goes
+    ctx.beginPath(); ctx.moveTo(stroke.start.x, stroke.start.y); ctx.lineTo(end.x, end.y); ctx.stroke();
     ctx.globalAlpha = 1;
   }
   if (pointer.snap && pointer.inside && (tool === 'draw' || tool === 'line' || tool === 'flag')) {

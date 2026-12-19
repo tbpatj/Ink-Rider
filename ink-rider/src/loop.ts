@@ -12,7 +12,10 @@ import { cameraTarget, game, ridePose, simulate } from './game/ride';
 import { cam, followTarget, rotFor, turnTowards } from './render/camera';
 import { settings } from './settings';
 import { render } from './render/scene';
+import { spectateTarget, tickVs } from './mode/versus';
+import { renderPicker } from './ui/picker';
 import { syncRideUi } from './ui/rideUi';
+import { syncVsUi } from './ui/versusUi';
 
 /** Longest frame we catch up on; after a stall the game just runs slower. */
 const MAX_FRAME = 0.1;
@@ -22,16 +25,26 @@ let last = 0;
 function frame(now: number): void {
   const dt = Math.min(Math.max(0, (now - last) / 1000), MAX_FRAME);
   last = now;
+  tickVs();
   const alpha = simulate(dt);
   const pose = ridePose(alpha);
-  const target = pose && cameraTarget(pose);
   const ride = game.ride;
-  if (target && ride && !ride.paused && cam.follow) followTarget(target, dt);
-  // Turn the view with the ride's gravity while following it; level it when the setting is off.
-  if (!settings.turnCam) turnTowards(0, dt);
-  else if (ride && cam.follow) turnTowards(rotFor(ride.gx, ride.gy), dt);
+  // Versus, done or sat out: watch someone else, level.
+  const watch = spectateTarget();
+  if (watch) {
+    if (cam.follow) followTarget(watch, dt);
+    turnTowards(0, dt);
+  } else {
+    const target = pose && cameraTarget(pose);
+    if (target && ride && !ride.paused && cam.follow) followTarget(target, dt);
+    // Turn the view with the ride's gravity while following it; level it when the setting is off.
+    if (!settings.turnCam) turnTowards(0, dt);
+    else if (ride && cam.follow) turnTowards(rotFor(ride.gx, ride.gy), dt);
+  }
   render(pose);
   syncRideUi();
+  syncVsUi();
+  renderPicker();
   requestAnimationFrame(frame);
 }
 
