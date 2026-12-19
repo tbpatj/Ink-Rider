@@ -38,6 +38,12 @@ export interface VsItem {
   placed: boolean;
 }
 
+/**
+ * A special line costs ink: with a line item the round's ink bar is this
+ * share of the usual. The strongest (boost, bouncy, gravity) get a quarter.
+ */
+const LINE_ITEM_INK: Partial<Record<LineTypeId, number>> = { b: 0.25, o: 0.25, g: 0.25, k: 0.5, h: 0.5, t: 0.5 };
+
 /** What the item button can give, and how likely each is (weights). */
 const ITEM_TABLE: [LineTypeId | ObjKind, 'line' | 'obj', number][] = [
   ['b', 'line', 1], ['k', 'line', 1], ['g', 'line', 0.7], ['o', 'line', 1], ['h', 'line', 1], ['t', 'line', 1],
@@ -271,7 +277,12 @@ export function rollItem(): void {
   let w = Math.random() * ITEM_TABLE.reduce((a, e) => a + e[2], 0);
   const [pick, kind] = ITEM_TABLE.find((e) => (w -= e[2]) < 0) ?? ITEM_TABLE[0];
   vs.item = { round: vs.round, line: kind === 'line' ? (pick as LineTypeId) : null, obj: kind === 'obj' ? (pick as ObjKind) : null, placed: false };
-  toast(kind === 'line' ? `You got ${LINE_TYPES[pick as LineTypeId].name} lines: everything you draw this round` : `You got a ${OBJ_INFO[pick as ObjKind].name}! ${OBJ_INFO[pick as ObjKind].how}`);
+  if (kind === 'line') {
+    // Special lines come with less ink: the bar shrinks to its share (it was untouched, so it is full).
+    const max = Math.round(vs.opts.ink * (LINE_ITEM_INK[pick as LineTypeId] ?? 0.5));
+    vs.ink = { max, left: max };
+  }
+  toast(kind === 'line' ? `You got ${LINE_TYPES[pick as LineTypeId].name} lines, with ${vs.ink.max} ink: everything you draw this round` : `You got a ${OBJ_INFO[pick as ObjKind].name}! ${OBJ_INFO[pick as ObjKind].how}`);
   setRules(drawingRules());
   vsEvents.changed();
 }
