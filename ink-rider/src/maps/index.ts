@@ -1,11 +1,12 @@
-// Built-in maps for versus. Each is a few lines, a start and a finish, and a
-// kill line: below it you are out of the round. Every client builds the map
-// from here, so it never goes over the wire; its lines have fixed ids
-// (map:0, map:1, ...) and are drawn by 'map', which nobody can erase in versus.
+// Built-in maps for versus: a few lines, a start and a finish, always there
+// (more versus maps come from the game's resources, src/maps/library.ts).
+// Every client builds the map from here, so it never goes over the wire; its
+// lines have fixed ids (map:0, map:1, ...) and are drawn by 'map', which nobody
+// can erase in versus. Versus reads the start and finish from the flags, and
+// you are out of the round a little below the lowest line, as with any map.
 import { MAP_OWNER, START } from '../config';
-import { editor } from '../editor/editor';
-import { flags } from '../track/flags';
-import { addSeg, clearSegs, type Seg } from '../track/track';
+import type { ImportedMap } from '../track/mapFormat';
+import type { Seg } from '../track/track';
 import type { Vec } from '../util/math';
 
 export interface BuiltinMap {
@@ -16,8 +17,6 @@ export interface BuiltinMap {
   lines: [number, number, number, number][];
   start: Vec;
   finish: Vec;
-  /** Out of the round below this. */
-  killY: number;
 }
 
 /** Who "drew" a map's lines. */
@@ -44,22 +43,14 @@ export const MAPS: BuiltinMap[] = [
     ],
     start: { x: S.x, y: S.y },
     finish: { x: S.x + 4500, y: S.y + 160 },
-    killY: S.y + 560,
   },
 ];
 
-export const mapById = (id: unknown): BuiltinMap => MAPS.find((m) => m.id === id) || MAPS[0];
+export const builtinById = (id: unknown): BuiltinMap | null => MAPS.find((m) => m.id === id) ?? null;
 
 export const mapSegs = (m: BuiltinMap): Seg[] =>
   m.lines.map(([x1, y1, x2, y2], i) => ({ id: `${MAP_OWNER}:${i}`, by: MAP_OWNER, x1, y1, x2, y2, type: 'n' }));
 
-/** Replace the whole track with the map, here only (everyone does the same). */
-export function buildMap(m: BuiltinMap): void {
-  clearSegs();
-  editor.pending = [];
-  editor.stroke = null;
-  for (const s of mapSegs(m)) addSeg(s);
-  flags.start = { ...m.start };
-  flags.cps = [];
-  flags.finish = { ...m.finish };
-}
+/** As if it came from a file, for putMapOnTrack. */
+export const builtinAsMap = (m: BuiltinMap): ImportedMap =>
+  ({ segs: mapSegs(m), flags: { s: [m.start.x, m.start.y], c: [], f: [m.finish.x, m.finish.y] } });

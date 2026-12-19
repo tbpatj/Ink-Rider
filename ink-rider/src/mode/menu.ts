@@ -10,7 +10,7 @@ import { game, spawn } from '../game/ride';
 import { gameMsg } from '../net/socket';
 import { room } from '../state';
 import { flagsMsg, resetFlags } from '../track/flags';
-import { prefetchRaceMap } from '../maps/race';
+import { CUSTOM_MAP, listing, prefetchMap, refreshListing } from '../maps/library';
 import { DEFAULT_RACE_OPTS, race, raceEvents, sanitizeRaceOpts, startRace, stopRace, type RaceOpts } from './race';
 import { setRules } from './rules';
 import { DEFAULT_OPTS, isHost, sanitizeOpts, startMatch, stopVersus, vs, vsEvents, type VsOpts } from './versus';
@@ -64,7 +64,12 @@ export function applyScreen(s: Screen): void {
   if (s !== prev) menu.hover = null;
   if (s !== 'versus' && vs.on) stopVersus();
   if (s !== 'race' && race.on) stopRace();
-  if (s === 'race:maps') prefetchRaceMap(menu.race.map);
+  // The map pickers list the maps afresh each time they open, and start on the chosen one.
+  if (s === 'race:maps' && prev !== 'race:maps') { refreshListing('races'); prefetchMap('races', menu.race.map); }
+  if ((s === 'versus:maps' || s === 'versus:settings') && prev !== 'versus:maps' && prev !== 'versus:settings') {
+    refreshListing('versus');
+    prefetchMap('versus', menu.opts.map);
+  }
   if (isMenuScreen(s)) {
     setRules({ draw: false, flags: false, lineTypes: false, ride: 'off' });
     if (s !== prev || !game.ride) spawn(game.vehicle, true);
@@ -92,6 +97,7 @@ export function go(s: Screen): void {
 export function setOpt<K extends keyof VsOpts>(k: K, v: VsOpts[K]): void {
   if (!isHost()) return;
   menu.opts = sanitizeOpts({ ...menu.opts, [k]: v });
+  if (k === 'map') prefetchMap('versus', menu.opts.map);
   sendMenu();
   menuEvents.changed();
 }
@@ -100,7 +106,7 @@ export function setOpt<K extends keyof VsOpts>(k: K, v: VsOpts[K]): void {
 export function setRaceOpt<K extends keyof RaceOpts>(k: K, v: RaceOpts[K]): void {
   if (!isHost()) return;
   menu.race = sanitizeRaceOpts({ ...menu.race, [k]: v });
-  if (k === 'map') prefetchRaceMap(menu.race.map);
+  if (k === 'map') prefetchMap('races', menu.race.map);
   sendMenu();
   menuEvents.changed();
 }
@@ -121,11 +127,13 @@ export function setHover(id: string | null): void {
 /** A `menu` from the host. */
 export function onMenuMsg(from: string, d: Record<string, unknown>): void {
   if (from !== room.host || !SCREENS.includes(d.m as Screen)) return;
-  menu.opts = sanitizeOpts(d.o);
+  const o = sanitizeOpts(d.o);
+  if (o.map !== menu.opts.map && (d.m === 'versus:maps' || d.m === 'versus:settings')) prefetchMap('versus', o.map);
+  menu.opts = o;
   const r = sanitizeRaceOpts(d.r);
-  if (r.map !== menu.race.map) prefetchRaceMap(r.map);
+  if (r.map !== menu.race.map && d.m === 'race:maps') prefetchMap('races', r.map);
   menu.race = r;
-  const h = typeof d.h === 'string' && d.h.length < 40 ? d.h : null;
+  const h = typeof d.h === 'string' && d.h.length < 100 ? d.h : null;
   if (d.m !== menu.screen) { applyScreen(d.m as Screen); menu.hover = h; menuEvents.hover(); return; }
   if (h !== menu.hover) { menu.hover = h; menuEvents.hover(); }
   menuEvents.changed();
@@ -150,7 +158,7 @@ export function chooseVersusStart(): void {
 }
 
 export function chooseRaceStart(): void {
-  if (!isHost()) return;
+  if (!isHost() || !menu.race.map) return; // no map picked: nothing to race
   menu.screen = 'race';
   sendMenu();
   startRace(menu.race);
@@ -164,6 +172,19 @@ export function arrive(): void {
 /** We just became host. If we were still waiting to hear the screen, nobody will tell us: open the menu. */
 export function becameHost(): void {
   if (menu.screen === 'join') go('main-menu:1');
+  else pickListedDefault();
+}
+
+/**
+ * As host, once the race maps are listed: no map picked, or one that isn't
+ * there any more, becomes the first listed (a custom map stays).
+ */
+export function pickListedDefault(): void {
+  if (!isHost() || menu.screen !== 'race:maps') return;
+  const l = listing('races'), id = menu.race.map;
+  if (l.state !== 'ok' || id === CUSTOM_MAP || l.maps.some((m) => m.id === id)) return;
+  const first = l.maps[0]?.id ?? '';
+  if (first !== id) setRaceOpt('map', first);
 }
 
 export function initMenu(): void {

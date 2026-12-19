@@ -1,15 +1,13 @@
-// Draws the race maps' menu thumbnails: node dev/raceThumbs.mjs <map.json>...
-// Each map becomes src/maps/thumbs/<name>.png (480×270): its riding lines in
+// Draws maps' menu pictures: node dev/mapThumbs.mjs <name.json>...
+// Each map gets <name>.png next to it (480×270), ready to upload together to
+// resources/ink-rider/maps/races/ or maps/versus/: its riding lines in
 // their line-type colours, scenery faint, and the flags as dots. No
 // dependencies: lines are stamped into a 3× buffer, shrunk down for smooth
 // edges, and written as a PNG with node:zlib. Dev-only; never part of the build.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
 const W = 480, H = 270, SS = 3, PAD = 14;
-const OUT = join(dirname(fileURLToPath(import.meta.url)), '../src/maps/thumbs');
 const COLORS = { n: '#111111', s: '#c4c8cf', b: '#e11d48', k: '#9333ea', g: '#2563eb', o: '#f59e0b', h: '#b45309', t: '#78716c' };
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -72,9 +70,8 @@ function png(raw) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-mkdirSync(OUT, { recursive: true });
 for (const file of process.argv.slice(2)) {
-  const out = join(OUT, basename(file).replace(/\.json$/, '.png'));
+  const out = file.replace(/\.json$/, '') + '.png';
   writeFileSync(out, render(JSON.parse(readFileSync(file, 'utf8'))));
   console.log('wrote', out);
 }

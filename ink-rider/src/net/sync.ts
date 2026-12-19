@@ -4,7 +4,7 @@ import { editor } from '../editor/editor';
 import { game } from '../game/ride';
 import { room } from '../state';
 import { objs, objWire } from '../track/objects';
-import { segs } from '../track/track';
+import { segs, type Seg } from '../track/track';
 import { chunked, type SegWire } from '../track/wire';
 import { r1 } from '../util/math';
 import type { VehicleId } from '../physics/vehicles';
@@ -13,6 +13,8 @@ import { gameMsg, type GameMessage } from './socket';
 export const sync = {
   /** Cursor and pose rate in ms; doubles if the server throttles us. */
   sendMs: 50,
+  /** performance.now() until which a track we sent everyone is still going out. */
+  sendingUntil: 0,
 };
 
 export interface PoseMessage extends GameMessage {
@@ -33,11 +35,12 @@ export interface PoseMessage extends GameMessage {
  */
 export function paced(chunks: SegWire[][], make: (s: SegWire[], i: number) => GameMessage, to?: string | null): void {
   chunks.forEach((s, i) => setTimeout(() => gameMsg(make(s, i), to), i * 100));
+  if (!to) sync.sendingUntil = Math.max(sync.sendingUntil, performance.now() + chunks.length * 100);
 }
 
-/** Send the whole track, to one player or everyone. */
-export function sendState(to?: string): void {
-  paced(chunked(segs.values()), (s) => ({ k: 'state', s }), to);
+/** Send the whole track (or the lines `keep` lets through), to one player or everyone. */
+export function sendState(to?: string, keep?: (s: Seg) => boolean): void {
+  paced(chunked(keep ? [...segs.values()].filter(keep) : segs.values()), (s) => ({ k: 'state', s }), to);
   // Objects: few and small (at most MAX_OBJS), so one message after the lines. Each goes as its author's.
   const byAuthor = new Map<string, unknown[]>();
   for (const o of objs.values()) (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));

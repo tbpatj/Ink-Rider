@@ -3,12 +3,13 @@
 // menu's hover, and everyone else sees that button outlined.
 import { $ } from '../dom';
 import { MAPS, type BuiltinMap } from '../maps';
-import { CUSTOM_MAP, RACE_MAPS } from '../maps/race';
+import { CUSTOM_MAP, hasStartAndFinish, libraryEvents, listing, mapStatus, thumbEvents, thumbUrl, type MapKind } from '../maps/library';
+import { sync } from '../net/sync';
 import { RACE_CHOICES } from '../mode/race';
 import { flags } from '../track/flags';
 import { segs } from '../track/track';
 import { iconSvg } from './icons';
-import { chooseFreeDraw, chooseRaceStart, chooseVersusStart, go, menu, menuEvents, setHover, setOpt, setRaceOpt } from '../mode/menu';
+import { chooseFreeDraw, chooseRaceStart, chooseVersusStart, go, menu, menuEvents, pickListedDefault, setHover, setOpt, setRaceOpt } from '../mode/menu';
 import { isHost, VS_CHOICES, vsEvents, type VsOpts } from '../mode/versus';
 import { nameOf, room } from '../state';
 import { layout } from './layout';
@@ -56,16 +57,71 @@ function settingsPanel(): string {
     </div>`;
 }
 
+/** A map file's picture: only the .png is loaded, and it drops into place when it arrives. */
+function thumb(path: string | null): string {
+  if (!path) return `<span class="thumb ph">${iconSvg('dots')}</span>`;
+  const url = thumbUrl(path);
+  return `<span class="thumb"><img data-path="${esc(path)}"${url ? ` src="${url}"` : ''} alt="" draggable="false"></span>`;
+}
+
+/** The tiles for the maps listed in a kind's folder, plus how the listing went. */
+function listedTiles(kind: MapKind, picked: string, mid: string): { tiles: string; note: string } {
+  const l = listing(kind);
+  const tiles = l.maps.map((m) => `<button data-mid="${mid}:${esc(m.id)}" class="${picked === m.id ? 'on' : ''}">
+      ${thumb(m.thumb)}<b>${esc(m.name)}</b></button>`).join('');
+  const where = `resources/ink-rider/maps/${kind}`;
+  const note = l.state === 'failed' ? `<p class="warn">Couldn't list the maps in ${where} (${esc(l.error)}).</p>`
+    : l.state === 'loading' && !l.maps.length ? '<p class="note">Looking for maps…</p>'
+    : l.state === 'ok' && !l.maps.length ? `<p class="note">No maps in ${where} yet: add <code>name.json</code> with <code>name.png</code>.</p>`
+    : '';
+  return { tiles, note };
+}
+
+/** The custom map tile: the track the room has, or open the map card to load one. */
+function customTile(mid: string, on: boolean): string {
+  const n = segs.size;
+  return `<button data-mid="${mid}" class="custom${on ? ' on' : ''}">
+      <span class="thumb ph">${iconSvg('dots')}</span><b>Custom map</b>
+      <small>${n ? `The track in the room now (${n} lines). Load a map file to change it.` : 'Open a map file (or paste one) and load it for everyone'}</small></button>`;
+}
+
+/**
+ * Can versus start on the picked map? It needs a start and a finish flag, so
+ * a file map must have arrived (the host fetches it as it's picked) to check.
+ */
+export function versusStartCheck(): { ok: boolean; note: string } {
+  const id = menu.opts.map;
+  if (MAPS.some((m) => m.id === id)) return { ok: true, note: '' };
+  if (id === CUSTOM_MAP) {
+    if (!segs.size) return { ok: false, note: '' };
+    if (!flags.finish) return { ok: false, note: 'This track has no finish flag: a versus map needs a start and a finish. Add one in free draw.' };
+    if (performance.now() < sync.sendingUntil) return { ok: false, note: 'Sending the map to everyone…' };
+    return { ok: true, note: '' };
+  }
+  const st = mapStatus('versus', id);
+  if (!st) return { ok: false, note: 'Loading the map…' };
+  if ('error' in st) return { ok: false, note: `${st.error}.` };
+  if (!hasStartAndFinish(st.map.flags)) return { ok: false, note: 'This map has no start or finish flag: a versus map needs both.' };
+  return { ok: true, note: '' };
+}
+
 function versusMaps(settingsOpen: boolean): string {
   const o = menu.opts;
-  const maps = MAPS.map((m) => `<button data-mid="map:${m.id}" class="${o.map === m.id ? 'on' : ''}"><canvas data-thumb="${m.id}"></canvas><b>${esc(m.name)}</b><small>${esc(m.blurb)}</small></button>`).join('');
+  const builtin = MAPS.map((m) => `<button data-mid="map:${m.id}" class="${o.map === m.id ? 'on' : ''}"><span class="thumb"><canvas data-thumb="${m.id}"></canvas></span><b>${esc(m.name)}</b><small>${esc(m.blurb)}</small></button>`).join('');
+  const { tiles, note } = listedTiles('versus', o.map, 'map');
+  const check = versusStartCheck();
+  // A custom map still going out to everyone: look again once it has.
+  if (check.note && performance.now() < sync.sendingUntil) setTimeout(renderMenu, sync.sendingUntil - performance.now() + 50);
+  const warn = check.note ? `<p class="${check.ok ? 'note' : 'warn'}">${esc(check.note)}</p>` : '';
   return `<button data-mid="settings" class="cog${settingsOpen ? ' open' : ''}" title="Ink and time limits" aria-expanded="${settingsOpen}">${iconSvg('cog')}<span>Settings</span></button>
     <h2>Versus</h2>
     <p>${isHost() ? 'Pick a map.' : `${hostName()} is picking a map…`}</p>
-    <div class="maps">${maps}</div>
+    <div class="maps files">${builtin}${tiles}${customTile('vcustom', o.map === CUSTOM_MAP)}</div>
+    ${note}
     <div class="setRow rounds"><div class="setLabel"><b>Rounds</b><small>At most; the match can end sooner</small></div>${seg('rounds', String)}</div>
     <p class="summary">First to ${o.win} points · ${o.ink} ink a round · ${o.drawS}s to draw · ${o.raceS / 60} min races</p>
-    <div class="row"><button data-mid="back">Back</button><button data-mid="start" class="on">Start</button></div>
+    ${warn}
+    <div class="row"><button data-mid="back">Back</button>${o.map === CUSTOM_MAP ? '<button data-mid="openmap">Load a map file</button>' : ''}<button data-mid="start" class="on"${check.ok ? '' : ' disabled'}>Start</button></div>
     ${settingsOpen ? settingsPanel() : ''}`;
 }
 
@@ -73,16 +129,15 @@ const mins = (s: number): string => `${s / 60} min`;
 
 function raceMaps(): string {
   const o = menu.race, n = segs.size;
-  const tiles = RACE_MAPS.map((m) => `<button data-mid="rmap:${m.id}" class="${o.map === m.id ? 'on' : ''}">
-      <img src="${m.thumb}" alt="" draggable="false"><b>${esc(m.name)}</b><small>${esc(m.blurb)}</small></button>`).join('');
-  const custom = `<button data-mid="rcustom" class="custom${o.map === CUSTOM_MAP ? ' on' : ''}">
-      <span class="ph">${iconSvg('dots')}</span><b>Custom map</b>
-      <small>${n ? `The track in the room now (${n} lines). Load a map file to change it.` : 'Open a map file (or paste one) and load it for everyone'}</small></button>`;
-  const warn = o.map === CUSTOM_MAP && n > 0 && !flags.finish ? '<p class="warn">This track has no finish flag: the race ends on the time limit.</p>' : '';
-  const canStart = o.map !== CUSTOM_MAP || n > 0;
+  const { tiles, note } = listedTiles('races', o.map, 'rmap');
+  const st = o.map && o.map !== CUSTOM_MAP ? mapStatus('races', o.map) : null;
+  const warn = o.map === CUSTOM_MAP && n > 0 && !flags.finish ? '<p class="warn">This track has no finish flag: the race ends on the time limit.</p>'
+    : st && 'error' in st ? `<p class="warn">${esc(st.error)}.</p>` : '';
+  const canStart = o.map === CUSTOM_MAP ? n > 0 : !!o.map && !(st && 'error' in st);
   return `<h2>Race</h2>
     <p>${isHost() ? 'Pick a map. Everyone rides it at once, through every checkpoint to the finish.' : `${hostName()} is picking a map…`}</p>
-    <div class="maps race">${tiles}${custom}</div>
+    <div class="maps files">${tiles}${customTile('rcustom', o.map === CUSTOM_MAP)}</div>
+    ${note}
     <div class="setRow rounds"><div class="setLabel"><b>Time limit</b><small>The race ends after this, finished or not</small></div>${segRace()}</div>
     ${warn}
     <div class="row"><button data-mid="back">Back</button>${o.map === CUSTOM_MAP ? '<button data-mid="openmap">Load a map file</button>' : ''}<button data-mid="rstart" class="on"${canStart ? '' : ' disabled'}>Start</button></div>`;
@@ -101,7 +156,7 @@ function loadMap(): string {
 
 /** A map's lines, small. */
 function drawThumb(c: HTMLCanvasElement, m: BuiltinMap): void {
-  const dpr = window.devicePixelRatio || 1, w = c.clientWidth || 180, h = c.clientHeight || 70;
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth || 180, h = c.clientHeight || 100;
   c.width = w * dpr; c.height = h * dpr;
   const g = c.getContext('2d')!;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -155,7 +210,9 @@ function act(mid: string): void {
   else if (a === 'load') go('load-map');
   else if (a === 'settings') go(menu.screen === 'versus:settings' ? 'versus:maps' : 'versus:settings');
   else if (a === 'back') go('main-menu:1');
-  else if (a === 'start') chooseVersusStart();
+  else if (a === 'start') { if (versusStartCheck().ok) chooseVersusStart(); }
+  // The custom tile: play the track the room has, or load one if there is none.
+  else if (a === 'vcustom') { if (segs.size) setOpt('map', CUSTOM_MAP); else openMapDialog(); }
   else if (a === 'openmap') openMapDialog();
   else if (a === 'map') setOpt('map', b);
   else if (a === 'opt' && (b === 'rounds' || b === 'ink' || b === 'drawS' || b === 'raceS' || b === 'win')) setOpt(b, Number(c));
@@ -174,6 +231,12 @@ export function initMenuUi(): void {
   card.addEventListener('pointerleave', () => setHover(null));
   menuEvents.changed = () => { layout(); renderMenu(); renderPicker(); };
   menuEvents.hover = markHover;
+  // A listing or a map arrived: redraw the card (and, as host, pick a listed race map if none is).
+  libraryEvents.changed = () => { pickListedDefault(); renderMenu(); };
+  // A picture arrived: just put it in its tile, so a tap or scroll in progress isn't lost.
+  thumbEvents.loaded = (path, url) => {
+    for (const img of $('menuCard').querySelectorAll<HTMLImageElement>('img[data-path]')) if (img.dataset.path === path) img.src = url;
+  };
   vsEvents.changed = () => { layout(); syncVsUi(true); };
 }
 

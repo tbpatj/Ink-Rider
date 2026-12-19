@@ -24,14 +24,15 @@
 import { editor } from '../editor/editor';
 import { arrive, becameHost, menu, onMenuMsg, sendMenu } from '../mode/menu';
 import { applyRace, onRaceLeave, onRacePlayerMsg, raceOwnsTrack, sendRaceTo } from '../mode/race';
-import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo } from '../mode/versus';
+import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack } from '../mode/versus';
+import { MAP_OWNER } from '../config';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
 import { applyFlags, flagsMsg } from '../track/flags';
 import { room, nameOf } from '../state';
 import { isLineType } from '../track/lineTypes';
 import { addObj, objs, parseObj, removeObj, removeObjsBy } from '../track/objects';
-import { addSeg, clearSegs, removeSeg, segs } from '../track/track';
+import { addSeg, clearSegs, removeSeg, segs, type Seg } from '../track/track';
 import { parseSeg } from '../track/wire';
 import { renderHud } from '../ui/hud';
 import { hideLobby } from '../ui/lobby';
@@ -58,6 +59,9 @@ export type ServerMessage =
   | { t: 'pong'; n: number; now: number }
   | { t: 'throttled'; dropped?: number };
 
+/** In versus on a built-in or file map, everyone puts the map down themselves: send only what was drawn. */
+const drawnOnly = (): ((s: Seg) => boolean) | undefined => (versusOwnsTrack() ? (s) => s.by !== MAP_OWNER : undefined);
+
 export function onMessage(m: ServerMessage): void {
   switch (m.t) {
     case 'welcome': {
@@ -75,7 +79,7 @@ export function onMessage(m: ServerMessage): void {
       // A resumed seat keeps its screen.
       if (!sameRoom) arrive();
       if (room.host !== room.me) gameMsg({ k: 'need' }, room.host);
-      else if (!sameRoom && m.peers.length) { sendMenu(); if (segs.size || objs.size) sendState(); gameMsg(flagsMsg()); }
+      else if (!sameRoom && m.peers.length) { sendMenu(); if ((segs.size || objs.size) && !raceOwnsTrack()) sendState(undefined, drawnOnly()); gameMsg(flagsMsg()); }
       sendPose();
       toast(m.peers.length ? `Joined room ${m.room}` : `Room ${m.room} is ready. Share the code!`);
       break;
@@ -155,7 +159,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'need':
       // The screen and match first: a `vs` for a new round rebuilds the track, so it must not land after it.
       // A built-in race map is fetched by each player, never sent (it is megabytes of lines).
-      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from); gameMsg(flagsMsg(), from); }
+      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from, drawnOnly()); gameMsg(flagsMsg(), from); }
       break;
     case 'flags':
       applyFlags(d);

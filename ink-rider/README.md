@@ -40,19 +40,34 @@ To try it in the portfolio's dev server, copy it there:
 pnpm build && mkdir -p ../../portfolio/luebke/files/games/ink-rider && cp dist/index.html ../../portfolio/luebke/files/games/ink-rider/
 ```
 
-### Race maps
+### Race and versus maps
 
-The race maps are too big to build into the page (1.5–3 MB each), so every
-player fetches the one being raced. Upload them next to the game, as
-`files/games/ink-rider/maps/<name>.json`: the game runs in a sandboxed
-iframe, and only files under `files/games/` may be fetched from it. The game
-fetches the full URL, `https://tj.luebke.app/files/games/ink-rider/maps/<name>.json`,
-then falls back to `maps/` next to the page. `pnpm dev` and `pnpm preview`
-answer `/maps/` from the same files (`dev/raceMaps.ts`).
+Maps live in the site's game resources, not in the page, so a new one shows up
+in the menu without a new build. Upload two files per map from the uploads page:
 
-To add a race map: put its JSON there, add it to `RACE_MAPS` in
-`src/maps/race.ts`, and draw its thumbnail with
-`node dev/raceThumbs.mjs path/to/map.json` (writes `src/maps/thumbs/`).
+```
+files/resources/ink-rider/maps/races/<name>.json    a race map
+files/resources/ink-rider/maps/races/<name>.png     its picture in the menu (480×270)
+files/resources/ink-rider/maps/versus/<name>.json   a versus map
+files/resources/ink-rider/maps/versus/<name>.png
+```
+
+The menu lists the folder (`listResources`) and shows a tile for every
+`.json`, loading only its `.png`; the map itself is fetched (`loadResource`,
+`src/net/resources.ts`) once the host picks it. The tile's title comes from the
+file name (`four-seasons` → "Four Seasons"). Names are letters, digits, `.`,
+`_` and `-`, no spaces. A versus map needs a start flag and a finish flag; the
+host can't start versus on one without them. Versus also has the built-in
+Platforms map (so `platforms` is taken) and, like race, a custom map: the track
+the room has, loaded from a map file.
+
+Draw a map's picture with `node dev/mapThumbs.mjs path/to/<name>.json` (writes
+`<name>.png` next to it).
+
+Resources only load inside `/games/ink-rider`, which fetches them for the
+sandboxed game. `pnpm dev` and `pnpm preview` stand in for that page
+(`dev/resources.ts`): they serve `dev/resources/` (gitignored, laid out like
+`files/resources/ink-rider/`) if it exists, or the site's own resources.
 
 ## Layout
 
@@ -69,7 +84,7 @@ src/mode/rules.ts     what the player may do now (free draw = everything); the r
 src/mode/menu.ts      the room's screen ("main-menu:1", "versus:maps", ...), synced from the host
 src/mode/versus.ts    versus: rounds, phases, ink, points, spectating; the host drives the timers
 src/mode/race.ts      race: loading the map, the race, spectating, results; the host drives the timers
-src/maps/             built-in versus maps; race maps (fetched) and their thumbnails
+src/maps/             the built-in versus map; library.ts lists and fetches map files from the resources
 src/game/ride.ts      the player's ride: spawn, play/pause/restart, checkpoints, onion trail, fixed-step loop
 src/net/              socket + reconnect, server/room messages, sending, other players
 src/editor/editor.ts  drawing, erasing, snapping, placing flags, clearing
@@ -78,7 +93,7 @@ src/render/           camera, drawing a frame (scene.ts), track, vehicles, rider
 src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, race HUD and results, screen layout, room panel, toolbar and its menus, ride controls, map and clear cards, icons, toast
 src/styles/           CSS, split in its original cascade order
 dev/mockRooms.ts      dev-only rooms server
-dev/raceMaps.ts       dev-only /maps/ for the race maps; dev/raceThumbs.mjs draws their thumbnails
+dev/resources.ts      dev-only stand-in for the /games page's resources; dev/mapThumbs.mjs draws map pictures
 docs/                 design notes (the main menu and versus plan, the race plan)
 ```
 

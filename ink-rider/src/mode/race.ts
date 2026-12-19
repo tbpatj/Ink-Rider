@@ -6,8 +6,9 @@
 // a phase ends, sending the next one as a `race` message and applying it to
 // itself. If the host leaves, the next host has the same state and carries on.
 //
-//   load     everyone fetches the map and puts it on their track (it never
-//            goes over the room), then says so; on to the race when all have
+//   load     everyone fetches the map from the game's resources (maps/races,
+//            src/maps/library.ts) and puts it on their track (it never goes
+//            over the room), then says so; on to the race when all have
 //            loaded, or after a timeout (whoever hasn't watches)
 //   race     3 s to "go", then everyone rides; crash or fall = back to the
 //            last checkpoint; ends when everyone is done, on the time limit,
@@ -22,7 +23,7 @@
 //   rcp    {n, c}    I've passed c checkpoints
 //   finish {t, v, n} I crossed the finish, t seconds after "go"
 //   out    {n}       I gave up
-import { CUSTOM_MAP, applyRaceMap, fetchRaceMap, raceMapById, RACE_MAPS } from '../maps/race';
+import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
 import { game, spawn } from '../game/ride';
 import { gameMsg } from '../net/socket';
 import type { Ride } from '../physics/body';
@@ -36,14 +37,14 @@ import { setRules, type BannerKind } from './rules';
 import { GO_DELAY, isHost } from './versus';
 
 export interface RaceOpts {
-  /** A RACE_MAPS id, or CUSTOM_MAP for the track the host loaded. */
+  /** A map in resources maps/races (its file name), CUSTOM_MAP for the track the host loaded, or '' for none yet. */
   map: string;
   /** Time limit, s. */
   limitS: number;
 }
 
 export const RACE_CHOICES = { limitS: [300, 600, 900, 1200] } as const;
-export const DEFAULT_RACE_OPTS: RaceOpts = { map: RACE_MAPS[0].id, limitS: 600 };
+export const DEFAULT_RACE_OPTS: RaceOpts = { map: '', limitS: 600 };
 
 export type RacePhase = 'load' | 'race' | 'results';
 const PHASES: RacePhase[] = ['load', 'race', 'results'];
@@ -96,7 +97,7 @@ export const raceSpectating = (): boolean => race.on && race.phase === 'race' &&
 export const raceHidden = (id: string | null): boolean =>
   !!id && race.on && race.phase === 'race' && (!race.players.has(id) || race.done.has(id));
 
-export const raceMapName = (o: RaceOpts = race.opts): string => raceMapById(o.map)?.name ?? 'Custom map';
+export const raceMapName = (o: RaceOpts = race.opts): string => (o.map === CUSTOM_MAP ? 'Custom map' : o.map ? prettyName(o.map) : 'No map');
 export const checkpointCount = (): number => flags.cps.length;
 
 /** Finishers, fastest first. */
@@ -122,7 +123,7 @@ export function myPlace(): number {
 
 export function sanitizeRaceOpts(o: unknown): RaceOpts {
   const x = (o && typeof o === 'object' ? o : {}) as Partial<RaceOpts>;
-  const map = x.map === CUSTOM_MAP || raceMapById(x.map) ? (x.map as string) : DEFAULT_RACE_OPTS.map;
+  const map = x.map === CUSTOM_MAP || isMapId(x.map) ? x.map : DEFAULT_RACE_OPTS.map;
   const limitS = (RACE_CHOICES.limitS as readonly number[]).includes(x.limitS as number) ? (x.limitS as number) : DEFAULT_RACE_OPTS.limitS;
   return { map, limitS };
 }
@@ -223,12 +224,11 @@ function resetRace(n: number, opts: RaceOpts, customLines: number, load = true):
 
 /** Put the race's map on our track (a custom one is already arriving), then say so. */
 function loadMap(n: number): void {
-  const m = raceMapById(race.opts.map);
-  if (!m) { checkCustomLoaded(); return; }
-  fetchRaceMap(m).then(
+  if (race.opts.map === CUSTOM_MAP) { checkCustomLoaded(); return; }
+  fetchMap('races', race.opts.map).then(
     (map) => {
       if (!race.on || race.n !== n) return;
-      applyRaceMap(map);
+      putMapOnTrack(map, { clear: true, flags: true });
       mapReady();
     },
     (err: Error) => {
@@ -403,6 +403,7 @@ const everyone = (): string[] => [room.me as string, ...[...room.peers].filter((
 export function startRace(opts: RaceOpts): void {
   if (!isHost()) return;
   const o = sanitizeRaceOpts(opts);
+  if (!o.map) return; // no map picked yet
   // A number nobody else will have used, even across a host hand-over.
   let n = race.n;
   while (n === race.n) n = 1 + Math.floor(Math.random() * 2 ** 30);

@@ -1,9 +1,15 @@
 /* Race: the map tiles in the menu, the bar at the top, the countdown, the watch bar, and the loading and results card. */
-.maps.race { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); }
-.maps.race img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; pointer-events:none; }
-.maps.race .custom .ph { display:grid; place-items:center; width:100%; aspect-ratio:16/9; border:1px dashed #cbd0d6; border-radius:6px; margin-bottom:6px; color:var(--muted); }
-.maps.race .custom .ph svg { width:26px; height:26px; fill:currentColor; }
+/* Map tiles (race and versus): a 16:9 picture, the name, maybe a line about it. */
+.maps.files { grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); }
+.maps.files button { display:flex; flex-direction:column; justify-content:flex-start; align-items:stretch; }
+.maps .thumb { position:relative; display:block; width:100%; aspect-ratio:16/9; background:#f7f8f9; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; overflow:hidden; }
+.maps .thumb img, .maps .thumb canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#fff; pointer-events:none; }
+.maps .thumb img:not([src]) { visibility:hidden; }
+.maps .thumb.ph { display:grid; place-items:center; border-style:dashed; border-color:#cbd0d6; background:none; color:var(--muted); }
+.maps .thumb.ph svg { width:26px; height:26px; fill:currentColor; }
 #menuCard .warn { color:#b45309; font-size:12px; margin:8px 0 0; }
+#menuCard .note { color:var(--muted); font-size:12px; margin:8px 0 0; }
+#menuCard .note code { font-size:11px; }
 #menuCard button:disabled { opacity:.45; cursor:default; }
 
 #raceHud { top:12px; left:50%; transform:translateX(-50%); padding:6px 8px 6px 14px; display:flex; align-items:center; gap:10px; font-size:13px; z-index:1; white-space:nowrap; }

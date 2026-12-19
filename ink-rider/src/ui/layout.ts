@@ -38,8 +38,8 @@ export function layout(): void {
     if (editor.tool === 'flag' || (editor.tool === 'object' && !rules.place)) setTool('draw');
     if (rules.place && editor.tool !== 'object') setTool('object');
     $('typeMenu').hidden = true;
-    // The map card stays open where it was opened from a menu (load a map, or a custom race map).
-    if (s !== 'load-map' && s !== 'race:maps') $('mapBox').hidden = true;
+    // The map card stays open where it was opened from a menu (load a map, or a custom race or versus map).
+    if (s !== 'load-map' && s !== 'race:maps' && s !== 'versus:maps' && s !== 'versus:settings') $('mapBox').hidden = true;
   }
   if (!versus) for (const id of ['countdown', 'spectate', 'scores', 'ink', 'placeBar']) $(id).hidden = true;
   if (!racing) for (const id of ['raceCard', 'raceCount', 'raceWatch']) $(id).hidden = true;

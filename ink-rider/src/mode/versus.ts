@@ -11,9 +11,19 @@
 //            bounds = out; ends when everyone is done or on the time limit
 //   results  points for the round, then the next round's draw
 //   final    standings after the last round
+//
+// The map: a built-in one (maps/index.ts), a file from the game's resources
+// (maps/versus, src/maps/library.ts), or the custom one, the track the room
+// has. Any map works that has a start and a finish flag: versus reads both from
+// the flags, and you are out a little below the lowest line. Built-in and file
+// maps are put down by every player, never sent (a late joiner fetches it too);
+// a custom map's lines turn into map lines that nobody's ink can touch.
 import { game, spawn } from '../game/ride';
-import { buildMap, mapById } from '../maps';
-import { segs } from '../track/track';
+import { MAP_OWNER } from '../config';
+import { builtinAsMap, builtinById } from '../maps';
+import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
+import { flags, resetFlags } from '../track/flags';
+import { addSeg, removeSeg, segs } from '../track/track';
 import { allVoted, offerSkip } from '../net/skipVote';
 import { gameMsg } from '../net/socket';
 import type { Ride } from '../physics/body';
@@ -51,6 +61,7 @@ const ITEM_TABLE: [LineTypeId | ObjKind, 'line' | 'obj', number][] = [
 ];
 
 export interface VsOpts {
+  /** A built-in map's id, a file in resources maps/versus (its name), or CUSTOM_MAP. */
   map: string;
   rounds: number;
   /** Ink per round, px. */
@@ -114,7 +125,12 @@ export const vs = {
   started: 0,
   /** Our item this round, if we rolled one (only ever one a round). */
   item: null as VsItem | null,
+  /** The match's map on our track: being fetched, there, or it failed. */
+  mapLoad: 'ok' as 'loading' | 'ok' | 'failed',
 };
+
+/** Which map load is current: a newer match (or leaving) drops an older one. */
+let mapToken = 0;
 
 /** Points for a finishing place (0 is first): 10, 9, 8, ... never under 5. Out or not finished: 0. */
 export const placePoints = (place: number): number => Math.max(5, 10 - place);
@@ -182,7 +198,7 @@ const num = (v: unknown, ok: readonly number[], d: number): number => (ok.includ
 export function sanitizeOpts(o: unknown): VsOpts {
   const x = (o && typeof o === 'object' ? o : {}) as Partial<VsOpts>;
   return {
-    map: mapById(x.map).id,
+    map: builtinById(x.map) || x.map === CUSTOM_MAP || isMapId(x.map) ? (x.map as string) : DEFAULT_OPTS.map,
     rounds: num(x.rounds, VS_CHOICES.rounds, DEFAULT_OPTS.rounds),
     ink: num(x.ink, VS_CHOICES.ink, DEFAULT_OPTS.ink),
     drawS: num(x.drawS, VS_CHOICES.drawS, DEFAULT_OPTS.drawS),
@@ -204,6 +220,8 @@ export function applyVs(d: Record<string, unknown>): void {
   const now = performance.now();
   const wasOn = vs.on;
   if (!wasOn || r < vs.round) vs.item = null; // a new match: last match's item is no use
+  // Joining a match under way: the host sends the lines drawn so far, we put the map down ourselves.
+  const joining = !wasOn && !!d.j;
   vs.on = true;
   vs.round = r;
   vs.phase = ph;
@@ -214,6 +232,7 @@ export function applyVs(d: Record<string, unknown>): void {
   vs.roundPts = new Map(pairs(d.rp));
   vs.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
   vsEvents.enterVersus();
+  if (joining) setUpMap(false);
   const key = `${r}:${ph}`;
   if (key !== vs.entered) {
     vs.entered = key;
@@ -238,12 +257,75 @@ function banner(kind: BannerKind): string {
   return `Finished ${ordinal(place + 1)}!<small>Pick someone to watch</small>`;
 }
 
-/** Out below the map's kill line, or further down if the track has been drawn lower. */
+/** Out a little below the lowest line (or the start, on an empty track). */
 function killY(): number {
-  let low = -Infinity;
+  let low = flags.start.y;
   for (const s of segs.values()) low = Math.max(low, s.y1, s.y2);
-  return Math.max(mapById(vs.opts.map).killY, low + KILL_BELOW);
+  return low + KILL_BELOW;
 }
+
+/** The map's name, for the HUD and menus. */
+export const vsMapName = (id: string = vs.opts.map): string =>
+  builtinById(id)?.name ?? (id === CUSTOM_MAP ? 'Custom map' : prettyName(id));
+
+/** Does versus put the map down itself (so the host need not send its lines)? Not a custom one. */
+export const versusOwnsTrack = (): boolean => vs.on && vs.opts.map !== CUSTOM_MAP;
+
+/**
+ * The match's map onto our track. `fresh`: a new match (round 1), everyone at
+ * once: the track is replaced. Otherwise we joined late: the host sends what
+ * has been drawn, and the map goes down beside it.
+ */
+function setUpMap(fresh: boolean): void {
+  const id = vs.opts.map, token = ++mapToken;
+  if (id === CUSTOM_MAP) {
+    // The room's track is the map: its lines become map lines (a late joiner gets them so from the host).
+    if (fresh) for (const s of [...segs.values()]) if (s.by !== MAP_OWNER) addSeg({ ...s, by: MAP_OWNER });
+    vs.mapLoad = 'ok';
+    return;
+  }
+  const builtin = builtinById(id);
+  if (builtin) {
+    putMapOnTrack(builtinAsMap(builtin), { clear: fresh, flags: fresh });
+    vs.mapLoad = 'ok';
+    return;
+  }
+  // A file: clear now, so lines the others draw while it loads are kept; then add it.
+  if (fresh) putMapOnTrack({ segs: [] }, { clear: true, flags: false });
+  if (fresh) resetFlags();
+  vs.mapLoad = 'loading';
+  fetchMap('versus', id).then(
+    (map) => {
+      if (token !== mapToken || !vs.on) return;
+      putMapOnTrack(map, { clear: false, flags: fresh });
+      vs.mapLoad = 'ok';
+      mapArrived(fresh);
+    },
+    (err: Error) => {
+      if (token !== mapToken || !vs.on) return;
+      vs.mapLoad = 'failed';
+      toast(`${err.message}: you'll watch this match`);
+      if (vs.phase === 'draw') setRules(drawingRules());
+      vsEvents.changed();
+    },
+  );
+}
+
+/** A fetched map is down: the rules (drawing, the kill line) and the view catch up. */
+function mapArrived(fresh: boolean): void {
+  if (vs.phase === 'draw') {
+    setRules(drawingRules());
+    spawn(game.vehicle, true);
+    // The flyover only if there's time left to draw after it.
+    if (fresh && vs.deadline - performance.now() > FLYOVER_MS + 8000) flyover(startView());
+    else { Object.assign(cam, startView()); cam.follow = false; }
+  } else if (vs.phase !== 'race') {
+    spawn(game.vehicle, true);
+  }
+  vsEvents.changed();
+}
+
+const mapReady = (): boolean => vs.mapLoad === 'ok';
 
 const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, killY: killY(), banner });
 
@@ -259,11 +341,11 @@ function drawingRules(): Partial<Rules> {
   const me = inRound(), it = me ? myItem() : null;
   // The objects run from the round's start (worked out from the shared deadline), as they will from "go".
   const clock = vs.deadline - FLYOVER_MS - vs.opts.drawS * 1000;
-  const r: Partial<Rules> = { ...baseRules(), draw: me, ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady, clock };
+  const r: Partial<Rules> = { ...baseRules(), draw: me && mapReady(), ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady, clock };
   if (it?.line) r.forceType = it.line;
   if (it?.obj) { r.draw = false; r.place = it.placed ? null : it.obj; r.onPlace = onPlaced; }
-  // While the camera flies over the course, nothing yet.
-  if (fly) { r.draw = false; r.place = null; }
+  // While the camera flies over the course (or the map is still coming), nothing yet.
+  if (fly || !mapReady()) { r.draw = false; r.place = null; }
   return r;
 }
 
@@ -299,7 +381,7 @@ function onPlaced(_o: Obj): void {
 
 /** The start, at the zoom the camera already has. */
 function startView(): CamShot {
-  const st = mapById(vs.opts.map).start;
+  const st = flags.start;
   return { x: st.x, y: st.y - 60, zoom: cam.zoom };
 }
 
@@ -310,7 +392,7 @@ let fly: { t0: number; from: CamShot; to: CamShot; last: CamShot } | null = null
 
 /** Open the round on the finish, then pan back over the course to the start, at the same zoom. Drawing waits for it. */
 function flyover(to: CamShot): void {
-  const f = mapById(vs.opts.map).finish;
+  const f = flags.finish ?? flags.start;
   const from = { x: f.x, y: f.y - 60, zoom: to.zoom };
   Object.assign(cam, from);
   cam.rot = 0;
@@ -350,7 +432,7 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
   offerSkip(ph === 'results' ? resultsSkipKey() : null);
   if (ph === 'draw') {
     // The track builds up over the match: the map goes down once, in round 1, and lines stay after that.
-    if (rebuild && vs.round === 1) buildMap(mapById(vs.opts.map));
+    if (rebuild && vs.round === 1) { setUpMap(true); game.saved = null; }
     vs.done.clear();
     vs.ready.clear();
     vs.follow = null;
@@ -358,16 +440,22 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
     if (vs.item && vs.item.round !== vs.round) vs.item = null;
     setRules(drawingRules());
     spawn(game.vehicle, true);
-    // A late joiner lands mid-round: straight to the start.
-    if (rebuild) flyover(startView());
+    // A late joiner lands mid-round: straight to the start. A map still loading flies over once it's here.
+    if (!mapReady()) cam.follow = false;
+    else if (rebuild) flyover(startView());
     else { Object.assign(cam, startView()); cam.follow = false; }
     if (me) toast(`Round ${vs.round}: draw your way to the finish`);
   } else if (ph === 'race') {
     endFlyover();
     vs.ready.clear();
-    setRules({ ...baseRules(), draw: false, ride: me ? 'race' : 'off', raceStart: vs.go, onFinish, onLost });
+    // A checkpoint from an earlier round is no place to respawn in this one.
+    game.saved = null;
+    const riding = me && mapReady();
+    setRules({ ...baseRules(), draw: false, ride: riding ? 'race' : 'off', raceStart: vs.go, onFinish, onLost });
     spawn(game.vehicle, true);
     cam.follow = true;
+    // No map, no race: out for the round, watching.
+    if (me && !riding) { toast("The map isn't here: you're out this round"); onLost(); }
   } else {
     setRules({ ...baseRules(), draw: false, ride: 'off' });
     spawn(game.vehicle, true);
@@ -514,6 +602,13 @@ export function giveUp(): void {
 
 /** Leaving versus (back to a menu): no more match, ordinary rules come from the screen. */
 export function stopVersus(): void {
+  // A map versus put down comes off the track (it would otherwise go to every newcomer); drawn lines stay.
+  if (versusOwnsTrack()) {
+    for (const [id, s] of [...segs]) if (s.by === MAP_OWNER) removeSeg(id);
+    resetFlags();
+  }
+  mapToken++;
+  vs.mapLoad = 'ok';
   fly = null;
   vs.item = null;
   offerSkip(null);

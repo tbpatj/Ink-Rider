@@ -67,8 +67,9 @@
                                             passed; j:1 to a late joiner
     rload  {n}                              race: I have the map on my track
     rcp    {n, c}                           race: I have passed c checkpoints
-  Race maps are fetched by every player from maps/<file>.json next to the game
-  (src/maps/race.ts), never sent over the room.
+  Race and versus maps are files in the game's resources (maps/races/, maps/versus/),
+  listed and fetched through the /games page by every player (src/maps/library.ts),
+  never sent over the room; in versus the host sends late joiners only the drawn lines.
   Maps import and export in the old .wsgame format: {chunks:{0:{id:{id,from,to}}}},
   with a "type" on lines that are not plain track, and "flags" as in the flags message.
 -->

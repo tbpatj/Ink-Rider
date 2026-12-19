@@ -65,3 +65,6 @@ button.pause { background:#92400e; color:#fff; }
 #rideInfo b { color:var(--ink); font-variant-numeric: tabular-nums; }
 #rideInfo .keys { margin-top:3px; }
 kbd { font: 11px ui-monospace, Menlo, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; color:var(--ink); }
+/* Menus and the room panel never run off a short screen: they scroll. */
+.menu, #typeMenu, #mpPanel { max-height:calc(100vh - 80px); max-height:calc(100dvh - 80px); overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; }
+.menu button, #typeMenu button, #mpPanel button { touch-action:pan-y; }

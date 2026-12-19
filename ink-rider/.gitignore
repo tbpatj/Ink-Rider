@@ -23,3 +23,6 @@ pnpm-debug.log*
 
 # Claude Code scratch worktrees
 .claude/worktrees/
+
+# Local resources for pnpm dev (dev/resources.ts); the real ones live on the site
+dev/resources/

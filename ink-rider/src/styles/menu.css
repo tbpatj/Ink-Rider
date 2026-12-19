@@ -1,5 +1,4 @@
 /* The main menu, the vehicle picker, and versus: its bar, ink, countdown, spectating and scores. */
-#menu { overflow:auto; }
 #menu .card h3 { margin:16px 0 6px; font-size:13px; color:var(--muted); font-weight:600; }
 .who { font-size:13px; }
 .modes { display:grid; gap:8px; }
@@ -31,7 +30,7 @@
 .setLabel small { display:block; color:var(--muted); font-size:11.5px; margin-top:1px; }
 .setFoot { font-size:11.5px; color:var(--muted); margin:8px 0 0 !important; padding-top:10px; border-top:1px solid var(--line); }
 /* Segmented control: one choice picked. */
-.seg { display:inline-flex; background:#f1f2f4; border-radius:999px; padding:3px; gap:2px; }
+.seg { display:inline-flex; flex-wrap:wrap; max-width:100%; background:#f1f2f4; border-radius:999px; padding:3px; gap:2px; }
 #menuCard .seg button { border:none; background:transparent; border-radius:999px; padding:5px 11px; font-size:13px; color:var(--muted); }
 #menuCard .seg button:hover { color:var(--ink); }
 #menuCard .seg button.on { background:#fff; color:var(--ink); font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.14); }
@@ -41,7 +40,6 @@
 .maps button.on { border-color:var(--accent); background:var(--accentBg); color:var(--ink); }
 /* Only the game canvas fills the screen (base.css styles every canvas that way). */
 #menu canvas, #picker canvas { position:static; inset:auto; cursor:default; }
-.maps canvas { display:block; width:100%; height:70px; margin-bottom:6px; }
 .plist { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 14px; }
 .plist li { display:flex; align-items:center; gap:6px; font-size:13px; }
 .plist svg, #pickWho svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
@@ -107,6 +105,9 @@ body.versus .menu, body.versus #typeMenu { top:110px; }
 #scoresCard .wait { color:var(--muted); font-size:13px; margin:18px 0 0; text-align:center; }
 
 @media (max-width:720px), (max-height:500px) {
+  /* The vehicle picker sits over the bottom right: room to scroll the card's buttons above it. */
+  #menu, #scores, #raceCard { padding-bottom:calc(160px + env(safe-area-inset-bottom)); }
+  body:has(#picker.min) :is(#menu, #scores, #raceCard), body:has(#picker[hidden]) :is(#menu, #scores, #raceCard) { padding-bottom:calc(72px + env(safe-area-inset-bottom)); }
   #picker { top:auto; bottom:calc(10px + env(safe-area-inset-bottom)); right:calc(8px + env(safe-area-inset-right)); width:150px; }
   #pickCanvas { width:134px; height:70px; }
   #vsHud { top:calc(8px + env(safe-area-inset-top)); left:auto; right:calc(8px + env(safe-area-inset-right)); transform:none; }
