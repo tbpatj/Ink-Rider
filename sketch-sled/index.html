@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sketch Sled</title>
+<!--
+  Sketch Sled: draw a track together, then watch everyone's sleds ride it.
+
+  A one-file multiplayer test for /api/rooms. Upload this folder to
+  files/games/sketch-sled/ and open /games/sketch-sled (or ?room=CODE to join).
+
+  Networking (all through the room WebSocket; see docs/WEBRTC_PLAN.md):
+    - Lines are broadcast when a stroke ends. A new player asks the host for
+      the whole track, sent in chunks under the 16 KB message limit.
+    - Play sends a start time on the server clock plus the exact list of line
+      ids to ride. Physics is deterministic (fixed time step, plain arithmetic),
+      so every client computes the same run without sending positions.
+    - Cursors are sent about 20 times a second, slower if the server throttles.
+-->
+<style>
+  :root { color-scheme: light; --ink:#1d1f24; --muted:#6b7280; --line:#e5e7eb; --paper:#fbfaf7; --accent:#1f3a5f; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--paper); color:var(--ink);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; touch-action:none; user-select:none; }
+  canvas { display:block; width:100vw; height:100vh; cursor:crosshair; }
+  canvas.pan { cursor:grab; } canvas.erase { cursor:cell; }
+  .panel { position:fixed; background:#fff; border:1px solid var(--line); border-radius:10px;
+    box-shadow:0 4px 18px rgba(0,0,0,.07); }
+  #hud { top:12px; left:12px; padding:10px 12px; min-width:190px; max-width:260px; }
+  #hud h1 { font-size:15px; margin:0 0 6px; }
+  #code { font: 600 18px/1 ui-monospace, Menlo, monospace; letter-spacing:.12em; }
+  #share { display:block; margin-top:4px; font-size:11px; color:var(--muted); word-break:break-all; user-select:text; }
+  #players { list-style:none; margin:8px 0 0; padding:0; }
+  #players li { display:flex; align-items:center; gap:6px; padding:2px 0; }
+  #players li.away { opacity:.45; }
+  .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+  #status { top:12px; right:12px; padding:6px 10px; font-size:12px; color:var(--muted); }
+  #status b { color:var(--ink); }
+  #toolbar { left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:4px; padding:6px; flex-wrap:wrap; justify-content:center; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:7px;
+    padding:7px 11px; cursor:pointer; }
+  button:hover { border-color:var(--ink); }
+  button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.go { background:#14532d; color:#fff; border-color:#14532d; }
+  button.stop { background:#7f1d1d; color:#fff; border-color:#7f1d1d; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .overlay { position:fixed; inset:0; display:grid; place-items:center; background:rgba(251,250,247,.86); }
+  .overlay[hidden] { display:none; }
+  .card { width:min(360px, calc(100vw - 32px)); padding:22px; }
+  .card h2 { margin:0 0 4px; font-size:22px; }
+  .card p { margin:0 0 14px; color:var(--muted); }
+  .card label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  .card input[type=text] { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:7px; }
+  /* iOS zooms into any field under 16px and stays zoomed; keep typed text at 16px. */
+  .card input[type=text] { font-size:16px; }
+  .card .row { display:flex; gap:8px; margin-top:12px; }
+  .card .row > * { flex:1; }
+  .card .check { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:13px; margin-top:10px; }
+  .err { color:#991b1b; min-height:1.2em; margin-top:10px; font-size:13px; }
+  .or { text-align:center; color:var(--muted); font-size:12px; margin:14px 0 2px; }
+  #toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:var(--ink); color:#fff;
+    padding:7px 12px; border-radius:7px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.show { opacity:.92; }
+  @media (max-width:640px) { #hud { max-width:180px; font-size:12px; } #status { display:none; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="panel" hidden>
+  <h1>Sketch Sled</h1>
+  <div>Room <span id="code"></span> <small id="vis"></small></div>
+  <span id="share"></span>
+  <ul id="players"></ul>
+</div>
+
+<div id="status" class="panel">Not connected</div>
+
+<div id="toolbar" class="panel" hidden>
+  <button data-tool="draw" class="on" title="Freehand (D)">Draw</button>
+  <button data-tool="line" title="Straight line (L)">Line</button>
+  <button data-tool="erase" title="Erase a line (E)">Erase</button>
+  <button data-tool="pan" title="Move around (space+drag also works)">Pan</button>
+  <button id="play" class="go" title="Start a run for everyone (Enter)">Play</button>
+  <button id="follow" class="on" title="Camera follows your sled">Follow</button>
+  <button id="clear" title="Remove the lines you drew">Clear mine</button>
+</div>
+
+<div id="lobby" class="overlay">
+  <div class="card panel">
+    <h2>Sketch Sled</h2>
+    <p>Draw a track together, then press Play and watch everyone's sleds ride it.</p>
+    <label for="name">Your name</label>
+    <input id="name" type="text" maxlength="32" placeholder="Rider" autocomplete="off">
+    <div id="joinRow" class="row" hidden><button id="joinLink" class="on"></button></div>
+    <div id="createBox">
+      <label class="check"><input id="public" type="checkbox" checked> List this room on /rooms</label>
+      <div class="row"><button id="create" class="on">Create a room</button></div>
+      <div class="or">or join with a code</div>
+      <div class="row"><input id="joinCode" type="text" maxlength="8" placeholder="K7QXM" autocomplete="off"><button id="join">Join</button></div>
+    </div>
+    <div id="err" class="err"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+// ---------- setup ----------
+const GAME = location.pathname.split('/')[3] || 'sketch-sled'; // /files/games/<game>/
+const ORIGIN = new URL(location.href).origin; // location.origin would be "null" in the sandbox
+const params = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+
+const S = {
+  me: null, host: null, code: null, isPublic: true,
+  peers: new Map(),     // id -> {name, away, cursor:{x,y,t}}
+  lines: new Map(),     // id -> {id, by, pts:[x0,y0,x1,y1,...]}
+  seq: 0,
+};
+
+// Distinct, readable colour per player id.
+function colorOf(id) {
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `hsl(${h % 360} 65% 42%)`;
+}
+const nameOf = (id) => (id === S.me ? myName : S.peers.get(id)?.name) || 'Rider';
+
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ---------- networking ----------
+let ws = null, resume = null, myName = '', retries = 0, wantCode = '';
+let clockOffset = 0, rtt = 0, pingTimer = null;
+let cursorMs = 50, lastCursorSent = 0, cursorDirty = false;
+
+const serverNow = () => Date.now() + clockOffset;
+
+function connect() {
+  const code = S.code || wantCode;
+  const q = code ? '' : `?public=${S.isPublic ? 1 : 0}`;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  setStatus('Connecting…');
+  ws = new WebSocket(`${proto}//${location.host}/api/rooms/${encodeURIComponent(GAME)}${code ? '/' + code : ''}${q}`);
+  ws.onopen = () => send({ t: 'hello', name: myName, resume });
+  ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  ws.onclose = onClose;
+}
+
+function send(m) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+}
+const gameMsg = (d, to) => send(to ? { t: 'msg', to, d } : { t: 'msg', d });
+
+function ping() { send({ t: 'ping', n: Date.now() }); }
+
+const CLOSE_TEXT = {
+  4000: 'The server could not read a message.',
+  4001: 'That room is full.',
+  4002: 'This game is not set up for rooms on the server.',
+  4003: 'That room code is not valid.',
+  4004: 'Too many rooms are open, on the server or from your network. Leave one or try again later.',
+  4005: 'Disconnected for sending too much, too fast.',
+  4007: 'This seat was opened in another tab.',
+  4008: 'The room closed after a while with no activity.',
+  4009: 'Took too long to join.',
+};
+
+function onClose(e) {
+  clearInterval(pingTimer);
+  if (CLOSE_TEXT[e.code]) {
+    showLobby(CLOSE_TEXT[e.code]);
+    return;
+  }
+  if (e.code === 1012) {
+    // Server restart: rooms live in memory, so ours is gone. Rejoin the same
+    // code as a new player; whoever has the track re-shares it.
+    resume = null;
+    toast('Server restarted, rejoining…');
+  }
+  if (!S.code && !wantCode && retries >= 2) {
+    showLobby('Could not reach the server.'); // never got into a room
+    return;
+  }
+  // Network blip, slow connection (4006) or restart: try again with backoff.
+  const delay = Math.min(10000, 500 * 2 ** retries++) + Math.random() * 300;
+  setStatus(`Reconnecting in ${Math.round(delay / 1000)}s…`);
+  setTimeout(connect, delay);
+}
+
+function onMessage(m) {
+  switch (m.t) {
+    case 'welcome': {
+      const sameRoom = S.code === m.room && S.me === m.you;
+      S.me = m.you; S.host = m.host; S.code = m.room; S.isPublic = m.public; resume = m.resume;
+      wantCode = m.room;
+      retries = 0;
+      S.peers.clear();
+      for (const p of m.peers) S.peers.set(p.id, { name: p.name, away: !!p.away });
+      hideLobby();
+      announceRoom();
+      clearInterval(pingTimer);
+      ping(); setTimeout(ping, 300); setTimeout(ping, 700);
+      pingTimer = setInterval(ping, 10000); // also keeps the room from going idle
+      // Get the track from the host, unless we are the host (or alone).
+      if (S.host !== S.me) gameMsg({ k: 'need' }, S.host);
+      else if (!sameRoom && S.lines.size && m.peers.length) sendState();
+      toast(m.peers.length ? `Joined room ${m.room}` : `Room ${m.room} is ready. Share the code!`);
+      break;
+    }
+    case 'join':
+      S.peers.set(m.peer.id, { name: m.peer.name, away: false });
+      toast(`${m.peer.name || 'Someone'} joined`); // they ask the host for the track
+      break;
+    case 'leave':
+      toast(`${nameOf(m.id)} left`);
+      S.peers.delete(m.id);
+      S.host = m.host;
+      break;
+    case 'away': { const p = S.peers.get(m.id); if (p) p.away = true; break; }
+    case 'back': { const p = S.peers.get(m.id); if (p) p.away = false; break; }
+    case 'host':
+      S.host = m.id;
+      if (m.id === S.me) toast('You are the host now');
+      break;
+    case 'msg':
+      onGameMessage(m.from, m.d || {});
+      break;
+    case 'pong': {
+      const now = Date.now();
+      rtt = now - m.n;
+      clockOffset = m.now - (m.n + now) / 2;
+      break;
+    }
+    case 'throttled':
+      cursorMs = Math.min(400, cursorMs * 2);
+      break;
+  }
+  renderHud();
+}
+
+function onGameMessage(from, d) {
+  switch (d.k) {
+    case 'line':
+      if (validLine(d.line)) S.lines.set(d.line.id, { ...d.line, by: from });
+      break;
+    case 'erase':
+      for (const id of d.ids || []) S.lines.delete(id);
+      break;
+    case 'clear':
+      for (const [id, l] of S.lines) if (l.by === from) S.lines.delete(id);
+      break;
+    case 'need':
+      if (S.host === S.me) sendState(from);
+      break;
+    case 'state':
+      for (const l of d.lines || []) if (validLine(l)) S.lines.set(l.id, l);
+      if (d.play) startRun(d.play);
+      break;
+    case 'play':
+      startRun(d);
+      break;
+    case 'stop':
+      stopRun();
+      break;
+    case 'cur': {
+      const p = S.peers.get(from);
+      if (p && Number.isFinite(d.x) && Number.isFinite(d.y)) p.cursor = { x: d.x, y: d.y, t: performance.now() };
+      break;
+    }
+  }
+}
+
+const validLine = (l) => l && typeof l.id === 'string' && Array.isArray(l.pts) && l.pts.length >= 4 &&
+  l.pts.length % 2 === 0 && l.pts.every(Number.isFinite);
+
+// The whole track for one player (or everyone), in chunks under the server's
+// 16 KB message limit.
+function sendState(to) {
+  const chunks = [[]];
+  let size = 0;
+  for (const l of S.lines.values()) {
+    const n = JSON.stringify(l).length;
+    if (size + n > 10000 && chunks.at(-1).length) { chunks.push([]); size = 0; }
+    chunks.at(-1).push(l);
+    size += n;
+  }
+  // One chunk every 100 ms (about 100 KB/s), under the server's byte limit.
+  chunks.forEach((lines, i) => setTimeout(() => {
+    const d = { k: 'state', lines };
+    if (i === chunks.length - 1 && run) d.play = run.msg;
+    gameMsg(d, to);
+  }, i * 100));
+}
+
+function announceRoom() {
+  // The parent page (/games/<game>) keeps ?room= in its own URL for sharing
+  // and reloads. The sandbox cannot touch the parent, so it asks politely.
+  if (window.parent !== window && S.code) window.parent.postMessage({ type: 'luebke-room', game: GAME, code: S.code }, '*');
+}
+// The parent asks again once it is ready, in case our first message came
+// before it was listening.
+addEventListener('message', (e) => {
+  if (e.source === window.parent && e.data?.type === 'luebke-ask-room') announceRoom();
+});
+
+// ---------- lobby / HUD ----------
+function showLobby(err) {
+  $('err').textContent = err || '';
+  $('lobby').hidden = false;
+  $('hud').hidden = true;
+  $('toolbar').hidden = true;
+  setStatus('Not connected');
+  S.code = null; wantCode = ''; resume = null; retries = 0;
+  dropSocket();
+}
+// Close the socket without triggering a reconnect.
+function dropSocket() {
+  if (!ws) return;
+  ws.onclose = null;
+  ws.close();
+  ws = null;
+}
+function hideLobby() {
+  $('lobby').hidden = true;
+  $('hud').hidden = false;
+  $('toolbar').hidden = false;
+}
+function setStatus(text) { $('status').innerHTML = text; }
+
+function renderHud() {
+  if (!S.code) return;
+  $('code').textContent = S.code;
+  $('vis').textContent = S.isPublic ? '· public' : '· private';
+  $('share').textContent = `${ORIGIN}/games/${GAME}?room=${S.code}`;
+  const ul = $('players');
+  ul.replaceChildren();
+  const ids = [S.me, ...S.peers.keys()];
+  for (const id of ids) {
+    const p = id === S.me ? { name: myName, away: false } : S.peers.get(id);
+    const li = document.createElement('li');
+    if (p.away) li.className = 'away';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = colorOf(id);
+    li.append(dot, `${p.name || 'Rider'}${id === S.me ? ' (you)' : ''}${id === S.host ? ' ★' : ''}${p.away ? ' (away)' : ''}`);
+    ul.append(li);
+  }
+  if (ws?.readyState === WebSocket.OPEN) {
+    setStatus(`<b>${ids.length}</b> in room · ping <b>${Math.round(rtt)}</b> ms`);
+  }
+}
+
+function begin(code) {
+  myName = $('name').value.trim().slice(0, 32) || 'Rider';
+  S.isPublic = $('public').checked;
+  S.lines.clear();
+  stopRun();
+  wantCode = code || '';
+  S.code = null;
+  retries = 0;
+  dropSocket();
+  $('err').textContent = '';
+  connect();
+}
+
+const linkCode = (params.get('room') || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+if (linkCode) {
+  $('joinRow').hidden = false;
+  $('createBox').hidden = true;
+  $('joinLink').textContent = `Join room ${linkCode}`;
+  $('joinLink').onclick = () => begin(linkCode);
+}
+$('create').onclick = () => begin('');
+$('join').onclick = () => {
+  const c = $('joinCode').value.trim().toUpperCase();
+  if (c) begin(c); else $('err').textContent = 'Enter a room code.';
+};
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') (linkCode ? $('joinLink') : $('create')).click(); });
+$('joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('join').click(); });
+if (window.parent === window) $('name').focus(); // browsers refuse autofocus inside an iframe
+
+// ---------- physics (deterministic: fixed steps, + - * / and sqrt only) ----------
+const STEP = 1 / 120, SUB = 2, GRAVITY = 700, RADIUS = 7, MAX_SPEED = 1500, FRICTION = 0.0004;
+const START = { x: 0, y: -60 }, RUN_SECONDS = 90, CELL = 48;
+let run = null; // {msg, t0, steps, riders, grid, bottom}
+
+function buildGrid(lineIds) {
+  const grid = new Map();
+  let bottom = START.y;
+  const add = (cx, cy, seg) => {
+    const k = cx + ',' + cy;
+    let cell = grid.get(k);
+    if (!cell) grid.set(k, (cell = []));
+    cell.push(seg);
+  };
+  for (const id of lineIds) {
+    const l = S.lines.get(id);
+    if (!l) continue;
+    for (let i = 0; i + 3 < l.pts.length; i += 2) {
+      const seg = [l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3]];
+      const x0 = Math.floor((Math.min(seg[0], seg[2]) - RADIUS) / CELL), x1 = Math.floor((Math.max(seg[0], seg[2]) + RADIUS) / CELL);
+      const y0 = Math.floor((Math.min(seg[1], seg[3]) - RADIUS) / CELL), y1 = Math.floor((Math.max(seg[1], seg[3]) + RADIUS) / CELL);
+      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) add(cx, cy, seg);
+      bottom = Math.max(bottom, seg[1], seg[3]);
+    }
+  }
+  return { grid, bottom };
+}
+
+function stepRider(r, grid) {
+  const dt = STEP / SUB;
+  for (let s = 0; s < SUB; s++) {
+    r.vy += GRAVITY * dt;
+    let sp = Math.sqrt(r.vx * r.vx + r.vy * r.vy);
+    if (sp > MAX_SPEED) { r.vx *= MAX_SPEED / sp; r.vy *= MAX_SPEED / sp; }
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    r.ground = false;
+    const cx = Math.floor(r.x / CELL), cy = Math.floor(r.y / CELL);
+    const segs = grid.get(cx + ',' + cy);
+    if (!segs) continue;
+    for (const g of segs) {
+      const ex = g[2] - g[0], ey = g[3] - g[1];
+      const len2 = ex * ex + ey * ey;
+      let t = len2 > 0 ? ((r.x - g[0]) * ex + (r.y - g[1]) * ey) / len2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = g[0] + ex * t, qy = g[1] + ey * t;
+      const dx = r.x - qx, dy = r.y - qy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= RADIUS * RADIUS || d2 === 0) continue;
+      const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+      r.x = qx + nx * RADIUS;
+      r.y = qy + ny * RADIUS;
+      const vn = r.vx * nx + r.vy * ny;
+      if (vn < 0) { r.vx -= vn * nx; r.vy -= vn * ny; }
+      r.vx *= 1 - FRICTION; r.vy *= 1 - FRICTION;
+      r.ground = true;
+    }
+  }
+}
+
+function startRun(msg) {
+  if (!msg || !Array.isArray(msg.riders) || !Array.isArray(msg.lines)) return;
+  const missing = msg.lines.filter((id) => !S.lines.has(id)).length;
+  if (missing) toast(`Missing ${missing} line(s): this run may differ for you`);
+  const { grid, bottom } = buildGrid(msg.lines);
+  const riders = msg.riders.map((id, i) => ({ id, x: START.x - i * 20, y: START.y, vx: 80, vy: 0, ground: false, done: false }));
+  run = { msg, t0: msg.at, steps: 0, riders, grid, bottom };
+  setTool(tool); // drawing is paused during a run
+  updatePlayButton();
+  const wait = msg.at - serverNow();
+  if (wait > 100) toast(`Run starts in ${(wait / 1000).toFixed(1)}s`);
+}
+
+function stopRun() {
+  run = null;
+  updatePlayButton();
+}
+
+function advanceRun() {
+  if (!run) return;
+  const target = Math.min(Math.floor((serverNow() - run.t0) / 1000 / STEP), RUN_SECONDS / STEP);
+  let budget = 4000; // catch up after a hidden tab without freezing the page
+  while (run.steps < target && budget-- > 0) {
+    for (const r of run.riders) if (!r.done) {
+      stepRider(r, run.grid);
+      if (r.y > run.bottom + 1500) r.done = true;
+    }
+    run.steps++;
+  }
+  if (run.steps >= RUN_SECONDS / STEP || run.riders.every((r) => r.done)) stopRun();
+}
+
+// ---------- camera, input, tools ----------
+const cam = { x: 150, y: 40, zoom: 1 };
+let tool = 'draw', follow = true, stroke = null, panning = null, spaceDown = false;
+const pointer = { x: 0, y: 0, wx: 0, wy: 0 };
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+}
+addEventListener('resize', resize);
+resize();
+
+const toWorld = (sx, sy) => ({ x: (sx - innerWidth / 2) / cam.zoom + cam.x, y: (sy - innerHeight / 2) / cam.zoom + cam.y });
+
+function setTool(t) {
+  tool = t;
+  for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
+  canvas.className = t === 'pan' ? 'pan' : t === 'erase' ? 'erase' : '';
+}
+for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
+
+function updatePlayButton() {
+  const b = $('play');
+  b.textContent = run ? 'Stop' : 'Play';
+  b.className = run ? 'stop' : 'go';
+}
+$('play').onclick = () => {
+  if (run) { gameMsg({ k: 'stop' }); stopRun(); return; }
+  if (!S.lines.size) { toast('Draw a track first'); return; }
+  // Everyone starts on the same server time, riding exactly these lines.
+  const riders = [S.me, ...[...S.peers].filter(([, p]) => !p.away).map(([id]) => id)].sort();
+  const msg = { k: 'play', at: Math.round(serverNow() + Math.max(400, rtt * 2)), riders, lines: [...S.lines.keys()] };
+  gameMsg(msg);
+  startRun(msg);
+};
+$('follow').onclick = () => { follow = !follow; $('follow').classList.toggle('on', follow); };
+$('clear').onclick = () => {
+  for (const [id, l] of S.lines) if (l.by === S.me) S.lines.delete(id);
+  gameMsg({ k: 'clear' });
+};
+
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
+  const keys = { KeyD: 'draw', KeyL: 'line', KeyE: 'erase', KeyP: 'pan' };
+  if (keys[e.code]) setTool(keys[e.code]);
+  if (e.key === 'Enter' && !$('toolbar').hidden) $('play').click();
+});
+addEventListener('keyup', (e) => { if (e.code === 'Space') spaceDown = false; });
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const w = toWorld(e.clientX, e.clientY);
+  if (tool === 'pan' || spaceDown || e.button === 1 || e.button === 2) {
+    panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
+    follow = false; $('follow').classList.remove('on');
+    return;
+  }
+  if (!S.code) return;
+  if (tool === 'erase') { eraseAt(w.x, w.y); stroke = { erase: true }; return; }
+  if (run) { toast('Stop the run to draw'); return; }
+  stroke = { pts: [round1(w.x), round1(w.y)], straight: tool === 'line' };
+});
+canvas.addEventListener('pointermove', (e) => {
+  pointer.x = e.clientX; pointer.y = e.clientY;
+  const w = toWorld(e.clientX, e.clientY);
+  pointer.wx = w.x; pointer.wy = w.y; cursorDirty = true;
+  if (panning) {
+    cam.x = panning.cx - (e.clientX - panning.sx) / cam.zoom;
+    cam.y = panning.cy - (e.clientY - panning.sy) / cam.zoom;
+    return;
+  }
+  if (!stroke) return;
+  if (stroke.erase) { eraseAt(w.x, w.y); return; }
+  const p = stroke.pts;
+  if (stroke.straight) { p.length = 2; p.push(round1(w.x), round1(w.y)); return; }
+  const lx = p[p.length - 2], ly = p[p.length - 1];
+  if ((w.x - lx) ** 2 + (w.y - ly) ** 2 > (5 / cam.zoom) ** 2) p.push(round1(w.x), round1(w.y));
+  if (p.length >= 600) { finishStroke(); stroke = { pts: p.slice(-2), straight: false }; } // stay under the size limit
+});
+const endPointer = () => { panning = null; if (stroke && !stroke.erase) finishStroke(); stroke = null; };
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const before = toWorld(e.clientX, e.clientY);
+  cam.zoom = Math.min(4, Math.max(0.2, cam.zoom * Math.exp(-e.deltaY * 0.0015)));
+  const after = toWorld(e.clientX, e.clientY);
+  cam.x += before.x - after.x; cam.y += before.y - after.y;
+}, { passive: false });
+
+const round1 = (v) => Math.round(v * 10) / 10;
+
+function finishStroke() {
+  const p = stroke?.pts;
+  if (!p || p.length < 4) return;
+  if ((p[0] - p.at(-2)) ** 2 + (p[1] - p.at(-1)) ** 2 < 4) return; // a click, not a line
+  const line = { id: `${S.me}-${++S.seq}-${Date.now().toString(36)}`, by: S.me, pts: p.slice() };
+  S.lines.set(line.id, line);
+  gameMsg({ k: 'line', line });
+}
+
+function eraseAt(x, y) {
+  const reach = 8 / cam.zoom, gone = [];
+  for (const [id, l] of S.lines) {
+    for (let i = 0; i + 3 < l.pts.length; i += 2) {
+      if (distToSeg(x, y, l.pts[i], l.pts[i + 1], l.pts[i + 2], l.pts[i + 3]) < reach) { gone.push(id); break; }
+    }
+  }
+  if (!gone.length) return;
+  for (const id of gone) S.lines.delete(id);
+  gameMsg({ k: 'erase', ids: gone });
+}
+
+function distToSeg(px, py, x0, y0, x1, y1) {
+  const ex = x1 - x0, ey = y1 - y0, l2 = ex * ex + ey * ey;
+  let t = l2 ? ((px - x0) * ex + (py - y0) * ey) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x0 + ex * t), py - (y0 + ey * t));
+}
+
+// Cursor sharing, throttled.
+setInterval(() => {
+  if (!S.code || !cursorDirty || performance.now() - lastCursorSent < cursorMs) return;
+  cursorDirty = false;
+  lastCursorSent = performance.now();
+  gameMsg({ k: 'cur', x: Math.round(pointer.wx), y: Math.round(pointer.wy) });
+}, 25);
+setInterval(() => { cursorMs = Math.max(50, cursorMs * 0.8); }, 5000); // ease back after a throttle
+
+// ---------- drawing ----------
+function frame() {
+  advanceRun();
+  if (run && follow) {
+    const mine = run.riders.find((r) => r.id === S.me) || run.riders[0];
+    if (mine && !mine.done) { cam.x += (mine.x - cam.x) * 0.12; cam.y += (mine.y - cam.y) * 0.12; }
+  }
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  ctx.save();
+  ctx.translate(innerWidth / 2, innerHeight / 2);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.translate(-cam.x, -cam.y);
+  drawGrid();
+  drawStart();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const l of S.lines.values()) drawLine(l.pts, colorOf(l.by), 1);
+  if (stroke?.pts) drawLine(stroke.pts, colorOf(S.me), 0.6);
+  if (run) for (const r of run.riders) drawRider(r);
+  drawCursors();
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+
+function drawGrid() {
+  const step = 60, tl = toWorld(0, 0), br = toWorld(innerWidth, innerHeight);
+  ctx.fillStyle = '#e4e1d8';
+  const r = 1.3 / cam.zoom;
+  if (cam.zoom < 0.35) return;
+  for (let x = Math.floor(tl.x / step) * step; x < br.x; x += step)
+    for (let y = Math.floor(tl.y / step) * step; y < br.y; y += step) ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+function drawStart() {
+  ctx.strokeStyle = '#9ca3af';
+  ctx.lineWidth = 2 / cam.zoom;
+  ctx.beginPath();
+  ctx.moveTo(START.x, START.y + 10); ctx.lineTo(START.x, START.y - 30);
+  ctx.stroke();
+  ctx.fillStyle = '#16a34a';
+  ctx.beginPath();
+  ctx.moveTo(START.x, START.y - 30); ctx.lineTo(START.x + 18, START.y - 24); ctx.lineTo(START.x, START.y - 18);
+  ctx.fill();
+}
+
+function drawLine(p, color, alpha) {
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function drawRider(r) {
+  const angle = Math.atan2(r.vy, r.vx); // render only; not part of the simulation
+  ctx.save();
+  ctx.translate(r.x, r.y);
+  ctx.rotate(angle);
+  ctx.globalAlpha = r.done ? 0.35 : 1;
+  const c = colorOf(r.id);
+  // Sled: a curved runner and a deck.
+  ctx.strokeStyle = '#3f3f46'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-11, RADIUS - 1); ctx.lineTo(9, RADIUS - 1); ctx.quadraticCurveTo(14, RADIUS - 1, 13, RADIUS - 6); ctx.stroke();
+  ctx.fillStyle = c; ctx.fillRect(-10, RADIUS - 6, 19, 4);
+  // Rider: body and head.
+  ctx.fillStyle = c; ctx.fillRect(-4, -8, 7, 10);
+  ctx.beginPath(); ctx.arc(0, -12, 4.5, 0, Math.PI * 2); ctx.fillStyle = '#f5d0b0'; ctx.fill();
+  ctx.restore();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colorOf(r.id);
+  ctx.font = `${12 / cam.zoom}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(nameOf(r.id), r.x, r.y - 24 / cam.zoom - 6);
+}
+
+function drawCursors() {
+  const now = performance.now();
+  ctx.font = `${11 / cam.zoom}px system-ui, sans-serif`;
+  ctx.textAlign = 'left';
+  for (const [id, p] of S.peers) {
+    if (!p.cursor || p.away || now - p.cursor.t > 5000) continue;
+    const { x, y } = p.cursor, s = 1 / cam.zoom;
+    ctx.fillStyle = colorOf(id);
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + 11 * s, y + 4 * s); ctx.lineTo(x + 4 * s, y + 11 * s);
+    ctx.fill();
+    ctx.fillText(p.name || 'Rider', x + 12 * s, y + 16 * s);
+  }
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
