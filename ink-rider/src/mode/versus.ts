@@ -12,12 +12,12 @@
 //   results  points for the round, then the next round's draw
 //   final    standings after the last round
 import { game, spawn } from '../game/ride';
-import { buildMap, MAP_OWNER, mapById } from '../maps';
+import { buildMap, mapById } from '../maps';
 import { segs } from '../track/track';
 import { allVoted, offerSkip } from '../net/skipVote';
 import { gameMsg } from '../net/socket';
 import type { Ride } from '../physics/body';
-import { cam, clampZoom, view } from '../render/camera';
+import { cam } from '../render/camera';
 import { nameOf, room } from '../state';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -297,16 +297,10 @@ function onPlaced(_o: Obj): void {
   vsEvents.changed();
 }
 
-/** Fit the whole map on screen. */
-function drawView(): CamShot {
-  // The start and everything drawn so far, with room to carry on to the right.
+/** The start, at the zoom the camera already has. */
+function startView(): CamShot {
   const st = mapById(vs.opts.map).start;
-  let x0 = st.x - 250, x1 = st.x + 700, y0 = st.y - 150, y1 = st.y + 250;
-  for (const s of segs.values()) {
-    if (s.by === MAP_OWNER) continue;
-    x0 = Math.min(x0, s.x1, s.x2); x1 = Math.max(x1, s.x1 + 500, s.x2 + 500); y0 = Math.min(y0, s.y1, s.y2); y1 = Math.max(y1, s.y1, s.y2);
-  }
-  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, zoom: clampZoom(Math.min(view.w / (x1 - x0 + 300), view.h / (y1 - y0 + 400), 1.2)) };
+  return { x: st.x, y: st.y - 60, zoom: cam.zoom };
 }
 
 interface CamShot { x: number; y: number; zoom: number }
@@ -314,10 +308,10 @@ interface CamShot { x: number; y: number; zoom: number }
 /** The camera flying from the finish back to the start; null when not. */
 let fly: { t0: number; from: CamShot; to: CamShot; last: CamShot } | null = null;
 
-/** Open the round on the finish, then pan back over the course to the drawing view. Drawing waits for it. */
+/** Open the round on the finish, then pan back over the course to the start, at the same zoom. Drawing waits for it. */
 function flyover(to: CamShot): void {
   const f = mapById(vs.opts.map).finish;
-  const from = { x: f.x, y: f.y - 60, zoom: clampZoom(Math.min(1, view.h / 700)) };
+  const from = { x: f.x, y: f.y - 60, zoom: to.zoom };
   Object.assign(cam, from);
   cam.rot = 0;
   cam.follow = false;
@@ -341,8 +335,7 @@ function tickFlyover(): void {
   const { from, to } = fly;
   cam.x = from.x + (to.x - from.x) * e;
   cam.y = from.y + (to.y - from.y) * e;
-  // Pull back a little mid-way to take in more of the course.
-  cam.zoom = clampZoom((from.zoom + (to.zoom - from.zoom) * e) * (1 - 0.35 * Math.sin(Math.PI * e)));
+  cam.zoom = from.zoom + (to.zoom - from.zoom) * e;
   fly.last = { x: cam.x, y: cam.y, zoom: cam.zoom };
   if (t >= 1) endFlyover();
 }
@@ -365,9 +358,9 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
     if (vs.item && vs.item.round !== vs.round) vs.item = null;
     setRules(drawingRules());
     spawn(game.vehicle, true);
-    // A late joiner lands mid-round: straight to the drawing view.
-    if (rebuild) flyover(drawView());
-    else { Object.assign(cam, drawView()); cam.follow = false; }
+    // A late joiner lands mid-round: straight to the start.
+    if (rebuild) flyover(startView());
+    else { Object.assign(cam, startView()); cam.follow = false; }
     if (me) toast(`Round ${vs.round}: draw your way to the finish`);
   } else if (ph === 'race') {
     endFlyover();

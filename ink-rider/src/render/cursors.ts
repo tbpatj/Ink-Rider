@@ -2,6 +2,8 @@
 // ~20 times a second; drawing a little in the past lets us glide between two
 // of them instead of jumping to each.
 import { ctx } from '../dom';
+import { race } from '../mode/race';
+import { vs } from '../mode/versus';
 import { DELAY_MS } from '../net/remote';
 import { room, type CursorTrack } from '../state';
 import { colorOf } from '../util/color';
@@ -22,7 +24,11 @@ function lerpSnaps(snaps: CursorTrack['snaps'], t: number): Vec {
   return snaps[0];
 }
 
+/** Racing shows no cursors: they distract, and pointing out a line helps whoever has a mouse. */
+const racing = (): boolean => race.on || (vs.on && vs.phase === 'race');
+
 export function drawCursors(): void {
+  if (racing()) return;
   const now = performance.now(), s = 0.5 / cam.zoom;
   ctx.font = `600 ${11 / cam.zoom}px system-ui, sans-serif`;
   ctx.textAlign = 'left';

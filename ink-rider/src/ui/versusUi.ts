@@ -97,7 +97,7 @@ export function syncVsUi(changed = false): void {
   const now = performance.now(), ph = vs.phase;
   const label = ph === 'draw' ? 'Draw' : ph === 'race' ? (now < vs.go ? 'Get ready' : 'Race') : ph === 'results' ? 'Results' : 'Final';
   const watching = !inRound() && ph !== 'final' && ph !== 'results';
-  setInfo($('vsInfo'), `Round ${vs.round}/${vs.opts.rounds} · ${watching ? 'Watching' : label}`, '', watching ? ' (you join next round)' : '');
+  setInfo($('vsInfo'), `${vs.round}/${vs.opts.rounds} · ${watching ? 'Watching' : label}`, 'Round ', watching ? ' (you join next round)' : '');
   $('vsTime').textContent = ph === 'final' ? '' : clock(Math.ceil(phaseLeft()));
   // Ready: while drawing.
   const ready = $<HTMLButtonElement>('vsReady');
