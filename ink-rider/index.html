@@ -33,8 +33,12 @@
     cur    {x, y}                           cursor, about 20 a second
     pose   {v, d, c, z, q:[x,y,...]}        your vehicle, about 20 a second: the first
                                             point in world units, the rest relative to it
+    flags  {s:[x,y], c:[[id,x,y],...], f}   every flag: the start, checkpoints, and the
+                                            finish (or null); sent whole on any change
+    wipe   {}                               from the host only: every line removed
+    finish {t, v}                           the sender crossed the finish in t seconds
   Maps import and export in the old .wsgame format: {chunks:{0:{id:{id,from,to}}}},
-  with a "type" on lines that are not plain track.
+  with a "type" on lines that are not plain track, and "flags" as in the flags message.
 -->
 </head>
 <body>
@@ -55,27 +59,33 @@
   <button data-tool="line" data-icon="line" title="Straight line (3)"></button>
   <button data-tool="erase" data-icon="erase" title="Erase (4)"></button>
   <button id="typeBtn" data-icon="ltype" title="Line type: Track (T)"></button>
+  <button id="flagBtn" data-icon="checkpoint" title="Flags (5)"></button>
   <span class="sep"></span>
   <button id="snap" data-icon="snap" class="on" title="Snap to line ends"></button>
   <button id="axis" data-icon="axis" title="Axis snap: straight lines go horizontal or vertical"></button>
   <span class="sep"></span>
-  <button id="mapBtn" data-icon="map" title="Save or load a map"></button>
-  <button id="clear" data-icon="trash" title="Clear the lines you drew"></button>
-  <button id="more" data-icon="menu" title="More"></button>
+  <button id="more" data-icon="dots" title="More: map, clear lines"></button>
+  <button id="settingsBtn" data-icon="cog" title="Settings"></button>
 </div>
 <div id="moreMenu" class="panel menu" hidden></div>
 
 <div id="typeMenu" class="panel" hidden></div>
 
+<div id="flagMenu" class="panel menu" hidden></div>
+
+<div id="settingsMenu" class="panel menu" hidden></div>
+
 <div id="ride" class="panel bar" hidden>
   <button id="play" data-icon="play" class="go" title="Ride (Space)"></button>
-  <button id="restart" data-icon="restart" title="Restart at the flag (Enter)"></button>
+  <button id="onion" data-icon="onion" title="Onion skin (O)" hidden></button>
+  <button id="toCp" data-icon="checkpoint" title="Back to the last checkpoint (Enter)" hidden></button>
+  <button id="restart" data-icon="restart" title="Start over from the start flag (R)"></button>
   <button id="vehicle" data-icon="bike" title="Vehicle: Bike (V to switch)"></button>
 </div>
 
 <div id="rideInfo" class="panel" hidden>
   <div><b id="rTime">0.0</b> s · <b id="rSpeed">0</b> km/h · crashes <b id="rCrash">0</b></div>
-  <div class="keys"><kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> pause <kbd>Enter</kbd> restart</div>
+  <div id="keysHelp" class="keys"><kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> pause <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart</div>
 </div>
 
 <div id="banner" class="panel" hidden></div>
@@ -114,6 +124,17 @@
       <button id="mapClose">Close</button>
     </div>
     <div id="mapErr" class="err"></div>
+  </div>
+</div>
+<div id="clearBox" class="overlay" hidden>
+  <div class="card panel">
+    <h2>Clear lines</h2>
+    <p id="clearText"></p>
+    <div class="row">
+      <button id="clearMine" class="on">Clear my lines</button>
+      <button id="clearAll" class="danger">Clear everyone's</button>
+    </div>
+    <div class="row"><button id="clearCancel">Cancel</button></div>
   </div>
 </div>
 <div id="toast"></div>

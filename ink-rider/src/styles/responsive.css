@@ -6,8 +6,7 @@
   #tools { top:auto; bottom:calc(60px + env(safe-area-inset-bottom)); }
   #ride { bottom:calc(10px + env(safe-area-inset-bottom)); }
   .bar button { width:38px; height:38px; } .bar svg { width:21px; height:21px; }
-  #tools #snap, #tools #axis, #tools #mapBtn, #tools #clear, #tools .sep { display:none; }
-  #more { display:grid !important; }
-  #typeMenu, #moreMenu { top:auto; bottom:calc(112px + env(safe-area-inset-bottom)); }
+  #tools #snap, #tools #axis, #tools .sep { display:none; }
+  #typeMenu, .menu { top:auto; bottom:calc(112px + env(safe-area-inset-bottom)); }
   #rideInfo { bottom:auto; left:auto; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right)); }
 }

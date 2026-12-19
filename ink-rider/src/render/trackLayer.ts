@@ -1,11 +1,13 @@
-// The world behind the riders: dot grid, start flag, the track, and the
-// preview of the line being drawn.
-import { START } from '../config';
+// The world behind the riders: dot grid, flags, the track, and the preview
+// of the line being drawn.
 import { ctx } from '../dom';
 import { editor } from '../editor/editor';
+import { game } from '../game/ride';
+import { flags, POLE } from '../track/flags';
+import type { Vec } from '../util/math';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
 import { segs, type Seg } from '../track/track';
-import { cam, toWorld, view } from './camera';
+import { cam, viewBounds } from './camera';
 
 /** Below this zoom the grid and line markings are left out. */
 const DETAIL_ZOOM = 0.35;
@@ -14,18 +16,42 @@ const DRAW_ORDER: LineTypeId[] = ['s', 'n', 'k', 'g', 'o', 'b'];
 
 export function drawGrid(): void {
   if (cam.zoom < DETAIL_ZOOM) return;
-  const step = 50, tl = toWorld(0, 0), br = toWorld(view.w, view.h), r = 1.2 / cam.zoom;
+  const step = 50, b = viewBounds(), r = 1.2 / cam.zoom;
   ctx.fillStyle = '#e8e8e8';
-  for (let x = Math.floor(tl.x / step) * step; x < br.x; x += step)
-    for (let y = Math.floor(tl.y / step) * step; y < br.y; y += step) ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  for (let x = Math.floor(b.x0 / step) * step; x < b.x1; x += step)
+    for (let y = Math.floor(b.y0 / step) * step; y < b.y1; y += step) ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-export function drawStart(): void {
+function pole(f: Vec): void {
   ctx.strokeStyle = '#9ca3af';
   ctx.lineWidth = 2 / cam.zoom;
-  ctx.beginPath(); ctx.moveTo(START.x, START.y + 12); ctx.lineTo(START.x, START.y - 40); ctx.stroke();
-  ctx.fillStyle = '#16a34a';
-  ctx.beginPath(); ctx.moveTo(START.x, START.y - 40); ctx.lineTo(START.x + 20, START.y - 33); ctx.lineTo(START.x, START.y - 26); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(f.x, f.y + 12); ctx.lineTo(f.x, f.y - POLE); ctx.stroke();
+}
+
+/** A pennant on a pole: the start is green. */
+function pennant(f: Vec, color: string, fill: boolean): void {
+  pole(f);
+  ctx.beginPath(); ctx.moveTo(f.x, f.y - POLE); ctx.lineTo(f.x + 20, f.y - POLE + 7); ctx.lineTo(f.x, f.y - POLE + 14); ctx.closePath();
+  if (fill) { ctx.fillStyle = color; ctx.fill(); }
+  else { ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 2 / cam.zoom; ctx.stroke(); }
+}
+
+/** A checkered flag. */
+function finishFlag(f: Vec): void {
+  pole(f);
+  const s = 5, x0 = f.x, y0 = f.y - POLE;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+    ctx.fillStyle = (i + j) % 2 ? '#fff' : '#111';
+    ctx.fillRect(x0 + i * s, y0 + j * s, s, s);
+  }
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 1 / cam.zoom; ctx.strokeRect(x0, y0, 4 * s, 3 * s);
+}
+
+/** Start, checkpoints (filled once you have passed them this run) and finish. */
+export function drawFlags(): void {
+  pennant(flags.start, '#16a34a', true);
+  for (const c of flags.cps) pennant(c, '#2563eb', game.reached.has(c.id));
+  if (flags.finish) finishFlag(flags.finish);
 }
 
 /**
@@ -33,7 +59,7 @@ export function drawStart(): void {
  * they push, gravity lines ticks, sticky lines dots, bouncy lines a wave.
  */
 export function drawTrack(): void {
-  const tl = toWorld(0, 0), br = toWorld(view.w, view.h), pad = 10;
+  const b = viewBounds(), pad = 10, tl = { x: b.x0, y: b.y0 }, br = { x: b.x1, y: b.y1 };
   const byType: Partial<Record<LineTypeId, Seg[]>> = {};
   for (const s of segs.values()) {
     if (Math.max(s.x1, s.x2) < tl.x - pad || Math.min(s.x1, s.x2) > br.x + pad ||
@@ -86,7 +112,7 @@ export function drawPreview(): void {
     ctx.beginPath(); ctx.moveTo(stroke.start.x, stroke.start.y); ctx.lineTo(pointer.wx, pointer.wy); ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  if (pointer.snap && pointer.inside && (tool === 'draw' || tool === 'line')) {
+  if (pointer.snap && pointer.inside && (tool === 'draw' || tool === 'line' || tool === 'flag')) {
     ctx.strokeStyle = '#3995fd';
     ctx.lineWidth = 2 / cam.zoom;
     ctx.beginPath(); ctx.arc(pointer.snap.x, pointer.snap.y, 6 / cam.zoom, 0, Math.PI * 2); ctx.stroke();

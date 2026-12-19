@@ -9,8 +9,25 @@
 // that becomes solid in a crash, so an upside-down bike rests on its frame.
 // A light head keeps the tall riders' centre of mass low, so a wheelie or a
 // steep climb does not flip them over backwards.
+// Point kinds: wheels roll; skids (sled runners) slide with little friction;
+// hover pads float on a cushion above the nearest line (see `hover`).
 
-export type PointKind = 'wheel' | 'head' | 'body' | 'rag';
+export type PointKind = 'wheel' | 'skid' | 'hover' | 'head' | 'body' | 'rag';
+
+/** Points that stand on the track. */
+export const isGroundKind = (k: PointKind): boolean => k === 'wheel' || k === 'skid' || k === 'hover';
+
+/**
+ * A hover cushion: each pad is pushed away from the nearest line within
+ * `height`, harder the closer it gets. `lift` is the push at the line, in
+ * shares of the pad's load (2 hovers at about half height); `damp` stops it
+ * bobbing.
+ */
+export interface HoverDef {
+  height: number;
+  lift: number;
+  damp: number;
+}
 
 export interface VehiclePoint {
   x: number;
@@ -37,9 +54,12 @@ export interface VehicleDef {
   sticks: [number, number, number][];
   top: number;
   frame?: [number, number];
+  /** False for vehicles you only ride along on (the sled): no gas, brake, lean or turn. */
+  controls?: boolean;
+  hover?: HoverDef;
 }
 
-export type VehicleId = 'bike' | 'scooter' | 'skateboard' | 'wheelchair' | 'truck';
+export type VehicleId = 'bike' | 'scooter' | 'skateboard' | 'wheelchair' | 'truck' | 'sled' | 'hoverboard' | 'hoverbike';
 
 const HEAD_M = 0.45;
 
@@ -70,15 +90,46 @@ export const VEHICLES: Record<VehicleId, VehicleDef> = {
     sticks: [[0, 1, 1], [0, 2, 0.12], [1, 2, 0.12]], top: 60, frame: [-17, 34],
   },
   // The old car: four-wheel drive on soft suspension, no rider to crash.
+  // Points 2-3 carry the body; 4-7 are the cab roof, the tailgate and the
+  // bumper, so the body hits lines instead of sinking through them. The cab
+  // sits at the front, so turning around swaps the whole truck end for end.
   truck: {
-    name: 'Truck', crash: false, mirror: true, drive: 'both', accel: 550, topSpeed: 820, brake: 1100, lean: 30,
+    name: 'Truck', crash: false, mirror: false, swap: true, drive: 'both', accel: 550, topSpeed: 820, brake: 1100, lean: 34,
     pts: [{ x: -27, y: 0, r: 13, kind: 'wheel' }, { x: 27, y: 0, r: 13, kind: 'wheel' },
-          { x: -30, y: -24, r: 6, m: 1.6, kind: 'body' }, { x: 28, y: -24, r: 6, m: 1.6, kind: 'body' }],
-    sticks: [[0, 1, 1], [2, 3, 1], [0, 2, 0.1], [1, 3, 0.1], [0, 3, 0.1], [1, 2, 0.1]], top: 46,
+          { x: -30, y: -24, r: 6, m: 1.6, kind: 'body' }, { x: 28, y: -24, r: 6, m: 1.6, kind: 'body' },
+          { x: 6, y: -41, r: 4, m: 0.3, kind: 'body' }, { x: 22, y: -41, r: 4, m: 0.3, kind: 'body' },
+          { x: -40, y: -25, r: 4, m: 0.3, kind: 'body' }, { x: 44, y: -21, r: 4, m: 0.3, kind: 'body' }],
+    sticks: [[0, 1, 1], [2, 3, 1], [0, 2, 0.16], [1, 3, 0.16], [0, 3, 0.1], [1, 2, 0.1],
+             [4, 2, 1], [4, 3, 1], [5, 2, 1], [5, 3, 1], [4, 5, 1], [6, 2, 1], [6, 3, 1], [7, 2, 1], [7, 3, 1]],
+    top: 46,
+  },
+  // Sit down and hold on: no controls at all, it goes where the track sends it.
+  sled: {
+    name: 'Sled', crash: true, mirror: true, drive: 'both', accel: 0, topSpeed: 0, brake: 0, lean: 0, controls: false,
+    pts: [{ x: -17, y: 0, r: 4, kind: 'skid' }, { x: 17, y: 0, r: 4, kind: 'skid' },
+          { x: -3, y: -37, r: 7, m: HEAD_M, kind: 'head' }],
+    sticks: [[0, 1, 1], [0, 2, 0.12], [1, 2, 0.12]], top: 46, frame: [0, 6],
+  },
+  hoverboard: {
+    name: 'Hoverboard', crash: true, mirror: true, drive: 'both', accel: 520, topSpeed: 850, brake: 700, lean: 38,
+    hover: { height: 16, lift: 2.2, damp: 14 },
+    pts: [{ x: -15, y: 0, r: 4, kind: 'hover' }, { x: 15, y: 0, r: 4, kind: 'hover' },
+          { x: 1, y: -58, r: 7, m: HEAD_M, kind: 'head' }],
+    sticks: [[0, 1, 1], [0, 2, 0.12], [1, 2, 0.12]], top: 66,
+  },
+  hoverbike: {
+    name: 'Hover bike', crash: true, mirror: true, drive: 'both', accel: 700, topSpeed: 1050, brake: 1000, lean: 40,
+    hover: { height: 22, lift: 2.2, damp: 13 },
+    pts: [{ x: -22, y: 0, r: 5, kind: 'hover' }, { x: 22, y: 0, r: 5, kind: 'hover' },
+          { x: 8, y: -46, r: 7, m: HEAD_M, kind: 'head' }],
+    sticks: [[0, 1, 1], [0, 2, 0.12], [1, 2, 0.12]], top: 55, frame: [0, 12],
   },
 };
 
 /** The order V steps through. */
-export const VEHICLE_ORDER: VehicleId[] = ['bike', 'scooter', 'skateboard', 'wheelchair', 'truck'];
+export const VEHICLE_ORDER: VehicleId[] = ['bike', 'scooter', 'skateboard', 'wheelchair', 'truck', 'sled', 'hoverboard', 'hoverbike'];
 
 export const isVehicleId = (v: unknown): v is VehicleId => typeof v === 'string' && Object.hasOwn(VEHICLES, v);
+
+/** Whether the player steers this vehicle at all. */
+export const hasControls = (def: VehicleDef): boolean => def.controls !== false;

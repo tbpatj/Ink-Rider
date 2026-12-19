@@ -21,6 +21,15 @@ export const ICONS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   ltype: '<path d="M5 19L19 5" style="stroke:var(--lt,#111);stroke-width:4.5"/>',
   truck: '<path d="M2.5 16V7h11v9M13.5 10h4l3 3.5V16M2.5 16h2M9.5 16h5M19.5 16h1"/><circle cx="7" cy="16.5" r="2.2"/><circle cx="17" cy="16.5" r="2.2"/>',
+  sled: '<path d="M3 15h14.5a3.5 3.5 0 0 0 0-7"/><path d="M6 15v-3M14 15v-3M4 12h13"/><circle class="f" cx="9" cy="5" r="2"/><path d="M9 7.5l1 4.5h4"/>',
+  hoverboard: '<path d="M3 11.5h18"/><path d="M6 11.5l1.5 2.5h9l1.5-2.5"/><path d="M8 17.5h2M14 17.5h2M7 20.5h4M13 20.5h4" style="stroke-width:1.5"/>',
+  hoverbike: '<path d="M3 13l3-3h10l5 2-2 3H6z"/><path d="M15 10l1-4h3"/><path d="M5 18.5h4M15 18.5h4" style="stroke-width:1.5"/>',
+  flag: '<path d="M6 21V4"/><path class="f" d="M6 4h12l-3 4 3 4H6z"/>',
+  checkpoint: '<path d="M6 21V4"/><path d="M6 4h12l-3 4 3 4H6z"/>',
+  finish: '<path d="M6 21V4"/><path d="M6 4h13v9H6z"/><path class="f" d="M6 4h4.3v3H6zM14.6 4H19v3h-4.4zM10.3 7h4.3v3h-4.3zM6 10h4.3v3H6zM14.6 10H19v3h-4.4z"/>',
+  dots: '<circle class="f" cx="5.5" cy="12" r="1.8"/><circle class="f" cx="12" cy="12" r="1.8"/><circle class="f" cx="18.5" cy="12" r="1.8"/>',
+  cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/><circle cx="12" cy="12" r="6.5"/>',
+  onion: '<circle cx="15" cy="12" r="5" /><circle cx="10" cy="12" r="5" style="opacity:.55"/><circle cx="5.5" cy="12" r="4.5" style="opacity:.3"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

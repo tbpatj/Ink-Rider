@@ -10,7 +10,13 @@
 //   load   {s:[...], first}                 a loaded map; first chunk resets
 //   cur    {x, y}                           cursor, about 20 a second
 //   pose   {v, d, c, z, q:[x,y,...]}        your vehicle, about 20 a second
+//   flags  {s:[x,y], c:[[id,x,y],...], f}   every flag: start, checkpoints, finish or null
+//   wipe   {}                               from the host: every line removed
+//   finish {t, v}                           the sender crossed the finish in t seconds
+import { editor } from '../editor/editor';
 import { game, spawn } from '../game/ride';
+import { VEHICLES, isVehicleId } from '../physics/vehicles';
+import { applyFlags, flagsMsg } from '../track/flags';
 import { room, nameOf } from '../state';
 import { addSeg, clearSegs, removeSeg, segs } from '../track/track';
 import { parseSeg } from '../track/wire';
@@ -51,7 +57,7 @@ export function onMessage(m: ServerMessage): void {
       announceRoom();
       startPinging();
       if (room.host !== room.me) gameMsg({ k: 'need' }, room.host);
-      else if (!sameRoom && segs.size && m.peers.length) sendState();
+      else if (!sameRoom && segs.size && m.peers.length) { sendState(); gameMsg(flagsMsg()); }
       if (!game.ride) spawn(game.vehicle, true);
       sendPose();
       toast(m.peers.length ? `Joined room ${m.room}` : `Room ${m.room} is ready. Share the code!`);
@@ -111,7 +117,22 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       for (const [id, s] of segs) if (s.by === from) removeSeg(id);
       break;
     case 'need':
-      if (room.host === room.me) sendState(from);
+      if (room.host === room.me) { sendState(from); gameMsg(flagsMsg(), from); }
+      break;
+    case 'flags':
+      applyFlags(d);
+      break;
+    case 'wipe':
+      if (from !== room.host) break;
+      clearSegs();
+      editor.pending = [];
+      toast(`${nameOf(from)} cleared every line`);
+      break;
+    case 'finish':
+      if (typeof d.t === 'number' && Number.isFinite(d.t)) {
+        const on = isVehicleId(d.v) ? ` on the ${VEHICLES[d.v].name.toLowerCase()}` : '';
+        toast(`${nameOf(from)} finished in ${d.t.toFixed(1)} s${on}`);
+      }
       break;
     case 'state':
       addWireSegs(d.s, from);

@@ -20,7 +20,7 @@ export interface PoseMessage extends GameMessage {
   d: number;
   /** 1 when crashed. */
   c: number;
-  /** 1 when paused or fell off the world. */
+  /** 1 when paused, fell off the world or finished. */
   z: number;
   /** The first point in world units, the rest relative to it. */
   q: number[];
@@ -50,7 +50,7 @@ function poseMsg(): PoseMessage | null {
   const ride = game.ride;
   if (!ride) return null;
   return {
-    k: 'pose', v: ride.v, d: ride.dir, c: ride.crashed ? 1 : 0, z: ride.paused || ride.lost ? 1 : 0,
+    k: 'pose', v: ride.v, d: ride.dir, c: ride.crashed ? 1 : 0, z: ride.paused || ride.lost || game.finished ? 1 : 0,
     // The first point in world units, the rest relative to it: short numbers
     // however far out the track goes. No wheel angles: whoever draws us works
     // out the spokes and pedals from how far the wheels rolled.
@@ -81,7 +81,7 @@ export function initPoseLoop(): void {
   setInterval(() => {
     const now = performance.now();
     const ride = game.ride;
-    if (!ride || ride.paused || ride.lost || !room.code || now - lastPose < sync.sendMs) return;
+    if (!ride || ride.paused || ride.lost || game.finished || !room.code || now - lastPose < sync.sendMs) return;
     const m = poseMsg() as PoseMessage;
     // Standing still or lying in a heap sends nothing new; a slow repeat keeps
     // late joiners and dropped messages covered.

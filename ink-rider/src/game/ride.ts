@@ -1,29 +1,86 @@
-// The player's own ride: which vehicle, spawning, play/pause/restart, and
-// running the physics in fixed steps.
-import { START } from '../config';
+// The player's own ride: which vehicle, spawning, play/pause/restart,
+// checkpoints and the finish, the onion-skin trail, and the gameplay tick
+// (physics in fixed steps). The frame loop is in src/loop.ts.
+import { gameMsg } from '../net/socket';
 import { sendPose } from '../net/sync';
-import { createRide, step, type Controls, type Ride } from '../physics/body';
+import { centre, createRide, settle, step, type Controls, type Ride } from '../physics/body';
 import { DT } from '../physics/constants';
 import { crash, turnAround } from '../physics/crash';
-import { VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
+import { hasControls, VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
 import { cam } from '../render/camera';
+import type { DrawPose } from '../render/vehicles';
+import { ONION_COUNTS, saveSettings, settings } from '../settings';
+import { flags, poleDist2, type Checkpoint } from '../track/flags';
 import { trackBounds, type Bounds } from '../track/track';
 import { updateRideUi } from '../ui/rideUi';
+import { toast } from '../ui/toast';
+import { r1, type Vec } from '../util/math';
 
 export const game = {
   ride: null as Ride | null,
   vehicle: 'bike' as VehicleId,
   /** Held controls, from the keyboard or the touch buttons. */
   keys: { gas: false, brake: false, left: false, right: false } as Controls,
+  /** Checkpoints passed this run (drawn filled). */
+  reached: new Set<string>(),
+  /**
+   * The last checkpoint passed, and how we were when we passed it. Kept when
+   * restarting from the start, so an accidental restart can go back to it.
+   */
+  saved: null as SavedCheckpoint | null,
+  /** Crossed the finish: the ride stops until it restarts. */
+  finished: false,
+  /** Onion skins: the ride as it was, oldest first. Only ever our own. */
+  trail: [] as DrawPose[],
 };
+
+export interface SavedCheckpoint {
+  id: string;
+  /** Gravity, ride time and facing when it was passed. */
+  gx: number;
+  gy: number;
+  t: number;
+  dir: number;
+}
+
+/** The saved checkpoint and its flag, if the flag is still on the track. */
+export function savedCheckpoint(): { flag: Checkpoint; save: SavedCheckpoint } | null {
+  const save = game.saved, flag = save && flags.cps.find((c) => c.id === save.id);
+  return save && flag ? { flag, save } : null;
+}
 
 /** Fell off the world when this far outside the track. */
 const FAR = 2500;
+/** Riding within this of a flag's pole passes it. */
+const FLAG_REACH = 26;
+/** Physics steps per drawn frame (at 60 frames a second). */
+const STEPS_PER_FRAME = Math.round(1 / 60 / DT);
 
-/** A fresh vehicle on the start. Crashes are counted per vehicle. */
-export function spawn(v: VehicleId, paused: boolean): void {
+/** The ride is over: crashed, fell off or finished. Play starts it again. */
+export const isOver = (): boolean => !!game.ride && (game.ride.crashed || game.ride.lost || game.finished);
+
+/**
+ * A fresh vehicle. From the start, or with `atCheckpoint` from the saved
+ * checkpoint with the gravity, time and facing it had then. Crashes are
+ * counted per vehicle.
+ */
+export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false): void {
   const old = game.ride;
-  game.ride = createRide(v, START, !!paused, old?.v === v ? old.crashes : 0);
+  const cp = atCheckpoint ? savedCheckpoint() : null;
+  const crashes = old?.v === v ? old.crashes : 0;
+  if (cp) {
+    const { flag, save } = cp;
+    game.ride = createRide(v, { x: flag.x, y: flag.y, gx: save.gx, gy: save.gy }, !!paused, crashes);
+    game.ride.t = save.t;
+    if (save.dir === -1) { turnAround(game.ride); settle(game.ride); }
+    game.reached.add(flag.id);
+  } else {
+    game.ride = createRide(v, flags.start, !!paused, crashes);
+    game.reached.clear();
+  }
+  game.finished = false;
+  game.trail = [];
+  skinSteps = 0;
   cam.follow = true;
   updateRideUi();
   sendPose();
@@ -32,14 +89,20 @@ export function spawn(v: VehicleId, paused: boolean): void {
 export function togglePlay(): void {
   const ride = game.ride;
   if (!ride) spawn(game.vehicle, false);
-  else if (ride.crashed || ride.lost) spawn(game.vehicle, false);
+  else if (isOver()) spawn(game.vehicle, false, !game.finished);
   else { ride.paused = !ride.paused; if (!ride.paused) cam.follow = true; }
   updateRideUi();
   sendPose();
 }
 
+/** From the start. The saved checkpoint stays, to go back to. */
 export function restart(): void {
   spawn(game.vehicle, false);
+}
+
+/** Back to the saved checkpoint, or the start if there is none. */
+export function toCheckpoint(): void {
+  spawn(game.vehicle, false, true);
 }
 
 export function cycleVehicle(): void {
@@ -50,9 +113,16 @@ export function cycleVehicle(): void {
 
 export function turn(): void {
   const ride = game.ride;
-  if (!ride || ride.crashed) return;
+  if (!ride || ride.crashed || !hasControls(ride.def)) return;
   turnAround(ride);
+  settle(ride); // turning moves points at once: don't draw them sliding across
   sendPose();
+}
+
+export function toggleOnion(): void {
+  settings.onion = !settings.onion;
+  saveSettings();
+  updateRideUi();
 }
 
 function onHeadHit(b: Ride): void {
@@ -61,24 +131,87 @@ function onHeadHit(b: Ride): void {
   sendPose();
 }
 
+let skinSteps = 0;
+
+/** Keep an onion skin every few frames, as many as the biggest setting. */
+function recordSkin(b: Ride): void {
+  if (++skinSteps < settings.onionGap * STEPS_PER_FRAME) return;
+  skinSteps = 0;
+  game.trail.push({ v: b.v, dir: b.dir, crashed: b.crashed, pts: b.pts.map((p) => ({ x: p.x, y: p.y, kind: p.kind, ang: p.ang, r: p.r })) });
+  if (game.trail.length > ONION_COUNTS[ONION_COUNTS.length - 1]) game.trail.shift();
+}
+
+/** Passing checkpoints and the finish (not after a crash). */
+function checkFlags(b: Ride): void {
+  if (b.crashed) return;
+  const near = (f: { x: number; y: number }): boolean => b.pts.slice(0, 3).some((p) => poleDist2(p, f) < FLAG_REACH * FLAG_REACH);
+  for (const c of flags.cps) {
+    if (game.reached.has(c.id) || !near(c)) continue;
+    game.reached.add(c.id);
+    game.saved = { id: c.id, gx: b.gx, gy: b.gy, t: b.t, dir: b.dir };
+    toast(`Checkpoint ${game.reached.size} of ${flags.cps.length} saved`);
+    updateRideUi();
+  }
+  if (flags.finish && near(flags.finish)) {
+    game.finished = true;
+    toast(`Finished in ${b.t.toFixed(1)} s`);
+    gameMsg({ k: 'finish', t: r1(b.t), v: b.v });
+    updateRideUi();
+    sendPose();
+  }
+}
+
 let acc = 0;
-let lastFrame = 0;
 let bounds: Bounds | null = null;
 
-/** Run the physics up to `now` (a rAF timestamp), in fixed steps. */
-export function advance(now: number): void {
-  acc = Math.min(acc + (now - lastFrame) / 1000, 0.1);
-  lastFrame = now;
+/** Is the ride moving (stepping the physics) right now? */
+const running = (b: Ride): boolean => !b.paused && !b.lost && !game.finished;
+
+/**
+ * The gameplay tick: run the physics for `dt` seconds of real time in fixed
+ * steps, with the per-step game rules (onion skins, flags) and the per-frame
+ * ones (fell off the world). Leftover time carries to the next frame.
+ * Returns how far the leftover is into the next step (0..1), for drawing
+ * between the last two steps.
+ */
+export function simulate(dt: number): number {
   const ride = game.ride;
-  if (!ride || ride.paused || ride.lost) { acc = 0; return; }
-  while (acc >= DT) { step(ride, game.keys, onHeadHit); acc -= DT; }
+  if (!ride || !running(ride)) { acc = 0; if (ride) settle(ride); return 1; }
+  acc += dt;
+  while (acc >= DT && running(ride)) {
+    step(ride, game.keys, onHeadHit);
+    recordSkin(ride);
+    checkFlags(ride);
+    acc -= DT;
+  }
+  if (!running(ride)) { acc = 0; settle(ride); return 1; } // finished mid-frame: show where it stopped
   // Fell off the world? (Any way: gravity lines can turn it.)
   const p = ride.pts[0], B = bounds;
   if (B && (p.y > B.y1 + FAR || p.y < B.y0 - FAR || p.x < B.x0 - FAR || p.x > B.x1 + FAR)) { ride.lost = true; updateRideUi(); sendPose(); }
+  return acc / DT;
 }
 
-export function initRideClock(): void {
-  lastFrame = performance.now();
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+
+/** Our ride as drawn: `alpha` of the way from the previous physics step to the latest. */
+export function ridePose(alpha: number): DrawPose | null {
+  const b = game.ride;
+  if (!b) return null;
+  return {
+    v: b.v, dir: b.dir, crashed: b.crashed,
+    pts: b.pts.map((p) => ({ x: lerp(p.px, p.x, alpha), y: lerp(p.py, p.y, alpha), kind: p.kind, ang: lerp(p.pang, p.ang, alpha), r: p.r })),
+  };
+}
+
+/**
+ * Where the camera aims, from the drawn pose: the middle of the wheels, or
+ * after a crash the rider's head and hips (by mass, as the physics weighs them).
+ */
+export function cameraTarget(pose: DrawPose): Vec | null {
+  const b = game.ride;
+  if (!b) return null;
+  const idx = b.crashed && pose.pts.length > 4 ? [2, 4] : [0, 1];
+  return centre(idx.map((i) => ({ x: pose.pts[i].x, y: pose.pts[i].y, im: b.pts[i].im })));
 }
 
 /** Keep the track's extent fresh, for "fell off". */

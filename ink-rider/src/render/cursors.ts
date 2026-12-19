@@ -29,7 +29,12 @@ export function drawCursors(): void {
   ctx.textBaseline = 'middle';
   for (const [id, p] of room.peers) {
     if (!p.cursor || p.away || now - p.cursor.t > STALE_MS) continue;
-    const { x, y } = lerpSnaps(p.cursor.snaps, now - DELAY_MS), color = colorOf(id), name = p.name || 'Rider';
+    const at = lerpSnaps(p.cursor.snaps, now - DELAY_MS), color = colorOf(id), name = p.name || 'Rider';
+    // Drawn upright on screen however the view is turned, tip at the cursor.
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.rotate(-cam.rot);
+    const x = 0, y = 0;
     ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1 / cam.zoom;
     ctx.beginPath();
     ctx.moveTo(x, y); ctx.lineTo(x + 36 * s, y + 24 * s); ctx.lineTo(x + 20 * s, y + 27 * s); ctx.lineTo(x + 12 * s, y + 39 * s);
@@ -38,6 +43,7 @@ export function drawCursors(): void {
     ctx.beginPath(); ctx.roundRect(lx, ly, w, h, 6 / cam.zoom); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#fff';
     ctx.fillText(name, lx + 7 / cam.zoom, ly + h / 2);
+    ctx.restore();
   }
   ctx.textBaseline = 'alphabetic';
 }

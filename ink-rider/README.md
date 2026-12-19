@@ -1,7 +1,9 @@
 # Ink Rider
 
 Draw a track together and ride it live on a bike, scooter, skateboard,
-wheelchair or truck, with everyone else in the room riding at the same time.
+wheelchair, truck, sled, hoverboard or hover bike, with everyone else in the
+room riding at the same time. Flags mark the start, checkpoints and a finish;
+pausing shows an onion skin of where you just were.
 
 The source is TypeScript in `src/`. [Vite](https://vite.dev) with
 [`vite-plugin-singlefile`](https://github.com/richardtallent/vite-plugin-singlefile)
@@ -37,16 +39,18 @@ pnpm build && mkdir -p ../../portfolio/luebke/files/games/ink-rider && cp dist/i
 ```
 index.html            markup, and the room protocol in the header comment
 src/main.ts           starts everything, in a fixed order (see the comment there)
-src/config.ts         game id, start point, limits
+src/loop.ts           the frame loop: gameplay tick (fixed physics steps), camera, render
+src/config.ts         game id, default start point, limits
+src/settings.ts       the player's preferences (grid, names, onion skin), kept if storage allows
 src/state.ts          the room: who we are, the host, the other players
-src/track/            segments + spatial grid, line types, wire format, .wsgame maps
+src/track/            segments + spatial grid, line types, flags, wire format, .wsgame maps
 src/physics/          Verlet points and sticks, vehicles, crash ragdoll, rider joints
-src/game/ride.ts      the player's ride: spawn, play/pause/restart, fixed-step loop
+src/game/ride.ts      the player's ride: spawn, play/pause/restart, checkpoints, onion trail, fixed-step loop
 src/net/              socket + reconnect, server/room messages, sending, other players
-src/editor/editor.ts  drawing, erasing, snapping
+src/editor/editor.ts  drawing, erasing, snapping, placing flags, clearing
 src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch buttons
-src/render/           camera, frame loop, track, vehicles, riders, cursors
-src/ui/               lobby, room panel, toolbar, ride controls, map card, icons, toast
+src/render/           camera, drawing a frame (scene.ts), track, vehicles, riders, cursors
+src/ui/               lobby, room panel, toolbar and its menus, ride controls, map and clear cards, icons, toast
 src/styles/           CSS, split in its original cascade order
 dev/mockRooms.ts      dev-only rooms server
 ```

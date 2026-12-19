@@ -1,0 +1,45 @@
+// Drawing one frame: the world under the camera, then everyone's vehicles.
+// Reads state only; the frame loop (src/loop.ts) decides what to draw.
+import { canvas, ctx } from '../dom';
+import { game } from '../game/ride';
+import { ghostPose } from '../net/remote';
+import { settings } from '../settings';
+import { room } from '../state';
+import { colorOf } from '../util/color';
+import { cam, resize, view } from './camera';
+import { drawCursors } from './cursors';
+import { drawFlags, drawGrid, drawPreview, drawTrack } from './trackLayer';
+import { drawVehicle, type DrawPose } from './vehicles';
+
+/** Onion skins while paused: where we were, fading out the further back. */
+function drawOnion(color: string): void {
+  const skins = game.trail.slice(-settings.onionCount);
+  skins.forEach((pose, i) => drawVehicle(pose, color, 0.08 + 0.3 * ((i + 1) / skins.length), null));
+}
+
+/** Draw the frame, with our own ride at `pose` (between physics steps). */
+export function render(pose: DrawPose | null): void {
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (canvas.clientWidth !== view.w || canvas.clientHeight !== view.h) resize();
+  ctx.clearRect(0, 0, view.w, view.h);
+  ctx.save();
+  ctx.translate(view.w / 2, view.h / 2);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.rotate(cam.rot);
+  ctx.translate(-cam.x, -cam.y);
+  if (settings.grid) drawGrid();
+  drawFlags();
+  drawTrack();
+  drawPreview();
+  for (const [id, p] of room.peers) {
+    if (!p.ghost?.snaps.length || p.away) continue;
+    drawVehicle(ghostPose(p.ghost), colorOf(id), 0.55, settings.names ? p.name || 'Rider' : null);
+  }
+  if (pose && room.code) {
+    if (game.ride?.paused && settings.onion) drawOnion(colorOf(room.me));
+    drawVehicle(pose, colorOf(room.me), 1, null);
+  }
+  drawCursors();
+  ctx.restore();
+}

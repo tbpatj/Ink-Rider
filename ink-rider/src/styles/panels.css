@@ -28,12 +28,25 @@ button:hover { background:#eee; }
 button.on { background:var(--accentBg); color:var(--accent); }
 button.go { background:#14532d; color:#fff; }
 button.pause { background:#92400e; color:#fff; }
-#more { display:none !important; }
-#moreMenu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:230px; }
-#moreMenu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:7px 10px; }
-#moreMenu svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
-#moreMenu svg .f { fill:currentColor; stroke:none; }
-#moreMenu button.on { background:var(--accentBg); color:var(--accent); }
+/* Drop-down menus under the toolbar: more (map, clear), flags, settings. */
+.menu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:250px; z-index:2; }
+#typeMenu { z-index:2; }
+#settingsMenu { width:280px; }
+.menu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:7px 10px; white-space:normal; }
+.menu svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.menu svg .f { fill:currentColor; stroke:none; }
+.menu small { display:block; color:var(--muted); font-size:11px; }
+.menu button.on { background:var(--accentBg); color:var(--accent); }
+/* Settings: on/off rows with a switch, and rows of choices. */
+.menu button.toggle { justify-content:space-between; min-width:0; }
+.menu button.toggle span { flex:1; min-width:0; }
+.menu button.toggle::after { content:''; flex:none; width:30px; height:18px; border-radius:9px; background:var(--line);
+  box-shadow:inset -12px 0 0 2px var(--line), inset -12px 0 0 9px #fff; transition:box-shadow .15s, background .15s; }
+.menu button.toggle.on { background:none; color:var(--ink); }
+.menu button.toggle.on::after { background:var(--accent); box-shadow:inset 12px 0 0 2px var(--accent), inset 12px 0 0 9px #fff; }
+.menu .choices { display:flex; align-items:center; gap:3px; padding:4px 10px; }
+.menu .choices span { flex:1; color:var(--muted); font-size:12px; }
+.menu .choices button { padding:4px 8px; border-radius:6px; font-size:12px; }
 #typeMenu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:260px; }
 #typeMenu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:6px 10px; white-space:normal; }
 #typeMenu i { width:24px; height:5px; border-radius:3px; flex:none; }

@@ -1,4 +1,5 @@
-import { MAX_SEGS, START } from '../config';
+import { MAX_SEGS } from '../config';
+import { flags } from './flags';
 import type { LineTypeId } from './lineTypes';
 
 /** One straight piece of track. `by` is the player who drew it. */
@@ -79,9 +80,13 @@ export function closestOnSeg(px: number, py: number, s: Seg): [number, number] {
   return [s.x1 + ex * t, s.y1 + ey * t];
 }
 
-/** The track's extent, start flag included. */
+/** The track's extent, flags included. */
 export function trackBounds(): Bounds {
-  const B: Bounds = { x0: START.x, x1: START.x, y0: START.y, y1: START.y };
+  const { start } = flags;
+  const B: Bounds = { x0: start.x, x1: start.x, y0: start.y, y1: start.y };
+  for (const f of [...flags.cps, ...(flags.finish ? [flags.finish] : [])]) {
+    B.x0 = Math.min(B.x0, f.x); B.x1 = Math.max(B.x1, f.x); B.y0 = Math.min(B.y0, f.y); B.y1 = Math.max(B.y1, f.y);
+  }
   for (const s of segs.values()) {
     B.x0 = Math.min(B.x0, s.x1, s.x2); B.x1 = Math.max(B.x1, s.x1, s.x2);
     B.y0 = Math.min(B.y0, s.y1, s.y2); B.y1 = Math.max(B.y1, s.y1, s.y2);

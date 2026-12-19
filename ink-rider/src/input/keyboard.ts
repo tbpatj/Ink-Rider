@@ -1,11 +1,12 @@
 // Keyboard shortcuts, the on-screen ride buttons, and guards that stop the
 // page itself from zooming, selecting or scrolling.
 import { $ } from '../dom';
-import { cycleVehicle, game, restart, togglePlay, turn } from '../game/ride';
+import { cycleVehicle, game, isOver, restart, toCheckpoint, toggleOnion, togglePlay, turn } from '../game/ride';
 import type { Controls } from '../physics/body';
 import { room } from '../state';
 import { LINE_TYPES } from '../track/lineTypes';
 import { toast } from '../ui/toast';
+import { closeMenus } from '../ui/rideUi';
 import { nextLineType, setLineType, setTool } from '../ui/toolbar';
 import { editor } from '../editor/editor';
 
@@ -16,14 +17,19 @@ const KEYMAP: Record<string, keyof Controls> = {
 
 const typing = (e: Event): boolean => /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName);
 
+/** Cards that take over the keyboard while open. */
+const CARDS = ['mapBox', 'clearBox'];
+
 function onKeyDown(e: KeyboardEvent): void {
-  if (typing(e) || !room.code || !$('mapBox').hidden) return;
+  if (e.code === 'Escape') { closeMenus(); for (const id of CARDS) $(id).hidden = true; return; }
+  if (typing(e) || !room.code || CARDS.some((id) => !$(id).hidden)) return;
   const key = KEYMAP[e.code];
   if (key) { game.keys[key] = true; e.preventDefault(); return; }
   if (e.repeat) return;
   switch (e.code) {
     case 'Space': e.preventDefault(); togglePlay(); break;
-    case 'Enter': case 'NumpadEnter': e.preventDefault(); restart(); break;
+    case 'Enter': case 'NumpadEnter': e.preventDefault(); toCheckpoint(); break;
+    case 'KeyR': restart(); break;
     case 'KeyZ': turn(); break;
     case 'KeyV': cycleVehicle(); break;
     case 'KeyT': setLineType(nextLineType()); toast(`${LINE_TYPES[editor.lineType].name} lines`); break;
@@ -31,6 +37,8 @@ function onKeyDown(e: KeyboardEvent): void {
     case 'Digit2': setTool('draw'); break;
     case 'Digit3': setTool('line'); break;
     case 'Digit4': setTool('erase'); break;
+    case 'Digit5': setTool('flag'); break;
+    case 'KeyO': if (game.ride?.paused) toggleOnion(); break;
   }
 }
 
@@ -59,8 +67,7 @@ export function initPageGuards(): void {
   // long-press menu (pointer events still fire, so the buttons keep working).
   $('touch').addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
   $('banner').addEventListener('touchend', (e) => {
-    const ride = game.ride;
-    if (ride?.crashed || ride?.lost) { e.preventDefault(); $('banner').click(); }
+    if (isOver()) { e.preventDefault(); $('banner').click(); }
   }, { passive: false });
   // No page zoom from a pinch outside the canvas or a double tap anywhere
   // (the canvas does its own pinch zoom).

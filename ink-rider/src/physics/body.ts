@@ -1,10 +1,10 @@
 // Physics: points joined by sticks, Verlet integration.
 import type { Vec } from '../util/math';
-import { closestOnSeg, near } from '../track/track';
+import { closestOnSeg, near, type Seg } from '../track/track';
 import {
-  AIR, BOOST, BOUNCE, BOUNCY, DT, G, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, STICK, STICK_REACH,
+  AIR, BOOST, BOUNCE, BOUNCY, DT, G, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, STICK, STICK_REACH,
 } from './constants';
-import { VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
+import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
 
 /** What a point touched this step: the summed normal and the kinds of line. */
 export interface Contact {
@@ -35,6 +35,14 @@ export interface BodyPoint {
   /** Velocity before collisions this step, for bouncy lines. */
   vx: number;
   vy: number;
+  /**
+   * Where the point was before the latest step, and its wheel angle then:
+   * drawing blends from here to (x, y) so motion is smooth between steps.
+   * (ox/oy can't be used: contacts rewrite them to set the velocity.)
+   */
+  px: number;
+  py: number;
+  pang: number;
 }
 
 /** [point a, point b, rest length, stiffness] */
@@ -70,24 +78,57 @@ export interface Controls {
   right: boolean;
 }
 
+/** What the sled's rider can do: nothing. */
+const NO_KEYS: Readonly<Controls> = { gas: false, brake: false, left: false, right: false };
+
 export function newPoint(i: number, x: number, y: number, ox: number, oy: number, r: number, im: number, kind: PointKind): BodyPoint {
-  return { i, x, y, ox, oy, r, im, kind, ang: 0, spin: 0, cn: null, vx: 0, vy: 0 };
+  return { i, x, y, ox, oy, r, im, kind, ang: 0, spin: 0, cn: null, vx: 0, vy: 0, px: x, py: y, pang: 0 };
 }
 
-/** A fresh vehicle standing on the start, lowest wheel just above it. */
-export function createRide(v: VehicleId, start: Vec, paused: boolean, crashes: number): Ride {
+/** Whether a point overlaps a solid line. */
+function touchesLine(p: BodyPoint): boolean {
+  let hit = false;
+  near(p.x, p.y, p.r, (s) => {
+    if (hit || s.type === 's') return;
+    const [qx, qy] = closestOnSeg(p.x, p.y, s);
+    hit = (qx - p.x) ** 2 + (qy - p.y) ** 2 < p.r * p.r;
+  });
+  return hit;
+}
+
+/** Where a new ride starts and which way it falls. */
+export interface SpawnAt extends Vec {
+  /** Gravity (a checkpoint keeps what it was when passed); straight down when left out. */
+  gx?: number;
+  gy?: number;
+}
+
+/**
+ * A fresh vehicle standing on the start, lowest wheel just above it (hover
+ * vehicles start half their hover height up). With sideways or upside-down
+ * gravity it stands on the start the same way, turned so gravity is its down.
+ */
+export function createRide(v: VehicleId, at: SpawnAt, paused: boolean, crashes: number): Ride {
   const def = VEHICLES[v];
-  const base = Math.max(...def.pts.filter((p) => p.kind === 'wheel').map((p) => p.y + p.r));
+  const gx = at.gx ?? 0, gy = at.gy ?? G, gl = Math.hypot(gx, gy) || 1;
+  const dx = gx / gl, dy = gy / gl; // down
+  const base = Math.max(...def.pts.filter((p) => isGroundKind(p.kind)).map((p) => p.y + p.r)) + (def.hover ? def.hover.height / 2 : 0);
   const pts = def.pts.map((p, i) => {
-    const x = start.x + p.x, y = start.y + p.y - base - 2;
+    // The vehicle's own (x, y down), turned so its down is gravity: x runs along (dy, -dx).
+    const lx = p.x, ly = p.y - base - 2;
+    const x = at.x + dy * lx + dx * ly, y = at.y - dx * lx + dy * ly;
     return newPoint(i, x, y, x, y, p.r, 1 / (p.m || 1), p.kind);
   });
+  // On a slope the uphill end starts inside the line: lift it clear (against gravity).
+  for (let lift = 0; lift < 80 && pts.some(touchesLine); lift += 2) for (const p of pts) {
+    p.x -= dx * 2; p.y -= dy * 2; p.ox = p.px = p.x; p.oy = p.py = p.y;
+  }
   const sticks = def.sticks.map(([a, b, k]): Stick => [a, b, Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y), k]);
   // The motor pushes on the driven wheel(s), but it has to move the whole
   // vehicle: scale its push by total mass over driven mass.
   const mass = pts.reduce((m, p) => m + 1 / p.im, 0);
   const push = mass / (def.drive === 'both' ? 2 : 1);
-  return { v, def, pts, sticks, push, mass, dir: 1, gx: 0, gy: G, crashed: false, paused, lost: false, t: 0, crashes };
+  return { v, def, pts, sticks, push, mass, dir: 1, gx, gy, crashed: false, paused, lost: false, t: 0, crashes };
 }
 
 function relax(a: BodyPoint, b: BodyPoint, len: number, k: number): void {
@@ -120,6 +161,14 @@ function collide(p: BodyPoint): Contact | null {
   if (!hit) return null;
   const l = Math.hypot(nx, ny) || 1;
   return { x: nx / l, y: ny / l, bx, by, bouncy, grav };
+}
+
+/**
+ * Forget the previous step, so drawing shows exactly where the points are:
+ * after a teleport (turning around, respawning) or while the ride stands still.
+ */
+export function settle(b: Ride): void {
+  for (const p of b.pts) { p.px = p.x; p.py = p.y; p.pang = p.ang; }
 }
 
 /** Centre of mass. */
@@ -169,11 +218,56 @@ function stick(b: Ride, dt2: number): void {
 }
 
 /**
+ * Hover pads: push each one away from the nearest solid line within its
+ * hover height, harder the closer it is, with damping against bobbing. Boost
+ * and gravity lines work through the cushion. While a pad hovers, gas pushes
+ * the whole vehicle the way it faces and brake slows it.
+ */
+function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
+  const h = b.def.hover;
+  if (!h) return;
+  const pads = b.pts.filter((p) => p.kind === 'hover');
+  const load = (b.mass * G) / pads.length;
+  let held = false;
+  for (const p of pads) {
+    let best: Seg | null = null, bx = 0, by = 0, bd = h.height * h.height;
+    near(p.x, p.y, h.height, (s) => {
+      if (s.type === 's') return;
+      const [qx, qy] = closestOnSeg(p.x, p.y, s), d = (qx - p.x) ** 2 + (qy - p.y) ** 2;
+      if (d < bd) { bd = d; best = s; bx = qx; by = qy; }
+    });
+    if (!best) continue;
+    const s = best as Seg;
+    held = true;
+    const d = Math.sqrt(bd) || 1e-6, nx = (p.x - bx) / d, ny = (p.y - by) / d;
+    const vn = (p.vx * nx + p.vy * ny) / DT;
+    const f = Math.max(0, load * (h.lift * (1 - d / h.height) - (h.damp * vn) / G));
+    p.x += nx * f * p.im * dt2; p.y += ny * f * p.im * dt2;
+    if (s.type === 'b') {
+      const l = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) || 1;
+      p.x += ((s.x2 - s.x1) / l) * BOOST * dt2; p.y += ((s.y2 - s.y1) / l) * BOOST * dt2;
+    } else if (s.type === 'g') { b.gx = -nx * G; b.gy = -ny * G; }
+  }
+  if (!held || b.crashed || !(keys.gas || keys.brake)) return;
+  const [R, F] = b.pts, l = Math.hypot(F.x - R.x, F.y - R.y) || 1;
+  const fx = ((F.x - R.x) / l) * b.dir, fy = ((F.y - R.y) / l) * b.dir;
+  let v = 0; // speed the way it faces, px per step
+  for (const p of b.pts) v += (p.vx * fx + p.vy * fy) / p.im;
+  v /= b.mass;
+  let dv = 0;
+  if (keys.gas && v < b.def.topSpeed * DT) dv = Math.min(b.def.topSpeed * DT - v, b.def.accel * dt2);
+  if (keys.brake) dv = -Math.sign(v) * Math.min(Math.abs(v), b.def.brake * dt2);
+  for (const p of b.pts) { p.x += fx * dv; p.y += fy * dv; }
+}
+
+/**
  * Advance the ride one fixed step. `onHeadHit` runs the moment the rider's
  * head touches a line (the caller turns that into a crash).
  */
-export function step(b: Ride, keys: Readonly<Controls>, onHeadHit: (b: Ride) => void): void {
+export function step(b: Ride, held: Readonly<Controls>, onHeadHit: (b: Ride) => void): void {
   const dt2 = DT * DT, cap = MAX_V * DT;
+  const keys = hasControls(b.def) ? held : NO_KEYS;
+  settle(b);
   for (const p of b.pts) {
     let vx = (p.x - p.ox) * AIR, vy = (p.y - p.oy) * AIR;
     const sp = Math.hypot(vx, vy);
@@ -184,6 +278,7 @@ export function step(b: Ride, keys: Readonly<Controls>, onHeadHit: (b: Ride) => 
     p.cn = null;
   }
   stick(b, dt2);
+  hover(b, keys, dt2);
   if (!b.crashed) {
     const l = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     if (l) lean(b, l);
@@ -231,7 +326,7 @@ export function step(b: Ride, keys: Readonly<Controls>, onHeadHit: (b: Ride) => 
       p.spin = vt / p.r;
       p.ang += p.spin;
     } else {
-      vt *= 1 - RUB;
+      vt *= 1 - (p.kind === 'skid' || p.kind === 'hover' ? SLIDE : RUB);
     }
     p.ox = p.x - (nx * vn + tx * vt);
     p.oy = p.y - (ny * vn + ty * vt);

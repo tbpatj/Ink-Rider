@@ -4,9 +4,9 @@
 // finger turns it into a pinch: zoom and pan with both, take back whatever the
 // first finger had started, and draw nothing until every finger is up.
 import { canvas } from '../dom';
-import { cancelStroke, editor, eraseAt, newSeg, snap } from '../editor/editor';
+import { cancelStroke, editor, eraseAt, newSeg, placeFlag, snap } from '../editor/editor';
 import { flush } from '../net/sync';
-import { cam, clampZoom, toWorld, view } from '../render/camera';
+import { cam, clampZoom, screenToWorldDelta, toWorld, view } from '../render/camera';
 import { room } from '../state';
 import { closeMenus } from '../ui/rideUi';
 import type { Vec } from '../util/math';
@@ -41,8 +41,9 @@ function movePinch(p: NonNullable<typeof pinch>): void {
   if (touches.size < 2) return;
   const m = touchMid();
   cam.zoom = clampZoom(p.zoom0 * m.d / p.d0);
-  cam.x = p.world.x - (m.x - view.w / 2) / cam.zoom; // keep the pinched spot under the fingers
-  cam.y = p.world.y - (m.y - view.h / 2) / cam.zoom;
+  const d = screenToWorldDelta(m.x - view.w / 2, m.y - view.h / 2); // keep the pinched spot under the fingers
+  cam.x = p.world.x - d.x;
+  cam.y = p.world.y - d.y;
 }
 
 function onPointerDown(e: PointerEvent): void {
@@ -62,6 +63,7 @@ function onPointerDown(e: PointerEvent): void {
   if (!room.code) return;
   if (editor.tool === 'erase') { eraseHeld = true; eraseAt(w.x, w.y); return; }
   const p = snap(w);
+  if (editor.tool === 'flag') { placeFlag(p); return; }
   editor.stroke = { start: { x: p.x, y: p.y }, last: { x: p.x, y: p.y }, straight: editor.tool === 'line', ids: [] };
 }
 
@@ -71,8 +73,9 @@ function onPointerMove(e: PointerEvent): void {
   const w = toWorld(e.clientX, e.clientY), pointer = editor.pointer, stroke = editor.stroke;
   pointer.inside = true;
   if (panning) {
-    cam.x = panning.cx - (e.clientX - panning.sx) / cam.zoom;
-    cam.y = panning.cy - (e.clientY - panning.sy) / cam.zoom;
+    const d = screenToWorldDelta(e.clientX - panning.sx, e.clientY - panning.sy);
+    cam.x = panning.cx - d.x;
+    cam.y = panning.cy - d.y;
     return;
   }
   const p = snap(w, stroke?.straight ? stroke.start : null);

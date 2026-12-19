@@ -2,10 +2,12 @@
 import { $ } from '../dom';
 import { editor } from '../editor/editor';
 import { game, spawn } from '../game/ride';
+import { gameMsg } from '../net/socket';
 import { paced } from '../net/sync';
 import { room } from '../state';
-import { exportMap, importMap } from '../track/mapFormat';
-import { addSeg, clearSegs, segs, type Seg } from '../track/track';
+import { applyFlags, flagsMsg, resetFlags } from '../track/flags';
+import { exportMap, importMap, type ImportedMap } from '../track/mapFormat';
+import { addSeg, clearSegs, segs } from '../track/track';
 import { chunked } from '../track/wire';
 import { toast } from './toast';
 
@@ -17,8 +19,9 @@ let loadArmed = 0;
 
 function loadForEveryone(): void {
   const text = $<HTMLTextAreaElement>('mapText'), btn = $('mapLoad');
-  let list: Seg[];
-  try { list = importMap(text.value, room.me as string); } catch (err) { $('mapErr').textContent = (err as Error).message; return; }
+  let map: ImportedMap;
+  try { map = importMap(text.value, room.me as string); } catch (err) { $('mapErr').textContent = (err as Error).message; return; }
+  const list = map.segs;
   // Sandboxed pages can't use confirm(), so ask with a second click.
   if (Date.now() - loadArmed > ARM_MS) {
     loadArmed = Date.now();
@@ -32,19 +35,23 @@ function loadForEveryone(): void {
   editor.pending = [];
   for (const s of list) addSeg(s);
   paced(chunked(list), (s, i) => ({ k: 'load', s, first: i === 0 }));
+  if (!applyFlags(map.flags)) resetFlags();
+  gameMsg(flagsMsg());
   $('mapBox').hidden = true;
   if (game.ride) spawn(game.vehicle, true);
   toast(`Loaded ${list.length} lines`);
 }
 
+export function openMapDialog(): void {
+  const text = $<HTMLTextAreaElement>('mapText');
+  text.value = exportMap(segs.values());
+  $('mapErr').textContent = '';
+  $('mapBox').hidden = false;
+  text.select();
+}
+
 export function initMapDialog(): void {
   const text = $<HTMLTextAreaElement>('mapText');
-  $('mapBtn').onclick = () => {
-    text.value = exportMap(segs.values());
-    $('mapErr').textContent = '';
-    $('mapBox').hidden = false;
-    text.select();
-  };
   $('mapClose').onclick = () => { $('mapBox').hidden = true; };
   $('mapCopy').onclick = async () => {
     text.select();

@@ -1,14 +1,20 @@
-// The drawing toolbar: tools, the line-type picker, snapping, map and clear,
-// and on phones the "more" menu holding the buttons that do not fit.
+// The drawing toolbar: tools, the line-type picker, the flag picker,
+// snapping, the "more" menu (map and clear, plus snapping on phones) and the
+// settings menu.
 import { $, canvas } from '../dom';
-import { clearMine, editor, type Tool } from '../editor/editor';
+import { editor, type Tool } from '../editor/editor';
+import { ONION_COUNTS, ONION_GAPS, saveSettings, settings, type Settings } from '../settings';
+import type { FlagKind } from '../track/flags';
 import { LINE_TYPES, TYPE_ORDER, type LineTypeId } from '../track/lineTypes';
-import { iconSvg, type IconName } from './icons';
-import { closeMenus } from './rideUi';
+import { openClearDialog } from './clearDialog';
+import { iconSvg, setIcon, type IconName } from './icons';
+import { openMapDialog } from './mapDialog';
+import { closeMenus, toggleMenu, updateRideUi } from './rideUi';
 
 export function setTool(t: Tool): void {
   editor.tool = t;
   for (const b of document.querySelectorAll<HTMLElement>('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
+  $('flagBtn').classList.toggle('on', t === 'flag');
   canvas.className = t === 'pan' ? 'pan' : t === 'erase' ? 'erase' : '';
 }
 
@@ -25,18 +31,84 @@ export function setLineType(t: LineTypeId): void {
 /** The next line type, for the T key. */
 export const nextLineType = (): LineTypeId => TYPE_ORDER[(TYPE_ORDER.indexOf(editor.lineType) + 1) % TYPE_ORDER.length];
 
-/** The phone menu: the toolbar buttons that do not fit, with their names. */
-const MORE: [string, string][] = [['snap', 'Snap to line ends'], ['axis', 'Axis snap'], ['mapBtn', 'Save or load a map'], ['clear', 'Clear my lines']];
+const FLAGS: Record<FlagKind, { icon: IconName; name: string; tip: string }> = {
+  start: { icon: 'flag', name: 'Start point', tip: 'Where everyone sets off. Moves the start.' },
+  cp: { icon: 'checkpoint', name: 'Checkpoint', tip: 'After a crash you go back to the last one you passed' },
+  finish: { icon: 'finish', name: 'Finish line', tip: 'Ride through it to stop the clock' },
+};
+
+export function setFlagKind(k: FlagKind): void {
+  editor.flagKind = k;
+  const b = $('flagBtn');
+  setIcon(b, FLAGS[k].icon);
+  b.title = `Flags: ${FLAGS[k].name} (5). Erase removes checkpoints and the finish.`;
+  b.setAttribute('aria-label', b.title);
+  for (const el of $('flagMenu').children) el.classList.toggle('on', (el as HTMLElement).dataset.flag === k);
+  setTool('flag');
+}
+
+/** A menu row: icon, name, an optional note under it. */
+function menuItem(icon: IconName | null, label: string, onclick: () => void, note?: string): HTMLButtonElement {
+  const el = document.createElement('button');
+  el.innerHTML = `${icon ? iconSvg(icon) : ''}<span></span>`;
+  const span = el.lastChild as HTMLElement;
+  span.textContent = label;
+  if (note) { const s = document.createElement('small'); s.textContent = note; span.append(s); }
+  el.onclick = onclick;
+  return el;
+}
+
+/** Phones keep snapping in this menu: the toolbar has no room for it. */
+const compact = (): boolean => matchMedia('(max-width:720px), (max-height:500px)').matches;
 
 function renderMore(): void {
-  $('moreMenu').replaceChildren(...MORE.map(([id, label]) => {
-    const src = $(id), el = document.createElement('button');
-    el.innerHTML = `${iconSvg(src.dataset.icon as IconName)}<span></span>`;
-    (el.lastChild as HTMLElement).textContent = label;
-    el.classList.toggle('on', src.classList.contains('on'));
-    el.onclick = () => { src.click(); renderMore(); if (id === 'mapBtn' || id === 'clear') $('moreMenu').hidden = true; };
+  const items: HTMLButtonElement[] = [];
+  if (compact()) {
+    for (const [id, label] of [['snap', 'Snap to line ends'], ['axis', 'Axis snap']]) {
+      const el = menuItem($(id).dataset.icon as IconName, label, () => { $(id).click(); renderMore(); });
+      el.classList.toggle('on', $(id).classList.contains('on'));
+      items.push(el);
+    }
+  }
+  items.push(
+    menuItem('map', 'Save or load a map', () => { closeMenus(); openMapDialog(); }),
+    menuItem('trash', 'Clear lines…', () => { closeMenus(); openClearDialog(); }),
+  );
+  $('moreMenu').replaceChildren(...items);
+}
+
+/** A row of choices, one picked. */
+function choices<K extends 'onionGap' | 'onionCount'>(key: K, label: string, options: readonly Settings[K][]): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'choices';
+  const name = document.createElement('span');
+  name.textContent = label;
+  row.append(name);
+  for (const v of options) {
+    const b = document.createElement('button');
+    b.textContent = String(v);
+    b.classList.toggle('on', settings[key] === v);
+    b.onclick = () => { settings[key] = v; saveSettings(); renderSettings(); };
+    row.append(b);
+  }
+  return row;
+}
+
+function renderSettings(): void {
+  const toggle = (key: 'grid' | 'names' | 'turnCam' | 'onion', label: string, note: string): HTMLButtonElement => {
+    const el = menuItem(null, label, () => { settings[key] = !settings[key]; saveSettings(); renderSettings(); updateRideUi(); }, note);
+    el.classList.add('toggle');
+    el.classList.toggle('on', settings[key]);
     return el;
-  }));
+  };
+  $('settingsMenu').replaceChildren(
+    toggle('grid', 'Dot grid', 'The dots behind the track'),
+    toggle('names', 'Player names', 'Over other riders'),
+    toggle('turnCam', 'Turn with gravity', 'The view turns so gravity lines point down'),
+    toggle('onion', 'Onion skin', 'While paused, see where you just were (O)'),
+    choices('onionCount', 'Skins', ONION_COUNTS),
+    choices('onionGap', 'Frames apart', ONION_GAPS),
+  );
 }
 
 export function initToolbar(): void {
@@ -49,10 +121,19 @@ export function initToolbar(): void {
     el.onclick = () => { setLineType(t); $('typeMenu').hidden = true; };
     $('typeMenu').append(el);
   }
-  $('typeBtn').onclick = () => { const open = $('typeMenu').hidden; closeMenus(); $('typeMenu').hidden = !open; };
-  $('more').onclick = () => { const open = $('moreMenu').hidden; closeMenus(); if (open) renderMore(); $('moreMenu').hidden = !open; };
+  $('typeBtn').onclick = () => toggleMenu('typeMenu');
+  // Flags: pick a kind, then click the track to put it down.
+  for (const k of Object.keys(FLAGS) as FlagKind[]) {
+    const el = menuItem(FLAGS[k].icon, FLAGS[k].name, () => { setFlagKind(k); $('flagMenu').hidden = true; }, FLAGS[k].tip);
+    el.dataset.flag = k;
+    $('flagMenu').append(el);
+  }
+  $('flagBtn').onclick = () => toggleMenu('flagMenu');
+  $('more').onclick = () => { if ($('moreMenu').hidden) renderMore(); toggleMenu('moreMenu'); };
+  $('settingsBtn').onclick = () => { if ($('settingsMenu').hidden) renderSettings(); toggleMenu('settingsMenu'); };
   setLineType('n');
+  setFlagKind('cp');
+  setTool('draw');
   $('snap').onclick = () => { editor.snapOn = !editor.snapOn; $('snap').classList.toggle('on', editor.snapOn); };
   $('axis').onclick = () => { editor.axisOn = !editor.axisOn; $('axis').classList.toggle('on', editor.axisOn); };
-  $('clear').onclick = clearMine;
 }

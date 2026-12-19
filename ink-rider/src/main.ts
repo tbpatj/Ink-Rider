@@ -5,13 +5,15 @@
 // this order. Timers that fire on the same tick run in the order they were
 // set up, which decides the order of outgoing messages, so keep it.
 import './styles/index.css';
-import { initBoundsLoop, initRideClock } from './game/ride';
+import { initBoundsLoop } from './game/ride';
+import { loadSettings } from './settings';
 import { initCanvasInput } from './input/canvasInput';
 import { initKeyboard, initPageGuards, initTouchButtons } from './input/keyboard';
 import { initEmbed } from './net/embed';
 import { initCursorLoop, initFlushLoop, initPoseLoop, initSendRateEase } from './net/sync';
 import { initCamera } from './render/camera';
-import { startLoop } from './render/loop';
+import { startLoop } from './loop';
+import { initClearDialog } from './ui/clearDialog';
 import { initCopyCode, initPlayersToggle } from './ui/hud';
 import { initIcons } from './ui/icons';
 import { initLobby } from './ui/lobby';
@@ -19,10 +21,10 @@ import { initMapDialog } from './ui/mapDialog';
 import { initRideButtons } from './ui/rideUi';
 import { initToolbar } from './ui/toolbar';
 
+loadSettings();
 initIcons();
 initCopyCode();
 initEmbed();
-initRideClock();
 initBoundsLoop();
 initPoseLoop();
 initPlayersToggle();
@@ -38,4 +40,5 @@ initCanvasInput();
 initCursorLoop();
 initSendRateEase();
 initMapDialog();
+initClearDialog();
 startLoop();

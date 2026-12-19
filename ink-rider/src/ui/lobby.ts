@@ -4,11 +4,12 @@ import { params } from '../config';
 import { $ } from '../dom';
 import { connect, dropSocket, net } from '../net/socket';
 import { room } from '../state';
+import { resetFlags } from '../track/flags';
 import { clearSegs } from '../track/track';
 import { updateRideUi } from './rideUi';
 
 /** Panels that only show in a room. */
-const IN_ROOM = ['hud', 'tools', 'ride', 'rideInfo', 'banner', 'touch', 'typeMenu', 'moreMenu'];
+const IN_ROOM = ['hud', 'tools', 'ride', 'rideInfo', 'banner', 'touch', 'typeMenu', 'moreMenu', 'flagMenu', 'settingsMenu', 'clearBox'];
 
 /** Back to the lobby, with an error if there is one. Closes the socket. */
 export function showLobby(err?: string): void {
@@ -37,6 +38,7 @@ function begin(code: string): void {
   room.myName = $<HTMLInputElement>('name').value.trim().slice(0, 32) || 'Rider';
   room.isPublic = $<HTMLInputElement>('public').checked;
   clearSegs();
+  resetFlags();
   net.wantCode = code || '';
   room.code = null;
   net.retries = 0;

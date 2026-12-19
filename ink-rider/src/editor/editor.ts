@@ -4,12 +4,13 @@ import { MAX_SEGS } from '../config';
 import { gameMsg } from '../net/socket';
 import { cam } from '../render/camera';
 import { room } from '../state';
+import { flags, flagsMsg, MAX_CPS, poleDist2, type FlagKind } from '../track/flags';
 import type { LineTypeId } from '../track/lineTypes';
-import { addSeg, closestOnSeg, near, removeSeg, segs, type Seg } from '../track/track';
+import { addSeg, clearSegs, closestOnSeg, near, removeSeg, segs, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 
-export type Tool = 'pan' | 'draw' | 'line' | 'erase';
+export type Tool = 'pan' | 'draw' | 'line' | 'erase' | 'flag';
 
 /** A line being drawn: freehand, or straight from `start` to the pointer. */
 export interface Stroke {
@@ -27,6 +28,8 @@ export interface SnapResult extends Vec {
 export const editor = {
   tool: 'draw' as Tool,
   lineType: 'n' as LineTypeId,
+  /** What the flag tool puts down. */
+  flagKind: 'cp' as FlagKind,
   snapOn: true,
   axisOn: false,
   stroke: null as Stroke | null,
@@ -74,15 +77,30 @@ function eraseIds(gone: Set<string>): void {
   if (gone.size) gameMsg({ k: 'erase', ids: [...gone] });
 }
 
-/** Erase every line within 8 screen px of (x, y). */
+/** Erase every line within 8 screen px of (x, y), and any checkpoint or finish flag there. */
 export function eraseAt(x: number, y: number): void {
   const reach = 8 / cam.zoom, gone = new Set<string>();
   near(x, y, reach, (s) => {
     const [qx, qy] = closestOnSeg(x, y, s);
     if ((qx - x) ** 2 + (qy - y) ** 2 < reach * reach) gone.add(s.id);
   });
-  if (!gone.size) return;
-  eraseIds(gone);
+  if (gone.size) eraseIds(gone);
+  const p = { x, y }, hit = (f: { x: number; y: number }): boolean => poleDist2(p, f) < reach * reach;
+  const cps = flags.cps.filter((c) => !hit(c));
+  if (cps.length === flags.cps.length && !(flags.finish && hit(flags.finish))) return;
+  flags.cps = cps;
+  if (flags.finish && hit(flags.finish)) flags.finish = null;
+  gameMsg(flagsMsg());
+}
+
+/** Put down a flag of the chosen kind at p: the start and finish move, checkpoints add up. */
+export function placeFlag(p: Vec): void {
+  const at = { x: r1(p.x), y: r1(p.y) };
+  if (editor.flagKind === 'start') flags.start = at;
+  else if (editor.flagKind === 'finish') flags.finish = at;
+  else if (flags.cps.length >= MAX_CPS) { toast('That is the most checkpoints a track can have'); return; }
+  else flags.cps.push({ id: `${room.me}:${(++room.seq).toString(36)}`, ...at });
+  gameMsg(flagsMsg());
 }
 
 /** Take back the stroke in progress (a second finger turned it into a pinch). */
@@ -90,6 +108,14 @@ export function cancelStroke(): void {
   if (!editor.stroke) return;
   eraseIds(new Set(editor.stroke.ids));
   editor.stroke = null;
+}
+
+/** The host only: remove every line, here and for everyone. */
+export function clearAll(): void {
+  if (room.host !== room.me) return;
+  clearSegs();
+  editor.pending = [];
+  gameMsg({ k: 'wipe' });
 }
 
 /** Remove every line we drew, here and for everyone. */

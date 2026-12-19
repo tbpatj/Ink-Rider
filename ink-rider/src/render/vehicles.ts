@@ -3,9 +3,9 @@
 import { ctx } from '../dom';
 import { frameOf, type DrawFrame } from '../physics/frame';
 import { pedals } from '../physics/rider';
-import { VEHICLES, type PointKind, type VehicleId } from '../physics/vehicles';
+import { isGroundKind, VEHICLES, type PointKind, type VehicleId } from '../physics/vehicles';
 import type { Vec } from '../util/math';
-import { cam } from './camera';
+import { cam, worldUp } from './camera';
 import { drawRag, drawRider } from './person';
 import { arcPts, dot, INK, limb, poly, SKIN } from './primitives';
 
@@ -111,11 +111,14 @@ function drawWheelchair(pose: DrawPose, g: DrawFrame, color: string): void {
   drawRider(pose, g, color);
 }
 
-/** The truck follows its body (points 2 and 3), not its wheels. */
+/**
+ * The truck follows its body (points 2 and 3), not its wheels. Turning around
+ * swaps it end for end, so wheel 0 is always under the drawing's x = -27.
+ */
 function drawTruck(pose: DrawPose, _g: DrawFrame, color: string): void {
-  const pts = pose.pts, g = frameOf(pts, pose.dir, VEHICLES.truck, 2, 3), Q = g.Q, f = g.flip;
+  const pts = pose.pts, g = frameOf(pts, pose.dir, VEHICLES.truck, 2, 3), Q = g.Q;
   ctx.strokeStyle = '#7b8190'; ctx.lineWidth = 3; // suspension, wheel to body
-  limb(pts[0], Q(-27 * f, 14)); limb(pts[1], Q(27 * f, 14));
+  limb(pts[0], Q(-27, 14)); limb(pts[1], Q(27, 14));
   const body = [[-42, 10], [44, 10], [46.5, 20], [43.5, 27], [31, 29.5], [24, 44], [4, 44], [2, 27], [-42, 27]];
   poly(body.map(([x, y]) => Q(x, y)), color, INK, 2);
   for (const x of [-27, 27]) poly(arcPts(Q, x, 6, 16, 0, Math.PI), '#2d3038', null);
@@ -130,8 +133,51 @@ function drawTruck(pose: DrawPose, _g: DrawFrame, color: string): void {
   for (const i of [0, 1]) drawWheel(pts[i], 13, { tyre: 5, spokes: 0, hub: '#c8ccd2', hubR: 5, lugs: 5 });
 }
 
+/** A wooden sled: two runners curling up at the front, a slatted seat. */
+function drawSled(pose: DrawPose, g: DrawFrame, color: string): void {
+  const { Q } = g;
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
+  limb(Q(-21, -4), Q(15, -4), ...arcPts(Q, 15, 4, 8, -Math.PI / 2, Math.PI * 0.75, 8)); // runner and its curl
+  ctx.lineWidth = 1.8;
+  for (const x of [-12, 0, 11]) limb(Q(x, -3), Q(x, 4)); // struts
+  ctx.strokeStyle = '#a16207'; ctx.lineWidth = 4; limb(Q(-21, 5), Q(13, 5)); // seat
+  ctx.strokeStyle = color; ctx.lineWidth = 1.4; limb(Q(13, 6), Q(13.5, 15)); // the rope they hold
+  drawRider(pose, g, color);
+}
+
+/** The glow under a hover pad. */
+function padGlow(Q: DrawFrame['Q'], x: number, y: number, w: number): void {
+  ctx.strokeStyle = 'rgba(34,211,238,.35)'; ctx.lineWidth = 3;
+  limb(Q(x - w * 0.7, y - 4), Q(x + w * 0.7, y - 4));
+  ctx.strokeStyle = 'rgba(34,211,238,.18)'; ctx.lineWidth = 2;
+  limb(Q(x - w * 0.5, y - 8), Q(x + w * 0.5, y - 8));
+  poly([Q(x - w, y), Q(x + w, y), Q(x + w * 0.7, y + 2.5), Q(x - w * 0.7, y + 2.5)], '#22d3ee', INK, 1);
+}
+
+function drawHoverboard(pose: DrawPose, g: DrawFrame, color: string): void {
+  const { Q } = g;
+  padGlow(Q, -15, 0, 6); padGlow(Q, 15, 0, 6);
+  poly([Q(-24, 6.5), Q(-19, 3.5), Q(19, 3.5), Q(24, 6.5), Q(19, 6.5), Q(-19, 6.5)], color, INK, 1.6);
+  drawRider(pose, g, color);
+}
+
+function drawHoverbike(pose: DrawPose, g: DrawFrame, color: string): void {
+  const { Q } = g;
+  padGlow(Q, -22, 0, 8); padGlow(Q, 22, 0, 8);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
+  limb(Q(-22, 2.5), Q(-17, 9)); limb(Q(22, 2.5), Q(18, 9)); // pad struts
+  limb(Q(9, 17), Q(13.5, 28), Q(15.5, 28.5)); // fork and bars
+  const hull = [[-29, 14], [-24, 8], [20, 8], [30, 12], [26, 18], [10, 21], [-4, 18], [-14, 22], [-29, 20]];
+  poly(hull.map(([x, y]) => Q(x, y)), color, INK, 1.8);
+  poly([Q(-16, 21.5), Q(-3, 21.5), Q(-4, 24), Q(-15, 24)], '#2d3038', null); // seat
+  poly([Q(14, 17), Q(23, 17.5), Q(18, 22)], '#cfe6ff', INK, 1); // windscreen
+  dot(Q(28, 14), 1.8, '#fde047');
+  drawRider(pose, g, color);
+}
+
 const DRAW: Record<VehicleId, (pose: DrawPose, g: DrawFrame, color: string) => void> = {
   bike: drawBike, scooter: drawScooter, skateboard: drawSkateboard, wheelchair: drawWheelchair, truck: drawTruck,
+  sled: drawSled, hoverboard: drawHoverboard, hoverbike: drawHoverbike,
 };
 
 /** A vehicle and its rider (or ragdoll), with a name label when given one. */
@@ -146,12 +192,19 @@ export function drawVehicle(pose: DrawPose, color: string, alpha: number, label:
   if (crashed && pts.length >= 13) drawRag(pts, color);
   ctx.restore();
   if (label) {
-    let top = Infinity, cx = 0;
-    for (const q of pts) { top = Math.min(top, q.y - (q.kind === 'wheel' ? q.r || def.pts[0].r : 8)); cx += q.x / pts.length; }
-    top = Math.min(top, g.Q(-15, def.top).y, g.Q(15, def.top).y);
+    // Above the vehicle as the screen sees it (the view may be turned), upright.
+    const up = worldUp(), along = (q: Vec): number => q.x * up.x + q.y * up.y;
+    let top = -Infinity, cx = 0, cy = 0;
+    for (const q of pts) { top = Math.max(top, along(q) + (isGroundKind(q.kind) ? q.r || def.pts[0].r : 8)); cx += q.x / pts.length; cy += q.y / pts.length; }
+    top = Math.max(top, along(g.Q(-15, def.top)), along(g.Q(15, def.top)));
+    const lift = top - along({ x: cx, y: cy }) + 6 / cam.zoom;
+    ctx.save();
+    ctx.translate(cx + up.x * lift, cy + up.y * lift);
+    ctx.rotate(-cam.rot);
     ctx.fillStyle = color;
     ctx.font = `600 ${12 / cam.zoom}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(label, cx, top - 6 / cam.zoom);
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
   }
 }

@@ -3,6 +3,7 @@
   text-align:center; pointer-events:none; }
 #banner.tap { pointer-events:auto; cursor:pointer; -webkit-tap-highlight-color:transparent; }
 #banner.tap:active { transform:translate(-50%,-50%) scale(.97); }
+#banner kbd { font-size:11px; }
 #banner small { display:block; color:var(--muted); font-size:13px; margin-top:2px; }
 .overlay { position:fixed; inset:0; display:grid; place-items:center; background:rgba(255,255,255,.86); }
 .card { width:min(360px, calc(100vw - 32px)); padding:22px; position:relative; }
@@ -19,6 +20,8 @@ textarea { height:180px; font: 12px/1.4 ui-monospace, Menlo, monospace; resize:v
 .card .row > * { flex:1; }
 .card button { border-color:var(--line); border-radius:8px; }
 .card button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+.card button.danger { background:#b91c1c; color:#fff; border-color:#b91c1c; }
+.card button:disabled { opacity:.45; cursor:default; }
 .card .check { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:13px; margin-top:10px; }
 .filebtn { display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:8px;
   padding:7px 12px; cursor:pointer; color:var(--ink) !important; font-size:14px !important; margin:0 !important; }

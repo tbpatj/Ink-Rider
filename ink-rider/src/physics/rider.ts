@@ -57,6 +57,9 @@ export const RIDER: Partial<Record<VehicleId, RiderFn>> = {
   bike: (pts, g) => ({ hip: g.Q(-8, 27.5), feet: pedals(pts, g), hands: [g.Q(10.5, 31.5), g.Q(11.5, 32)], legs: [15.5, 15], arms: [9.5, 9.5] }),
   scooter: (_pts, g) => ({ hip: g.Q(-2, 37), feet: [g.Q(4, 9), g.Q(-8, 9)], hands: [g.Q(10.5, 45), g.Q(11.5, 45)], legs: [16.5, 16], arms: [9.5, 9.5] }),
   skateboard: (_pts, g) => ({ hip: g.Q(0, 35), feet: [g.Q(9, 10.5), g.Q(-9, 10.5)], hands: [g.Q(16, 41), g.Q(-15, 42)], legs: [15.5, 15], arms: [10, 10], elbow: { x: -g.up.x, y: -g.up.y } }),
+  sled: (_pts, g) => ({ hip: g.Q(-7, 10), feet: [g.Q(15, 9), g.Q(13, 9)], hands: [g.Q(13.5, 15), g.Q(12.5, 15.5)], legs: [14, 13.5], arms: [11, 11], knee: g.up }),
+  hoverboard: (_pts, g) => ({ hip: g.Q(0, 32), feet: [g.Q(9, 7.5), g.Q(-9, 7.5)], hands: [g.Q(16, 38), g.Q(-15, 39)], legs: [15.5, 15], arms: [10, 10], elbow: { x: -g.up.x, y: -g.up.y } }),
+  hoverbike: (_pts, g) => ({ hip: g.Q(-8, 23), feet: [g.Q(3, 10), g.Q(1, 10)], hands: [g.Q(14, 28), g.Q(15, 28.5)], legs: [14, 13.5], arms: [10, 10] }),
   wheelchair: (_pts, g) => ({ hip: g.Q(-7, 18), feet: [g.Q(15.5, -0.5), g.Q(13.5, -0.5)], hands: [g.Q(-15, 10.6), g.Q(-16, 10.6)], legs: [16, 16.5], arms: [15, 14.5], knee: g.V(0.3, 1), elbow: g.V(-1, 0.4) }),
 };
 

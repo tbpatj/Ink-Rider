@@ -14,6 +14,8 @@ export const ITER = 4;
 export const ROLL = 0.99996;
 /** Friction for anything that is not a wheel. */
 export const RUB = 0.08;
+/** Friction for sled runners and hover pads that touch a line. */
+export const SLIDE = 0.0004;
 /** Restitution off normal lines. */
 export const BOUNCE = 0.05;
 /** Fastest a lean can spin the vehicle, rad/s. */
