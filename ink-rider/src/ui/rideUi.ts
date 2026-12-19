@@ -51,7 +51,9 @@ export function updateRideUi(): void {
   $('rideInfo').hidden = !inRoom || !ride || (ride.paused && ride.t === 0);
   $('keysHelp').innerHTML = controls ? KEYS_HELP : SLED_HELP;
   const ridingTouch = inRoom && !!playing && coarsePointer();
-  $('touch').hidden = !ridingTouch || !controls;
+  // Out of the round or finished in a race: nothing left to steer, and the buttons would cover the watch list.
+  const raceOver = rules.ride === 'off' || (rules.ride === 'race' && (game.finished || !!ride?.lost));
+  $('touch').hidden = !ridingTouch || !controls || raceOver;
   document.body.classList.toggle('riding-touch', ridingTouch);
   if (ridingTouch) closeMenus();
   const banner = $('banner');
@@ -59,18 +61,42 @@ export function updateRideUi(): void {
   const back = cp ? `${tap} or <kbd>Enter</kbd>: back to the checkpoint · <kbd>R</kbd> starts over` : `${tap} to restart`;
   let text = '';
   const custom = rules.banner;
-  if (custom && inRoom && ride) text = game.finished ? custom('finished') : ride.lost ? custom('lost') : ride.crashed ? custom('crashed') : '';
-  else if (inRoom && ride && game.finished) text = `Finished in ${ride.t.toFixed(1)} s!<small>${tap} to ride again</small>`;
-  else if (inRoom && ride?.lost) text = `You fell off the world<small>${back}</small>`;
-  else if (inRoom && ride?.crashed) text = `Crashed!<small>${back}</small>`;
+  const kind = !inRoom || !ride ? '' : game.finished ? 'finished' : ride.lost ? 'lost' : ride.crashed ? 'crashed' : '';
+  if (custom && kind) text = custom(kind);
+  else if (kind === 'finished') text = `Finished in ${ride!.t.toFixed(1)} s!<small>${tap} to ride again</small>`;
+  else if (kind === 'lost') text = `You fell off the world<small>${back}</small>`;
+  else if (kind === 'crashed') text = `Crashed!<small>${back}</small>`;
+  // A race's "out" or "finished" is news, not something to tap: it shows a moment, then fades.
+  const passing = !!custom && !!text && kind !== 'crashed';
+  if (passing) {
+    if (shownPassing === kind) return;
+    shownPassing = kind;
+    clearTimeout(bannerTimer);
+    banner.innerHTML = text;
+    banner.hidden = false;
+    banner.classList.remove('tap', 'fade');
+    bannerTimer = setTimeout(() => {
+      banner.classList.add('fade');
+      bannerTimer = setTimeout(() => { banner.hidden = true; banner.classList.remove('fade'); }, 400);
+    }, 2200);
+    return;
+  }
+  shownPassing = '';
+  clearTimeout(bannerTimer);
+  banner.classList.remove('fade');
   banner.innerHTML = text;
   banner.hidden = !text;
   banner.classList.toggle('tap', !!text);
 }
 
+/** The passing banner on screen (or just shown and faded), so a re-render leaves it be. */
+let shownPassing = '';
+let bannerTimer: ReturnType<typeof setTimeout> | undefined;
+
 /**
  * The ride state the ride controls last showed (paused + 2 crashed + 4 lost
- * + 8 a checkpoint to go back to, which someone may erase at any time).
+ * + 8 a checkpoint to go back to, which someone may erase at any time,
+ * + 16 finished + 32 riding off, as when out of a race).
  * Starts unset so the first frame always brings them in line.
  */
 let shownUi: number | undefined;
@@ -79,7 +105,8 @@ let shownUi: number | undefined;
 export function syncRideUi(): void {
   updateRideStats();
   const ride = game.ride;
-  const ui = Number(!!ride?.paused) + 2 * Number(!!ride?.crashed) + 4 * Number(!!ride?.lost) + 8 * Number(!!savedCheckpoint());
+  const ui = Number(!!ride?.paused) + 2 * Number(!!ride?.crashed) + 4 * Number(!!ride?.lost) + 8 * Number(!!savedCheckpoint())
+    + 16 * Number(game.finished) + 32 * Number(rules.ride === 'off');
   if (shownUi !== ui) {
     shownUi = ui;
     updateRideUi();
