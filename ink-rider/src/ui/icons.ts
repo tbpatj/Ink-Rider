@@ -4,6 +4,8 @@ export const ICONS = {
   pan: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   draw: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
   line: '<path d="M6 18L18 6"/><circle class="f" cx="5.5" cy="18.5" r="2"/><circle class="f" cx="18.5" cy="5.5" r="2"/>',
+  replace: '<path d="M4 8h12.5"/><path d="M13.5 4.5L17 8l-3.5 3.5"/><path d="M20 16H7.5"/><path d="M10.5 12.5L7 16l3.5 3.5"/>',
+  hazard: '<path d="M3 20h18"/><path class="f" d="M4 20l2.5-6 2.5 6zM10 20l2-7.5 2 7.5zM15 20l2.5-6 2.5 6z"/><path d="M12 3v4"/><circle cx="12" cy="9" r="2"/>',
   erase: '<path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z"/><path d="M9.5 10.5l5 5"/>',
   snap: '<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path d="M6 8h4M14 8h4"/>',
   axis: '<path d="M12 3v18M3 12h18"/><circle class="f" cx="7" cy="7" r="1.2"/><circle class="f" cx="17" cy="7" r="1.2"/><circle class="f" cx="7" cy="17" r="1.2"/><circle class="f" cx="17" cy="17" r="1.2"/>',

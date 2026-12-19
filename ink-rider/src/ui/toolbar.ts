@@ -5,6 +5,7 @@ import { $, canvas } from '../dom';
 import { editor, type Tool } from '../editor/editor';
 import { ONION_COUNTS, ONION_GAPS, saveSettings, settings, type Settings } from '../settings';
 import type { FlagKind } from '../track/flags';
+import { OBJ_INFO, OBJ_KINDS, type ObjKind } from '../track/objects';
 import { LINE_TYPES, TYPE_ORDER, type LineTypeId } from '../track/lineTypes';
 import { openClearDialog } from './clearDialog';
 import { iconSvg, setIcon, type IconName } from './icons';
@@ -15,7 +16,8 @@ export function setTool(t: Tool): void {
   editor.tool = t;
   for (const b of document.querySelectorAll<HTMLElement>('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
   $('flagBtn').classList.toggle('on', t === 'flag');
-  canvas.className = t === 'pan' ? 'pan' : t === 'erase' ? 'erase' : '';
+  $('objBtn').classList.toggle('on', t === 'object');
+  canvas.className = t === 'pan' ? 'pan' : t === 'erase' || t === 'replace' ? 'erase' : '';
 }
 
 export function setLineType(t: LineTypeId): void {
@@ -25,7 +27,7 @@ export function setLineType(t: LineTypeId): void {
   b.title = `Line type: ${T.name} (T)`;
   b.setAttribute('aria-label', b.title);
   for (const el of $('typeMenu').children) el.classList.toggle('on', (el as HTMLElement).dataset.type === t);
-  if (editor.tool !== 'draw' && editor.tool !== 'line') setTool('draw');
+  if (editor.tool !== 'draw' && editor.tool !== 'line' && editor.tool !== 'replace') setTool('draw');
 }
 
 /** The next line type, for the T key. */
@@ -45,6 +47,16 @@ export function setFlagKind(k: FlagKind): void {
   b.setAttribute('aria-label', b.title);
   for (const el of $('flagMenu').children) el.classList.toggle('on', (el as HTMLElement).dataset.flag === k);
   setTool('flag');
+}
+
+/** The object tool: pick a kind, then press (and drag) on the track. */
+export function setObjKind(k: ObjKind): void {
+  editor.objKind = k;
+  const b = $('objBtn');
+  b.title = `Objects (7): ${OBJ_INFO[k].name}. ${OBJ_INFO[k].how}.`;
+  b.setAttribute('aria-label', b.title);
+  for (const el of $('objMenu').children) el.classList.toggle('on', (el as HTMLElement).dataset.obj === k);
+  setTool('object');
 }
 
 /** A menu row: icon, name, an optional note under it. */
@@ -129,6 +141,12 @@ export function initToolbar(): void {
     $('flagMenu').append(el);
   }
   $('flagBtn').onclick = () => toggleMenu('flagMenu');
+  for (const k of OBJ_KINDS) {
+    const el = menuItem('hazard', OBJ_INFO[k].name, () => { setObjKind(k); $('objMenu').hidden = true; }, OBJ_INFO[k].how);
+    el.dataset.obj = k;
+    $('objMenu').append(el);
+  }
+  $('objBtn').onclick = () => toggleMenu('objMenu');
   $('more').onclick = () => { if ($('moreMenu').hidden) renderMore(); toggleMenu('moreMenu'); };
   $('settingsBtn').onclick = () => { if ($('settingsMenu').hidden) renderSettings(); toggleMenu('settingsMenu'); };
   setLineType('n');

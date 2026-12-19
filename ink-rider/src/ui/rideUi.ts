@@ -10,7 +10,7 @@ import { room } from '../state';
 import { setIcon } from './icons';
 
 /** Every drop-down menu. */
-const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'settingsMenu'];
+const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'settingsMenu'];
 
 export function closeMenus(): void {
   for (const id of MENUS) $(id).hidden = true;

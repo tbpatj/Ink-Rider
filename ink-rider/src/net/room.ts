@@ -25,6 +25,8 @@ import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
 import { applyFlags, flagsMsg } from '../track/flags';
 import { room, nameOf } from '../state';
+import { isLineType } from '../track/lineTypes';
+import { addObj, objs, parseObj, removeObj, removeObjsBy } from '../track/objects';
 import { addSeg, clearSegs, removeSeg, segs } from '../track/track';
 import { parseSeg } from '../track/wire';
 import { renderHud } from '../ui/hud';
@@ -69,7 +71,7 @@ export function onMessage(m: ServerMessage): void {
       // A resumed seat keeps its screen.
       if (!sameRoom) arrive();
       if (room.host !== room.me) gameMsg({ k: 'need' }, room.host);
-      else if (!sameRoom && m.peers.length) { sendMenu(); if (segs.size) sendState(); gameMsg(flagsMsg()); }
+      else if (!sameRoom && m.peers.length) { sendMenu(); if (segs.size || objs.size) sendState(); gameMsg(flagsMsg()); }
       sendPose();
       toast(m.peers.length ? `Joined room ${m.room}` : `Room ${m.room} is ready. Share the code!`);
       break;
@@ -124,11 +126,27 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       addWireSegs(d.s, from);
       break;
     case 'erase':
-      for (const id of (d.ids as string[]) || []) removeSeg(id);
+      for (const id of (d.ids as string[]) || []) { removeSeg(id); removeObj(id); }
       break;
     case 'clear':
       for (const [id, s] of segs) if (s.by === from) removeSeg(id);
+      removeObjsBy(from);
       break;
+    case 'objs':
+      // The host passing on the track's objects (to a joiner): each as its author's.
+      if (from === room.host && typeof d.by === 'string' && Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, d.by); if (o) addObj(o); }
+      break;
+    case 'obj':
+      // Objects someone put down: each checked, and only their own.
+      if (Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, from); if (o) addObj(o); }
+      break;
+    case 'retype': {
+      // Lines someone replaced: same shape and id, a new type. Only lines we have.
+      const t = d.t;
+      if (!isLineType(t) || !Array.isArray(d.ids)) break;
+      for (const id of d.ids) { const s = typeof id === 'string' && segs.get(id); if (s && s.type !== t) addSeg({ ...s, type: t }); }
+      break;
+    }
     case 'need':
       // The screen and match first: a `vs` for a new round rebuilds the track, so it must not land after it.
       if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendState(from); gameMsg(flagsMsg(), from); }

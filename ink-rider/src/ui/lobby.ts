@@ -11,7 +11,7 @@ import { stopVersus } from '../mode/versus';
 import { layout } from './layout';
 
 /** Panels that only show in a room. */
-const IN_ROOM = ['hud', 'tools', 'ride', 'rideInfo', 'banner', 'touch', 'typeMenu', 'moreMenu', 'flagMenu', 'settingsMenu', 'clearBox',
+const IN_ROOM = ['hud', 'tools', 'ride', 'rideInfo', 'banner', 'touch', 'typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'placeBar', 'settingsMenu', 'clearBox',
   'mpPanel', 'menu', 'scores', 'picker', 'vsHud', 'ink', 'countdown', 'spectate', 'mapBox'];
 
 /** Back to the lobby, with an error if there is one. Closes the socket. */

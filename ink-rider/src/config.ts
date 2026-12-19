@@ -1,3 +1,5 @@
+/** Author of a built-in map's lines (maps/index.ts); nobody can erase or replace them in versus. */
+export const MAP_OWNER = 'map';
 /** The game's id: the folder it is served from, /files/games/<game>/. */
 export const GAME = location.pathname.split('/')[3] || 'ink-rider';
 

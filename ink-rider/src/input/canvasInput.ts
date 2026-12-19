@@ -4,7 +4,7 @@
 // finger turns it into a pinch: zoom and pan with both, take back whatever the
 // first finger had started, and draw nothing until every finger is up.
 import { canvas } from '../dom';
-import { cancelStroke, editor, eraseAt, hasInk, newSeg, placeFlag, snap } from '../editor/editor';
+import { cancelStroke, editor, eraseAt, hasInk, newSeg, placeFlag, placeObj, replaceAt, snap } from '../editor/editor';
 import { toast } from '../ui/toast';
 import { onRulesChange, rules } from '../mode/rules';
 import { flush } from '../net/sync';
@@ -21,6 +21,8 @@ const MIN_FREEHAND2 = 16;
 
 let panning: { sx: number; sy: number; cx: number; cy: number } | null = null;
 let eraseHeld = false;
+/** Lines replaced in this drag, each once; null when not replacing. */
+let replacing: Set<string> | null = null;
 const touches = new Map<number, Vec>(); // pointerId -> screen position
 let pinch: { d0: number; zoom0: number; world: Vec } | null = null; // while two fingers are (or were) down
 
@@ -33,6 +35,8 @@ function startPinch(): void {
   cancelStroke(); // take back the first finger's stroke
   panning = null;
   eraseHeld = false;
+  replacing = null;
+  editor.objDrag = null; // a second finger cancels placing
   editor.pointer.snap = null;
   const m = touchMid();
   pinch = { d0: m.d, zoom0: cam.zoom, world: toWorld(m.x, m.y) };
@@ -62,8 +66,12 @@ function onPointerDown(e: PointerEvent): void {
     cam.follow = false;
     return;
   }
-  if (!room.code || !rules.draw) return;
+  if (!room.code) return;
+  // Placing an object: press, drag to shape or aim it, let go to put it down.
+  if (rules.place || (editor.tool === 'object' && rules.draw && rules.objects)) { editor.objDrag = { a: w, b: w }; return; }
+  if (!rules.draw) return;
   if (editor.tool === 'erase') { eraseHeld = true; eraseAt(w.x, w.y); return; }
+  if (editor.tool === 'replace') { replacing = new Set(); replaceAt(w.x, w.y, replacing, false); return; }
   const p = snap(w);
   if (editor.tool === 'flag') { placeFlag(p); return; }
   if (!hasInk()) { toast('Out of ink'); return; }
@@ -81,10 +89,13 @@ function onPointerMove(e: PointerEvent): void {
     cam.y = panning.cy - d.y;
     return;
   }
-  const p = snap(w, stroke?.straight ? stroke.start : null);
+  // Erase and replace work where the pointer is, not at the line end it would snap to.
+  const p = editor.tool === 'erase' || editor.tool === 'replace' || editor.tool === 'object' ? { ...w, snapped: false } : snap(w, stroke?.straight ? stroke.start : null);
   pointer.wx = p.x; pointer.wy = p.y; pointer.snap = p.snapped ? p : null; pointer.dirty = true;
+  if (editor.objDrag) { editor.objDrag.b = w; return; }
   if (!rules.draw) return;
   if (eraseHeld) { eraseAt(w.x, w.y); return; }
+  if (replacing) { replaceAt(w.x, w.y, replacing, true); return; }
   if (!stroke || stroke.straight) return;
   // Freehand: a new segment every ~14 px, like the old version.
   if ((w.x - stroke.last.x) ** 2 + (w.y - stroke.last.y) ** 2 >= FREEHAND_STEP2) {
@@ -101,6 +112,9 @@ function onPointerEnd(e: PointerEvent): void {
   if (pinch) return;
   panning = null;
   eraseHeld = false;
+  if (replacing) { replacing = null; flush(); }
+  const drag = editor.objDrag;
+  if (drag) { editor.objDrag = null; placeObj(drag.a, toWorld(e.clientX, e.clientY)); }
   const stroke = editor.stroke;
   if (stroke) {
     const end = snap(toWorld(e.clientX, e.clientY), stroke.straight ? stroke.start : null);
@@ -123,8 +137,10 @@ function onWheel(e: WheelEvent): void {
 
 /** End any stroke or erase drag the rules no longer allow (a phase or screen changed under it). */
 function onRules(): void {
+  if (!rules.place && !(rules.draw && rules.objects)) editor.objDrag = null;
   if (rules.draw) return;
   eraseHeld = false;
+  replacing = null;
   if (editor.stroke) { editor.stroke = null; flush(); }
 }
 

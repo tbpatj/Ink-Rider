@@ -13,6 +13,7 @@ import type { DrawPose } from '../render/vehicles';
 import { ONION_COUNTS, saveSettings, settings } from '../settings';
 import { flags, poleDist2, type Checkpoint } from '../track/flags';
 import { trackBounds, type Bounds } from '../track/track';
+import { prepareStep } from './hazards';
 import { updateRideUi } from '../ui/rideUi';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -205,6 +206,7 @@ export function simulate(dt: number): number {
   if (!ride || !running(ride)) { acc = 0; if (ride) settle(ride); return 1; }
   acc += dt;
   while (acc >= DT && running(ride)) {
+    prepareStep(ride); // the objects' moving parts, where they are this step
     step(ride, game.keys, onHeadHit);
     recordSkin(ride);
     checkFlags(ride);

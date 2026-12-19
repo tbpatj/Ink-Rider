@@ -49,6 +49,8 @@ function onKeyDown(e: KeyboardEvent): void {
     case 'Digit3': setTool('line'); break;
     case 'Digit4': setTool('erase'); break;
     case 'Digit5': if (rules.flags) setTool('flag'); break;
+    case 'Digit6': setTool('replace'); break;
+    case 'Digit7': if (rules.objects) setTool('object'); break;
   }
 }
 

@@ -1,6 +1,7 @@
 import { MAX_SEGS } from '../config';
 import { flags } from './flags';
 import type { LineTypeId } from './lineTypes';
+import { clearObjs } from './objects';
 
 /** One straight piece of track. `by` is the player who drew it. */
 export interface Seg {
@@ -23,6 +24,9 @@ export interface Bounds {
 /** Every segment of the track, by id. */
 export const segs = new Map<string, Seg>();
 
+/** Bumped on every change to the lines, so anything worked out from them knows to redo it. */
+export let segVersion = 0;
+
 // A spatial grid over the segments, for physics, snapping and erasing.
 const CELL = 64;
 const grid = new Map<string, Set<Seg>>(); // "cx,cy" -> segments in that cell
@@ -38,6 +42,7 @@ export function addSeg(s: Seg): boolean {
   if (segs.has(s.id)) removeSeg(s.id);
   else if (segs.size >= MAX_SEGS) return false;
   segs.set(s.id, s);
+  segVersion++;
   eachCell(s.x1, s.y1, s.x2, s.y2, (k) => {
     let c = grid.get(k);
     if (!c) grid.set(k, (c = new Set()));
@@ -50,6 +55,7 @@ export function removeSeg(id: string): void {
   const s = segs.get(id);
   if (!s) return;
   segs.delete(id);
+  segVersion++;
   eachCell(s.x1, s.y1, s.x2, s.y2, (k) => {
     const c = grid.get(k);
     if (c) {
@@ -59,9 +65,12 @@ export function removeSeg(id: string): void {
   });
 }
 
+/** Every line, and every object with them (track/objects.ts). */
 export function clearSegs(): void {
   segs.clear();
   grid.clear();
+  segVersion++;
+  clearObjs();
 }
 
 /** Every segment that might be within r of (x, y). May repeat a segment. */

@@ -21,7 +21,28 @@ import { cam, clampZoom, view } from '../render/camera';
 import { nameOf, room } from '../state';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
-import { setRules, type BannerKind, type InkBudget, type Rules } from './rules';
+import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
+import { OBJ_INFO, type Obj, type ObjKind } from '../track/objects';
+import { INK_EPS, setRules, type BannerKind, type InkBudget, type Rules } from './rules';
+
+/**
+ * A round's item, rolled from the item button while your ink is untouched:
+ * a line type (everything you draw or replace this round is that type) or an
+ * object (you put it down instead of drawing; that counts as Ready).
+ */
+export interface VsItem {
+  round: number;
+  line: LineTypeId | null;
+  obj: ObjKind | null;
+  /** The object is down. */
+  placed: boolean;
+}
+
+/** What the item button can give, and how likely each is (weights). */
+const ITEM_TABLE: [LineTypeId | ObjKind, 'line' | 'obj', number][] = [
+  ['b', 'line', 1], ['k', 'line', 1], ['g', 'line', 0.7], ['o', 'line', 1], ['h', 'line', 1], ['t', 'line', 1],
+  ['spike', 'obj', 1.1], ['plat', 'obj', 1.1], ['gate', 'obj', 1.1], ['pend', 'obj', 1.1], ['launch', 'obj', 1.1],
+];
 
 export interface VsOpts {
   map: string;
@@ -85,6 +106,8 @@ export const vs = {
   entered: '',
   /** The round whose race we have set off in. */
   started: 0,
+  /** Our item this round, if we rolled one (only ever one a round). */
+  item: null as VsItem | null,
 };
 
 /** Points for a finishing place (0 is first): 10, 9, 8, ... never under 5. Out or not finished: 0. */
@@ -174,6 +197,7 @@ export function applyVs(d: Record<string, unknown>): void {
   if (!PHASES.includes(ph) || !Number.isInteger(r) || r < 1) return;
   const now = performance.now();
   const wasOn = vs.on;
+  if (!wasOn || r < vs.round) vs.item = null; // a new match: last match's item is no use
   vs.on = true;
   vs.round = r;
   vs.phase = ph;
@@ -215,7 +239,52 @@ function killY(): number {
   return Math.max(mapById(vs.opts.map).killY, low + KILL_BELOW);
 }
 
-const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, killY: killY(), banner });
+const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, killY: killY(), banner });
+
+/** This round's item, if we have one. */
+export const myItem = (): VsItem | null => (vs.item && vs.item.round === vs.round ? vs.item : null);
+
+/**
+ * The drawing phase's rules, built fresh from the state every time (the
+ * flyover, a roll and placing all re-apply them): a line item forces the
+ * type; an object item swaps drawing for placing it, then nothing.
+ */
+function drawingRules(): Partial<Rules> {
+  const me = inRound(), it = me ? myItem() : null;
+  // The objects run from the round's start (worked out from the shared deadline), as they will from "go".
+  const clock = vs.deadline - FLYOVER_MS - vs.opts.drawS * 1000;
+  const r: Partial<Rules> = { ...baseRules(), draw: me, ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady, clock };
+  if (it?.line) r.forceType = it.line;
+  if (it?.obj) { r.draw = false; r.place = it.placed ? null : it.obj; r.onPlace = onPlaced; }
+  // While the camera flies over the course, nothing yet.
+  if (fly) { r.draw = false; r.place = null; }
+  return r;
+}
+
+/** Can we roll an item now? Drawing, in the round, not ready, nothing rolled, ink untouched. */
+export const canRoll = (): boolean =>
+  vs.on && vs.phase === 'draw' && inRound() && !myItem() && !vs.ready.has(room.me as string) && vs.ink.left >= vs.ink.max - INK_EPS;
+
+/** The item button: pick something at random (weighted) for this round. */
+export function rollItem(): void {
+  if (!canRoll()) return;
+  let w = Math.random() * ITEM_TABLE.reduce((a, e) => a + e[2], 0);
+  const [pick, kind] = ITEM_TABLE.find((e) => (w -= e[2]) < 0) ?? ITEM_TABLE[0];
+  vs.item = { round: vs.round, line: kind === 'line' ? (pick as LineTypeId) : null, obj: kind === 'obj' ? (pick as ObjKind) : null, placed: false };
+  toast(kind === 'line' ? `You got ${LINE_TYPES[pick as LineTypeId].name} lines: everything you draw this round` : `You got a ${OBJ_INFO[pick as ObjKind].name}! ${OBJ_INFO[pick as ObjKind].how}`);
+  setRules(drawingRules());
+  vsEvents.changed();
+}
+
+/** Our object is down: that is our turn this round. */
+function onPlaced(_o: Obj): void {
+  const it = myItem();
+  if (!it) return;
+  it.placed = true;
+  setRules(drawingRules());
+  sendReady();
+  vsEvents.changed();
+}
 
 /** Fit the whole map on screen. */
 function drawView(): CamShot {
@@ -232,24 +301,23 @@ function drawView(): CamShot {
 interface CamShot { x: number; y: number; zoom: number }
 
 /** The camera flying from the finish back to the start; null when not. */
-let fly: { t0: number; from: CamShot; to: CamShot; last: CamShot; then: Partial<Rules> } | null = null;
+let fly: { t0: number; from: CamShot; to: CamShot; last: CamShot } | null = null;
 
 /** Open the round on the finish, then pan back over the course to the drawing view. Drawing waits for it. */
-function flyover(to: CamShot, then: Partial<Rules>): void {
+function flyover(to: CamShot): void {
   const f = mapById(vs.opts.map).finish;
   const from = { x: f.x, y: f.y - 60, zoom: clampZoom(Math.min(1, view.h / 700)) };
   Object.assign(cam, from);
   cam.rot = 0;
   cam.follow = false;
-  fly = { t0: performance.now(), from, to, last: { ...from }, then };
-  setRules({ ...then, draw: false });
+  fly = { t0: performance.now(), from, to, last: { ...from } };
+  setRules(drawingRules());
 }
 
 function endFlyover(): void {
   if (!fly) return;
-  const then = fly.then;
   fly = null;
-  if (vs.on && vs.phase === 'draw') setRules(then);
+  if (vs.on && vs.phase === 'draw') setRules(drawingRules());
 }
 
 /** Each frame while flying. Panning or zooming by hand takes over at once. */
@@ -283,11 +351,11 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
     vs.ready.clear();
     vs.follow = null;
     vs.ink = { max: vs.opts.ink, left: vs.opts.ink };
-    const drawing: Partial<Rules> = { ...baseRules(), draw: me, ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady };
-    setRules(drawing);
+    if (vs.item && vs.item.round !== vs.round) vs.item = null;
+    setRules(drawingRules());
     spawn(game.vehicle, true);
     // A late joiner lands mid-round: straight to the drawing view.
-    if (rebuild) flyover(drawView(), drawing);
+    if (rebuild) flyover(drawView());
     else { Object.assign(cam, drawView()); cam.follow = false; }
     if (me) toast(`Round ${vs.round}: draw your way to the finish`);
   } else if (ph === 'race') {
@@ -443,6 +511,7 @@ export function giveUp(): void {
 /** Leaving versus (back to a menu): no more match, ordinary rules come from the screen. */
 export function stopVersus(): void {
   fly = null;
+  vs.item = null;
   offerSkip(null);
   vs.on = false;
   vs.entered = '';

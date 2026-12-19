@@ -1,5 +1,5 @@
-// Everything multiplayer, top left: a button with a badge counting the
-// players in the room. It opens the room panel: public or private, the code
+// Everything multiplayer, top left: a button with how many players are in
+// the room, in small text beside its icon. It opens the room panel: public or private, the code
 // and a copy button, the players (host, away, their vehicles), the ping, and
 // for the host the way back to the main menu. The status panel, top right,
 // only shows while not connected.
@@ -47,7 +47,7 @@ function menuButton(): void {
   if (b.dataset.armed !== '1') b.textContent = s === 'versus' ? 'End match' : 'Main menu';
 }
 
-/** Bring the badge (and the panel, if open) up to date. Cheap enough for every message. */
+/** Bring the count (and the panel, if open) up to date. Cheap enough for every message. */
 export function renderHud(): void {
   if (!room.code) return;
   $('mpCount').textContent = String(room.peers.size + 1);

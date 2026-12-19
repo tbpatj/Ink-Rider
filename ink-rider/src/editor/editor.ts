@@ -1,17 +1,18 @@
 // Drawing and erasing the track. Tool buttons are in ui/toolbar.ts, pointer
 // handling in input/canvasInput.ts.
-import { MAX_SEGS } from '../config';
+import { MAP_OWNER, MAX_SEGS } from '../config';
 import { INK_EPS, rules } from '../mode/rules';
 import { gameMsg } from '../net/socket';
 import { cam } from '../render/camera';
 import { room } from '../state';
 import { flags, flagsMsg, MAX_CPS, poleDist2, type FlagKind } from '../track/flags';
 import type { LineTypeId } from '../track/lineTypes';
+import { addObj, clampDrag, GATE_H, OBJ_INFO, objs, objWire, PEND_AMP, pendLen, PLAT_LEN, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { addSeg, clearSegs, closestOnSeg, near, removeSeg, segs, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 
-export type Tool = 'pan' | 'draw' | 'line' | 'erase' | 'flag';
+export type Tool = 'pan' | 'draw' | 'line' | 'erase' | 'replace' | 'flag' | 'object';
 
 /** A line being drawn: freehand, or straight from `start` to the pointer. */
 export interface Stroke {
@@ -31,6 +32,10 @@ export const editor = {
   lineType: 'n' as LineTypeId,
   /** What the flag tool puts down. */
   flagKind: 'cp' as FlagKind,
+  /** What the object tool puts down (rules.place overrides it). */
+  objKind: 'spike' as ObjKind,
+  /** The object being placed: pressed at a, the pointer at b. */
+  objDrag: null as { a: Vec; b: Vec } | null,
   snapOn: true,
   axisOn: false,
   stroke: null as Stroke | null,
@@ -38,7 +43,12 @@ export const editor = {
   pointer: { wx: 0, wy: 0, snap: null as SnapResult | null, dirty: false, inside: false },
   /** Segments drawn but not yet sent. */
   pending: [] as Seg[],
+  /** Segments given a new type but not yet sent: id -> type. */
+  retyped: new Map<string, LineTypeId>(),
 };
+
+/** The type new and replaced lines get now. */
+export const lineTypeNow = (): LineTypeId => rules.forceType ?? (rules.lineTypes ? editor.lineType : 'n');
 
 /**
  * Snap to the nearest line end within 20 screen px, or (Axis) line up with
@@ -96,28 +106,42 @@ export function newSeg(a: Vec, b: Vec): void {
   if (segs.size >= MAX_SEGS) { toast('The track is full'); return; }
   if (!hasInk()) return;
   b = inkClip(a, b);
-  const s: Seg = { id: `${room.me}:${(++room.seq).toString(36)}`, by: room.me as string, x1: r1(a.x), y1: r1(a.y), x2: r1(b.x), y2: r1(b.y), type: rules.lineTypes ? editor.lineType : 'n' };
+  const s: Seg = { id: `${room.me}:${(++room.seq).toString(36)}`, by: room.me as string, x1: r1(a.x), y1: r1(a.y), x2: r1(b.x), y2: r1(b.y), type: lineTypeNow() };
   addSeg(s);
   editor.pending.push(s);
   if (editor.stroke) editor.stroke.ids.push(s.id);
   spendInk(segLen(s));
 }
 
-/** Remove segments by id, here and for everyone. */
+/** Remove segments (and objects) by id, here and for everyone. */
 function eraseIds(gone: Set<string>): void {
-  for (const id of gone) removeSeg(id);
+  for (const id of gone) { removeSeg(id); removeObj(id); }
   editor.pending = editor.pending.filter((s) => !gone.has(s.id));
   if (gone.size) gameMsg({ k: 'erase', ids: [...gone] });
 }
 
 /**
  * Erase every line within 8 screen px of (x, y), and any checkpoint or finish
- * flag there. With an ink limit only your own lines can go (never the map's),
- * each costs its length, and one longer than the ink left stays.
+ * flag there, and objects. With an ink limit only your own lines can go
+ * (never the map's), each costs its length, and one longer than the ink left
+ * stays; an object costs the whole ink bar and needs it untouched.
  */
 export function eraseAt(x: number, y: number): void {
   const reach = 8 / cam.zoom, gone = new Set<string>(), ink = rules.ink;
   let short = false;
+  // With an ink limit an object (anyone's) costs a whole, untouched ink bar:
+  // the nearest one goes, all the ink with it, and nothing else this time.
+  if (ink) {
+    let best: Obj | null = null, bd = (reach + 14) ** 2;
+    for (const o of objs.values()) { const d = objDist2(o, x, y); if (d < bd) { bd = d; best = o; } }
+    if (best && ink.left < ink.max - INK_EPS) toast('Erasing an object takes a full ink bar'); // lines here still go
+    else if (best) {
+      spendInk(ink.max);
+      eraseIds(new Set([best.id]));
+      toast(`${OBJ_INFO[best.kind].name} erased: that took all your ink`);
+      return;
+    }
+  }
   near(x, y, reach, (s) => {
     if (gone.has(s.id)) return;
     const [qx, qy] = closestOnSeg(x, y, s);
@@ -130,6 +154,8 @@ export function eraseAt(x: number, y: number): void {
     }
     gone.add(s.id);
   });
+  // Objects too, freely without an ink limit.
+  if (!ink) for (const o of objs.values()) if (objDist2(o, x, y) < (reach + 14) ** 2) gone.add(o.id);
   if (gone.size) eraseIds(gone);
   if (short) toast('Not enough ink left to erase that');
   if (!rules.flags) return;
@@ -139,6 +165,100 @@ export function eraseAt(x: number, y: number): void {
   flags.cps = cps;
   if (flags.finish && hit(flags.finish)) flags.finish = null;
   gameMsg(flagsMsg());
+}
+
+/** How near the pointer a line has to be to replace it, in screen px. */
+export const REPLACE_REACH = 10;
+
+/** Would replacing this line change it (and is it ours to change)? */
+export const replaceable = (s: Seg, t: LineTypeId): boolean =>
+  s.type !== t && !(rules.ink && s.by === MAP_OWNER);
+
+/**
+ * Replace: turn lines near (x, y) into the current type, keeping their shape,
+ * id and author. `all` takes every line in reach (dragging), otherwise only
+ * the nearest (a tap). Lines in `done` were already handled this drag. With
+ * an ink limit each costs its length (none if it is that type already), map
+ * lines stay, and one longer than the ink left stays.
+ */
+export function replaceAt(x: number, y: number, done: Set<string>, all: boolean): void {
+  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), ink = rules.ink;
+  const hits: [Seg, number][] = [];
+  near(x, y, reach, (s) => {
+    if (done.has(s.id) || hits.some(([h]) => h === s)) return;
+    const [qx, qy] = closestOnSeg(x, y, s), d = (qx - x) ** 2 + (qy - y) ** 2;
+    if (d < reach * reach && replaceable(s, t)) hits.push([s, d]);
+  });
+  if (!all && hits.length > 1) hits.sort((a, b) => a[1] - b[1]).length = 1;
+  let short = false;
+  for (const [s] of hits) {
+    if (ink) {
+      const l = segLen(s);
+      if (l > ink.left) { short = true; continue; }
+      spendInk(l);
+    }
+    done.add(s.id);
+    const n: Seg = { ...s, type: t };
+    addSeg(n);
+    const i = editor.pending.indexOf(s);
+    if (i >= 0) editor.pending[i] = n; // not sent yet: it goes with its new type
+    else editor.retyped.set(s.id, t);
+  }
+  if (short) toast('Not enough ink left to replace that');
+}
+
+/** Squared distance from (x, y) to an object: along its strip, trip, rope or bar, or to its spot. */
+function objDist2(o: Obj, x: number, y: number): number {
+  const along = (x1: number, y1: number, x2: number, y2: number): number => {
+    const [qx, qy] = closestOnSeg(x, y, { x1, y1, x2, y2 } as Seg);
+    return (qx - x) ** 2 + (qy - y) ** 2;
+  };
+  switch (o.kind) {
+    case 'spike': case 'plat': case 'pend': return along(o.x1, o.y1, o.x2, o.y2); // the strip, the trip, the rope at rest
+    case 'gate': return along(o.x1, o.y1, o.x1, o.y1 - GATE_H); // its bar, shut
+    default: return (o.x1 - x) ** 2 + (o.y1 - y) ** 2;
+  }
+}
+
+/** The object kind to put down now. */
+export const objKindNow = (): ObjKind => rules.place ?? editor.objKind;
+
+/** No object this close to the start, a checkpoint or the finish. */
+const FLAG_CLEAR = 110;
+
+/**
+ * The object a press at a, dragged to b, makes: a tap (no real drag) gets
+ * the kind's default shape. Null where it can't go.
+ */
+export function objFrom(a: Vec, b: Vec): Obj {
+  const kind = objKindNow(), info = OBJ_INFO[kind];
+  const tap = Math.hypot(b.x - a.x, b.y - a.y) < 12 / cam.zoom;
+  const e = tap ? { x: a.x + info.tap.x, y: a.y + info.tap.y } : b;
+  return clampDrag({ id: '', by: room.me as string, kind, x1: r1(a.x), y1: r1(a.y), x2: r1(e.x), y2: r1(e.y) });
+}
+
+/** Why an object can't go here, or null. */
+export function objBlocked(o: Obj): string | null {
+  // Where it reaches: its two points, the pendulum's whole swing, the gate's bar.
+  const reach: Vec[] = [{ x: o.x2, y: o.y2 }];
+  if (o.kind === 'pend') for (let i = 0; i <= 8; i++) { const th = PEND_AMP * (i / 4 - 1), L = pendLen(o); reach.push({ x: o.x1 + Math.sin(th) * L, y: o.y1 + Math.cos(th) * L }); }
+  if (o.kind === 'gate') reach.push({ x: o.x1, y: o.y1 - GATE_H * 2 });
+  // The platform sticks out half its length past both ends of its trip.
+  if (o.kind === 'plat') for (const [x, y] of [[o.x1, o.y1], [o.x2, o.y2]]) reach.push({ x: x - PLAT_LEN / 2, y }, { x: x + PLAT_LEN / 2, y });
+  const near = (f: Vec): boolean => objDist2(o, f.x, f.y) < FLAG_CLEAR ** 2 || reach.some((p) => (p.x - f.x) ** 2 + (p.y - f.y) ** 2 < FLAG_CLEAR ** 2);
+  if ([flags.start, ...flags.cps, ...(flags.finish ? [flags.finish] : [])].some(near)) return 'Too close to a flag';
+  return null;
+}
+
+/** Put down an object pressed at a and dragged to b, here and for everyone. */
+export function placeObj(a: Vec, b: Vec): boolean {
+  const o = objFrom(a, b), why = objBlocked(o);
+  if (why) { toast(why); return false; }
+  o.id = `${room.me}:${(++room.seq).toString(36)}`;
+  if (!addObj(o)) { toast('That is as many objects as the track can hold'); return false; }
+  gameMsg({ k: 'obj', o: [objWire(o)] });
+  rules.onPlace?.(o);
+  return true;
 }
 
 /** Put down a flag of the chosen kind at p: the start and finish move, checkpoints add up. */
@@ -173,6 +293,7 @@ export function clearAll(): void {
 export function clearMine(): void {
   let n = 0;
   for (const [id, s] of segs) if (s.by === room.me) { removeSeg(id); n++; }
+  for (const [id, o] of objs) if (o.by === room.me) { removeObj(id); n++; }
   editor.pending = [];
   if (n) gameMsg({ k: 'clear' });
 }

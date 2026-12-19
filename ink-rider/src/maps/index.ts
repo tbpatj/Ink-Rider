@@ -2,7 +2,7 @@
 // kill line: below it you are out of the round. Every client builds the map
 // from here, so it never goes over the wire; its lines have fixed ids
 // (map:0, map:1, ...) and are drawn by 'map', which nobody can erase in versus.
-import { START } from '../config';
+import { MAP_OWNER, START } from '../config';
 import { editor } from '../editor/editor';
 import { flags } from '../track/flags';
 import { addSeg, clearSegs, type Seg } from '../track/track';
@@ -21,7 +21,7 @@ export interface BuiltinMap {
 }
 
 /** Who "drew" a map's lines. */
-export const MAP_OWNER = 'map';
+export { MAP_OWNER } from '../config';
 
 const S = START;
 

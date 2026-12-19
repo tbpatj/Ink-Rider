@@ -1,19 +1,21 @@
 // The world behind the riders: dot grid, flags, the track, and the preview
 // of the line being drawn.
 import { ctx } from '../dom';
-import { editor, inkClip } from '../editor/editor';
+import { editor, inkClip, lineTypeNow, objBlocked, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
+import { drawObjGhost } from './objects';
 import { rules } from '../mode/rules';
 import { game } from '../game/ride';
+import { crumbleK } from '../physics/body';
 import { flags, POLE } from '../track/flags';
 import type { Vec } from '../util/math';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
-import { segs, type Seg } from '../track/track';
+import { closestOnSeg, near, segs, type Seg } from '../track/track';
 import { cam, viewBounds } from './camera';
 
 /** Below this zoom the grid and line markings are left out. */
 const DETAIL_ZOOM = 0.35;
 /** Draw order: scenery underneath. */
-const DRAW_ORDER: LineTypeId[] = ['s', 'n', 'k', 'g', 'o', 'b'];
+const DRAW_ORDER: LineTypeId[] = ['s', 'n', 't', 'h', 'k', 'g', 'o', 'b'];
 
 export function drawGrid(): void {
   if (cam.zoom < DETAIL_ZOOM) return;
@@ -57,14 +59,21 @@ export function drawFlags(): void {
 
 /**
  * Lines by type, scenery underneath. Boost lines get chevrons pointing the way
- * they push, gravity lines ticks, sticky lines dots, bouncy lines a wave.
+ * they push, gravity lines ticks, sticky lines dots, bouncy lines a wave,
+ * honey drips below, traps cracks across.
  */
 export function drawTrack(): void {
   const b = viewBounds(), pad = 10, tl = { x: b.x0, y: b.y0 }, br = { x: b.x1, y: b.y1 };
   const byType: Partial<Record<LineTypeId, Seg[]>> = {};
+  const ride = game.ride, fading: [Seg, number][] = [];
   for (const s of segs.values()) {
     if (Math.max(s.x1, s.x2) < tl.x - pad || Math.min(s.x1, s.x2) > br.x + pad ||
         Math.max(s.y1, s.y2) < tl.y - pad || Math.min(s.y1, s.y2) > br.y + pad) continue;
+    if (s.type === 't' && ride) { // traps fade out under our ride, then are gone for it
+      const k = crumbleK(ride, s);
+      if (k >= 1) continue;
+      if (k > 0) { fading.push([s, k]); continue; }
+    }
     (byType[s.type] ||= []).push(s);
   }
   ctx.lineCap = 'round';
@@ -82,8 +91,17 @@ export function drawTrack(): void {
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (const s of list) lineMarks(s, t);
-    if (t === 'k') ctx.fill(); else ctx.stroke();
+    if (t === 'k' || t === 'h') ctx.fill(); else ctx.stroke();
   }
+  ctx.strokeStyle = LINE_TYPES.t.color;
+  ctx.lineWidth = 3;
+  for (const [s, k] of fading) {
+    ctx.globalAlpha = 1 - k * 0.8;
+    ctx.setLineDash([5, 4 + k * 8]);
+    ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
 }
 
 /**
@@ -93,30 +111,76 @@ export function drawTrack(): void {
 function lineMarks(s: Seg, t: LineTypeId): void {
   const dx = s.x2 - s.x1, dy = s.y2 - s.y1, l = Math.hypot(dx, dy);
   if (l < 1) return;
-  const ux = dx / l, uy = dy / l, nx = -uy, ny = ux, gap = t === 'o' ? 8 : 11;
+  const ux = dx / l, uy = dy / l, nx = -uy, ny = ux, gap = t === 'o' ? 8 : t === 'h' ? 9 : 11;
   for (let d = gap / 2; d < l; d += gap) {
     const x = s.x1 + ux * d, y = s.y1 + uy * d;
     if (t === 'b') { ctx.moveTo(x - ux * 4 + nx * 4.5, y - uy * 4 + ny * 4.5); ctx.lineTo(x + ux * 1.5, y + uy * 1.5); ctx.lineTo(x - ux * 4 - nx * 4.5, y - uy * 4 - ny * 4.5); }
     else if (t === 'g') { ctx.moveTo(x + nx * 4.5, y + ny * 4.5); ctx.lineTo(x - nx * 4.5, y - ny * 4.5); }
     else if (t === 'k') { ctx.moveTo(x + nx * 3.2 + 1.3, y + ny * 3.2); ctx.arc(x + nx * 3.2, y + ny * 3.2, 1.3, 0, Math.PI * 2); ctx.moveTo(x - nx * 3.2 + 1.3, y - ny * 3.2); ctx.arc(x - nx * 3.2, y - ny * 3.2, 1.3, 0, Math.PI * 2); }
+    else if (t === 'h') { // a drip hanging off the line, longer every third one
+      const len = 3 + ((d / gap) % 3 < 1 ? 3 : 1);
+      ctx.moveTo(x - ux * 1.6, y - uy * 1.6); ctx.lineTo(x + ux * 1.6, y + uy * 1.6); const k = ny >= 0 ? len : -len; ctx.lineTo(x + nx * k, y + ny * k); ctx.closePath(); // down, whichever way it was drawn
+    } else if (t === 't') { ctx.moveTo(x + nx * 3 - ux * 2, y + ny * 3 - uy * 2); ctx.lineTo(x - nx * 3 + ux * 2, y - ny * 3 + uy * 2); }
     else if (t === 'o') { ctx.moveTo(x - ux * 4, y - uy * 4); ctx.quadraticCurveTo(x + nx * 6, y + ny * 6, x + ux * 4, y + uy * 4); }
   }
 }
 
 /** The straight line being drawn, and the snap ring. */
-export function drawPreview(): void {
+export function drawPreview(t: number): void {
   const { stroke, pointer, tool } = editor;
+  if ((rules.place || (tool === 'object' && rules.draw && rules.objects)) && (editor.objDrag || pointer.inside)) objPreview(t);
   if (stroke?.straight) {
-    ctx.strokeStyle = LINE_TYPES[rules.lineTypes ? editor.lineType : 'n'].color;
+    ctx.strokeStyle = LINE_TYPES[lineTypeNow()].color;
     ctx.globalAlpha = 0.6;
     ctx.lineWidth = 3;
     const end = inkClip(stroke.start, { x: pointer.wx, y: pointer.wy }); // only as far as the ink goes
     ctx.beginPath(); ctx.moveTo(stroke.start.x, stroke.start.y); ctx.lineTo(end.x, end.y); ctx.stroke();
     ctx.globalAlpha = 1;
   }
+  if (tool === 'replace' && pointer.inside && rules.draw) replacePreview(pointer.wx, pointer.wy);
   if (pointer.snap && pointer.inside && (tool === 'draw' || tool === 'line' || tool === 'flag')) {
     ctx.strokeStyle = '#3995fd';
     ctx.lineWidth = 2 / cam.zoom;
     ctx.beginPath(); ctx.arc(pointer.snap.x, pointer.snap.y, 6 / cam.zoom, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+/** Lines already looked at this frame (near() can repeat one); reused, not reallocated each frame. */
+const previewSeen = new Set<Seg>();
+
+/** Replace: a ring in the new type's colour, and the lines in it that would change, lit up. */
+function replacePreview(x: number, y: number): void {
+  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), color = LINE_TYPES[t].color, seen = previewSeen;
+  seen.clear();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  near(x, y, reach, (s) => {
+    if (seen.has(s)) return;
+    seen.add(s);
+    const [qx, qy] = closestOnSeg(x, y, s);
+    if ((qx - x) ** 2 + (qy - y) ** 2 < reach * reach && replaceable(s, t)) { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
+  });
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 2 / cam.zoom;
+  ctx.setLineDash([4 / cam.zoom, 3 / cam.zoom]);
+  ctx.beginPath(); ctx.arc(x, y, reach, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/**
+ * The object about to go down: dragged out, or (a mouse hovering, nothing
+ * pressed) its default shape under the pointer. Red ring where it can't go.
+ */
+function objPreview(t: number): void {
+  const d = editor.objDrag, p = { x: editor.pointer.wx, y: editor.pointer.wy };
+  const o = d ? objFrom(d.a, d.b) : objFrom(p, p);
+  drawObjGhost(o, t);
+  if (objBlocked(o)) {
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2 / cam.zoom;
+    ctx.beginPath(); ctx.arc(o.x1, o.y1, 14 / cam.zoom, 0, Math.PI * 2); ctx.moveTo(o.x1 - 10 / cam.zoom, o.y1 - 10 / cam.zoom); ctx.lineTo(o.x1 + 10 / cam.zoom, o.y1 + 10 / cam.zoom); ctx.stroke();
   }
 }

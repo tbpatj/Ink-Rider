@@ -49,6 +49,11 @@
                                             players, o the options; j:1 to a late joiner
     ready  {r}                              versus: out of ink, or pressed Ready
     out    {r}                              versus: fell out of bounds, out for the round
+    obj    {o:[[id,by,kind,x1,y1,x2,y2]]}   objects you put down (spike, plat, gate, pend,
+                                            launch): two points each; their motion is worked
+                                            out from the race clock, never sent. erase removes
+    objs   {by, o:[...]}                    from the host, with the state: someone's objects
+    retype {t, ids:[...]}                   lines someone replaced: same shape and id, now type t
     skip   {v}                              a vote to skip the wait named v ("vs:3:results");
                                             when everyone present has voted, it ends
   Maps import and export in the old .wsgame format: {chunks:{0:{id:{id,from,to}}}},
@@ -62,7 +67,7 @@
 <div id="scores" class="overlay" hidden><div id="scoresCard" class="card panel wide"></div></div>
 
 <div id="hud" hidden>
-  <button id="mpBtn" class="panel" data-icon="people" title="Room and players" aria-expanded="false"></button><span id="mpCount" class="badge">1</span>
+  <button id="mpBtn" class="panel" title="Room and players" aria-label="Room and players" aria-expanded="false"><i data-icon="people" aria-hidden="true"></i><span id="mpCount">1</span></button>
   <div id="mpPanel" class="panel" hidden>
     <div class="roomRow"><span id="vis"></span> <span id="code"></span><button id="copyCode" data-icon="copy" title="Copy the link to this room"></button></div>
     <ul id="players"></ul>
@@ -78,8 +83,10 @@
   <button data-tool="draw" data-icon="draw" class="on" title="Draw freehand (2)"></button>
   <button data-tool="line" data-icon="line" title="Straight line (3)"></button>
   <button data-tool="erase" data-icon="erase" title="Erase (4)"></button>
+  <button data-tool="replace" data-icon="replace" title="Replace (6): tap a line, or drag over lines, to turn them into the chosen line type"></button>
   <button id="typeBtn" data-icon="ltype" title="Line type: Track (T)"></button>
   <button id="flagBtn" data-icon="checkpoint" title="Flags (5)"></button>
+  <button id="objBtn" data-icon="hazard" title="Objects (7): spikes, moving platforms, gates, pendulums, ball launchers"></button>
   <span class="sep"></span>
   <button id="snap" data-icon="snap" class="on" title="Snap to line ends"></button>
   <button id="axis" data-icon="axis" title="Axis snap: straight lines go horizontal or vertical"></button>
@@ -92,6 +99,8 @@
 <div id="typeMenu" class="panel" hidden></div>
 
 <div id="flagMenu" class="panel menu" hidden></div>
+
+<div id="objMenu" class="panel menu" hidden></div>
 
 <div id="settingsMenu" class="panel menu" hidden></div>
 
@@ -122,7 +131,12 @@
   <button id="vsGiveUp" hidden title="Stop riding this round: counts as out">Give up</button>
   <button id="vsEnd" hidden title="End this round now and score it">End round</button>
 </div>
-<div id="ink" class="panel" hidden><span class="inkLabel">Ink</span><div class="inkBar"><i id="inkFill"></i></div><b id="inkLeft"></b></div>
+<div id="ink" class="panel" hidden>
+  <button id="vsItem" hidden title="Mystery item: before you draw, roll for a special line type or an object to put on the course">? Item</button>
+  <span id="vsItemChip" hidden></span>
+  <span class="inkLabel">Ink</span><div class="inkBar"><i id="inkFill"></i></div><b id="inkLeft"></b>
+</div>
+<div id="placeBar" class="panel" hidden><i id="placeIcon"></i><span><b id="placeName"></b><small id="placeHow"></small></span></div>
 <div id="countdown" hidden></div>
 <div id="spectate" class="panel" hidden></div>
 

@@ -41,7 +41,7 @@ function frame(now: number): void {
     if (!settings.turnCam) turnTowards(0, dt);
     else if (ride && cam.follow) turnTowards(rotFor(ride.gx, ride.gy), dt);
   }
-  render(pose);
+  render(pose, alpha);
   syncRideUi();
   syncVsUi();
   renderPicker();

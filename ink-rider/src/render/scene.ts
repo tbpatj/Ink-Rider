@@ -9,6 +9,8 @@ import { room } from '../state';
 import { colorOf } from '../util/color';
 import { cam, resize, view } from './camera';
 import { drawCursors } from './cursors';
+import { drawTau, prunePaths } from '../game/hazards';
+import { drawObjects } from './objects';
 import { drawFlags, drawGrid, drawPreview, drawTrack } from './trackLayer';
 import { drawVehicle, type DrawPose } from './vehicles';
 
@@ -19,7 +21,7 @@ function drawOnion(color: string): void {
 }
 
 /** Draw the frame, with our own ride at `pose` (between physics steps). */
-export function render(pose: DrawPose | null): void {
+export function render(pose: DrawPose | null, alpha = 1): void {
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (canvas.clientWidth !== view.w || canvas.clientHeight !== view.h) resize();
@@ -32,7 +34,10 @@ export function render(pose: DrawPose | null): void {
   if (settings.grid) drawGrid();
   drawFlags();
   drawTrack();
-  drawPreview();
+  prunePaths();
+  const t = drawTau(alpha, game.ride);
+  drawObjects(t, game.ride);
+  drawPreview(t);
   for (const [id, p] of room.peers) {
     if (!p.ghost?.snaps.length || p.away || vsHidden(id)) continue;
     drawVehicle(ghostPose(p.ghost), colorOf(id), 0.55, settings.names ? p.name || 'Rider' : null);

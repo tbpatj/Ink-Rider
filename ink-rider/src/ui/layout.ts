@@ -3,7 +3,8 @@
 import { $ } from '../dom';
 import { editor } from '../editor/editor';
 import { isMenuScreen, menu } from '../mode/menu';
-import { inRound, vs } from '../mode/versus';
+import { rules } from '../mode/rules';
+import { inRound, myItem, vs } from '../mode/versus';
 import { room } from '../state';
 import { closeMenus, updateRideUi } from './rideUi';
 import { setTool } from './toolbar';
@@ -14,23 +15,27 @@ export function layout(): void {
   const drawing = versus && vs.phase === 'draw' && inRound();
   $('menu').hidden = !menuUp;
   $('hud').hidden = false;
-  $('tools').hidden = !(free || drawing);
+  // An object item: no drawing tools or ink, just the object to put down.
+  const placing = drawing && !!myItem()?.obj;
+  $('tools').hidden = !(free || drawing) || placing;
   // Versus keeps only what drawing needs: no line types, flags, menus or settings.
-  for (const id of ['flagBtn', 'more', 'typeBtn', 'settingsBtn']) $(id).hidden = !free;
+  for (const id of ['flagBtn', 'objBtn', 'more', 'typeBtn', 'settingsBtn']) $(id).hidden = !free;
   for (const el of document.querySelectorAll<HTMLElement>('#tools .sep')) el.hidden = !free;
   $('ride').hidden = !free;
   // Vehicles are picked in the menus, and between rounds (V works while drawing too).
   $('picker').hidden = !(menuUp || (versus && vs.phase === 'results'));
   $('vsHud').hidden = s !== 'versus';
-  $('ink').hidden = !drawing;
+  $('ink').hidden = !drawing || placing;
+  $('placeBar').hidden = !placing;
   document.body.classList.toggle('versus', s === 'versus');
   if (!free) {
     closeMenus();
     $('clearBox').hidden = true;
-    if (editor.tool === 'flag') setTool('draw');
+    if (editor.tool === 'flag' || (editor.tool === 'object' && !rules.place)) setTool('draw');
+    if (rules.place && editor.tool !== 'object') setTool('object');
     $('typeMenu').hidden = true;
     if (s !== 'load-map') $('mapBox').hidden = true;
   }
-  if (!versus) for (const id of ['countdown', 'spectate', 'scores', 'ink']) $(id).hidden = true;
+  if (!versus) for (const id of ['countdown', 'spectate', 'scores', 'ink', 'placeBar']) $(id).hidden = true;
   updateRideUi();
 }

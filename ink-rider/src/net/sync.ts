@@ -3,6 +3,7 @@
 import { editor } from '../editor/editor';
 import { game } from '../game/ride';
 import { room } from '../state';
+import { objs, objWire } from '../track/objects';
 import { segs } from '../track/track';
 import { chunked, type SegWire } from '../track/wire';
 import { r1 } from '../util/math';
@@ -37,13 +38,25 @@ export function paced(chunks: SegWire[][], make: (s: SegWire[], i: number) => Ga
 /** Send the whole track, to one player or everyone. */
 export function sendState(to?: string): void {
   paced(chunked(segs.values()), (s) => ({ k: 'state', s }), to);
+  // Objects: few and small (at most MAX_OBJS), so one message after the lines. Each goes as its author's.
+  const byAuthor = new Map<string, unknown[]>();
+  for (const o of objs.values()) (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
+  for (const [by, o] of byAuthor) gameMsg({ k: 'objs', by, o }, to);
 }
 
 /** Send the lines drawn since the last flush. */
 export function flush(): void {
-  if (!editor.pending.length) return;
-  for (const s of chunked(editor.pending)) gameMsg({ k: 'add', s });
-  editor.pending = [];
+  if (editor.pending.length) {
+    for (const s of chunked(editor.pending)) gameMsg({ k: 'add', s });
+    editor.pending = [];
+  }
+  if (editor.retyped.size) {
+    // One message per type: {k: 'retype', t, ids}.
+    const byType = new Map<string, string[]>();
+    for (const [id, t] of editor.retyped) (byType.get(t) ?? byType.set(t, []).get(t)!).push(id);
+    editor.retyped.clear();
+    for (const [t, ids] of byType) for (let i = 0; i < ids.length; i += 400) gameMsg({ k: 'retype', t, ids: ids.slice(i, i + 400) });
+  }
 }
 
 function poseMsg(): PoseMessage | null {

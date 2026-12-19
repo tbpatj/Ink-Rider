@@ -4,6 +4,8 @@
 // at the points where they act. Nothing here imports game code, so anything
 // can import it.
 import type { Ride } from '../physics/body';
+import type { LineTypeId } from '../track/lineTypes';
+import type { Obj, ObjKind } from '../track/objects';
 
 /** A length of line that drawing and erasing both spend. */
 export interface InkBudget {
@@ -28,6 +30,14 @@ export interface Rules {
   flags: boolean;
   /** Choosing a line type; without it every line is plain track. */
   lineTypes: boolean;
+  /** Every line drawn or replaced is this type (a versus line item), whatever was chosen. */
+  forceType: LineTypeId | null;
+  /** Putting down objects: free draw's object tool. */
+  objects: boolean;
+  /** The one object to put down now (a versus item), instead of drawing. */
+  place: ObjKind | null;
+  /** An object was put down (the versus item is used up). */
+  onPlace: ((o: Obj) => void) | null;
   ride: RideRule;
   /** Limit drawing and erasing by length; null for no limit. */
   ink: InkBudget | null;
@@ -35,6 +45,12 @@ export interface Rules {
   killY: number | null;
   /** performance.now() when the race went; respawns take their ride time from it. */
   raceStart: number | null;
+  /**
+   * Outside a race, performance.now() at which the objects' clock τ is 0
+   * (versus drawing: the round's start, the same for everyone, so the objects
+   * move as they will from "go"); null for the wall clock.
+   */
+  clock: number | null;
   /** Instead of the usual finish toast and message. */
   onFinish: ((ride: Ride) => void) | null;
   /** Fell out of bounds. */
@@ -46,7 +62,7 @@ export interface Rules {
 }
 
 const FREE: Rules = {
-  draw: true, flags: true, lineTypes: true, ride: 'free', ink: null, killY: null, raceStart: null,
+  draw: true, flags: true, lineTypes: true, forceType: null, objects: true, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
   onFinish: null, onLost: null, onInkOut: null, banner: null,
 };
 

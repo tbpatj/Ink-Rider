@@ -1,4 +1,4 @@
-export type LineTypeId = 'n' | 's' | 'b' | 'k' | 'g' | 'o';
+export type LineTypeId = 'n' | 's' | 'b' | 'k' | 'g' | 'o' | 'h' | 't';
 
 export interface LineType {
   name: string;
@@ -14,10 +14,12 @@ export const LINE_TYPES: Record<LineTypeId, LineType> = {
   k: { name: 'Sticky', color: '#9333ea', tip: 'Holds your wheels on, even upside down' },
   g: { name: 'Gravity', color: '#2563eb', tip: 'Gravity turns to pull you into it' },
   o: { name: 'Bouncy', color: '#f59e0b', tip: 'Springs you back off' },
+  h: { name: 'Honey', color: '#b45309', tip: 'Sticky-sweet: slows down whatever rolls or slides on it' },
+  t: { name: 'Trap', color: '#78716c', tip: 'Crumbles away just after you ride onto it (back when you restart)' },
 };
 
 /** Picker order, and the order T steps through. */
-export const TYPE_ORDER: LineTypeId[] = ['n', 's', 'b', 'k', 'g', 'o'];
+export const TYPE_ORDER: LineTypeId[] = ['n', 's', 'b', 'k', 'g', 'o', 'h', 't'];
 
 export const isLineType = (t: unknown): t is LineTypeId =>
   typeof t === 'string' && Object.hasOwn(LINE_TYPES, t);

@@ -2,7 +2,7 @@
 import type { Vec } from '../util/math';
 import { closestOnSeg, near, type Seg } from '../track/track';
 import {
-  AIR, BOOST, BOUNCE, BOUNCY, DT, G, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, STICK, STICK_REACH,
+  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, STICK, STICK_REACH, TRAP_DELAY,
 } from './constants';
 import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
 
@@ -15,7 +15,40 @@ export interface Contact {
   by: number;
   bouncy: boolean;
   grav: boolean;
+  /** Touched honey: slows along the line. */
+  honey: boolean;
+  /** Velocity (px per step) of the moving thing it touched, or 0. */
+  mx: number;
+  my: number;
+  /** Touched something deadly (spikes), or got crushed by something moving. */
+  kill: boolean;
 }
+
+/**
+ * Something solid besides the lines, as it is this step: a thick segment (a
+ * moving platform, a gate's bar, a strip of spikes) or a ball (a pendulum's,
+ * a tennis ball). Filled by game/hazards.ts before each step; physics only
+ * reads it. The list is reused step to step: the first `n` are live.
+ */
+export interface Mover {
+  ball: boolean;
+  /** A segment's ends, or a ball's centre (x1, y1). */
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** Half the segment's thickness, or the ball's radius. */
+  th: number;
+  /** How far it moved this step. */
+  vx: number;
+  vy: number;
+  kill: boolean;
+  bouncy: boolean;
+  /** A tennis ball's tag: it pops on hitting us (onPop). -1 for anything else. */
+  tag: number;
+}
+
+export const movers = { list: [] as Mover[], n: 0, onPop: (_tag: number): void => {} };
 
 export interface BodyPoint {
   i: number;
@@ -69,7 +102,25 @@ export interface Ride {
   /** Seconds ridden. */
   t: number;
   crashes: number;
+  /**
+   * Trap lines this ride has touched, and its time then: they give way
+   * TRAP_DELAY later. Per ride, so every respawn (and round) has them back.
+   */
+  crumble: Map<Seg, number>;
 }
+
+/** Has this trap line given way under this ride? */
+export const crumbled = (b: Ride, s: Seg): boolean => {
+  if (s.type !== 't') return false;
+  const t0 = b.crumble.get(s);
+  return t0 !== undefined && b.t - t0 >= TRAP_DELAY;
+};
+
+/** How far a touched trap is through giving way (0 untouched, 1 gone), for drawing. */
+export const crumbleK = (b: Ride, s: Seg): number => {
+  const t0 = b.crumble.get(s);
+  return t0 === undefined ? 0 : Math.min(1, (b.t - t0) / TRAP_DELAY);
+};
 
 export interface Controls {
   gas: boolean;
@@ -128,7 +179,13 @@ export function createRide(v: VehicleId, at: SpawnAt, paused: boolean, crashes: 
   // vehicle: scale its push by total mass over driven mass.
   const mass = pts.reduce((m, p) => m + 1 / p.im, 0);
   const push = mass / (def.drive === 'both' ? 2 : 1);
-  return { v, def, pts, sticks, push, mass, dir: 1, gx, gy, crashed: false, paused, lost: false, t: 0, crashes };
+  return { v, def, pts, sticks, push, mass, dir: 1, gx, gy, crashed: false, paused, lost: false, t: 0, crashes, crumble: new Map() };
+}
+
+/** Speed along honey after a step on it: always a little slower, much slower above HONEY_TOP. */
+function honeyed(vt: number): number {
+  const top = HONEY_TOP * DT, a = Math.abs(vt) * (1 - HONEY);
+  return Math.sign(vt) * (a > top ? Math.max(top, a * 0.97) : a);
 }
 
 function relax(a: BodyPoint, b: BodyPoint, len: number, k: number): void {
@@ -142,25 +199,57 @@ function relax(a: BodyPoint, b: BodyPoint, len: number, k: number): void {
  * Push a point out of every solid line it overlaps. Returns the summed normal
  * and what kinds of line it touched, or null.
  */
-function collide(p: BodyPoint): Contact | null {
-  let nx = 0, ny = 0, hit = false, bx = 0, by = 0, bouncy = false, grav = false;
+function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
+  let nx = 0, ny = 0, hit = false, bx = 0, by = 0, bouncy = false, grav = false, honey = false;
+  let mx = 0, my = 0, deep = 0, kill = false;
   near(p.x, p.y, p.r, (s) => {
-    if (s.type === 's') return;
+    if (s.type === 's' || crumbled(b, s)) return;
     const [qx, qy] = closestOnSeg(p.x, p.y, s);
     const dx = p.x - qx, dy = p.y - qy, d2 = dx * dx + dy * dy;
     if (d2 >= p.r * p.r || d2 < 1e-12) return;
     const d = Math.sqrt(d2), ux = dx / d, uy = dy / d;
     p.x += ux * (p.r - d); p.y += uy * (p.r - d);
     nx += ux; ny += uy; hit = true;
-    if (s.type === 'b') {
+    if (s.type === 't') { if (!b.crumble.has(s)) b.crumble.set(s, b.t); }
+    else if (s.type === 'h') honey = true;
+    else if (s.type === 'b') {
       const l = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) || 1;
       bx += (s.x2 - s.x1) / l; by += (s.y2 - s.y1) / l;
     } else if (s.type === 'o') bouncy = true;
     else if (s.type === 'g') grav = true;
   });
+  // Movers, after the lines: a point caught between one and a line ends up
+  // pushed into the line, and on the last pass that is a crush.
+  for (let i = 0; i < movers.n; i++) {
+    const m = movers.list[i];
+    let qx = m.x1, qy = m.y1;
+    if (!m.ball) {
+      const ex = m.x2 - m.x1, ey = m.y2 - m.y1, l2 = ex * ex + ey * ey;
+      let t = l2 ? ((p.x - m.x1) * ex + (p.y - m.y1) * ey) / l2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      qx = m.x1 + ex * t; qy = m.y1 + ey * t;
+    }
+    const R = p.r + m.th;
+    let dx = p.x - qx, dy = p.y - qy;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= R * R) continue;
+    let d = Math.sqrt(d2);
+    if (d < 1e-6) { // dead centre: back out the way it came, relative to the mover
+      dx = p.ox - (qx - m.vx); dy = p.oy - (qy - m.vy); d = Math.hypot(dx, dy);
+      if (d < 1e-6) { dx = 0; dy = -1; d = 1; }
+    }
+    const ux = dx / d, uy = dy / d, depth = R - Math.min(d, R);
+    p.x += ux * depth; p.y += uy * depth;
+    nx += ux; ny += uy; hit = true;
+    if (depth > deep) { deep = depth; mx = m.vx; my = m.vy; }
+    if (m.kill) kill = true;
+    if (m.bouncy) bouncy = true;
+    if (m.tag >= 0) movers.onPop(m.tag);
+    if (last && depth > p.r * 0.6 && (m.vx || m.vy)) kill = true; // crushed
+  }
   if (!hit) return null;
   const l = Math.hypot(nx, ny) || 1;
-  return { x: nx / l, y: ny / l, bx, by, bouncy, grav };
+  return { x: nx / l, y: ny / l, bx, by, bouncy, grav, honey, mx, my, kill };
 }
 
 /**
@@ -232,7 +321,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
   for (const p of pads) {
     let best: Seg | null = null, bx = 0, by = 0, bd = h.height * h.height;
     near(p.x, p.y, h.height, (s) => {
-      if (s.type === 's') return;
+      if (s.type === 's' || crumbled(b, s)) return;
       const [qx, qy] = closestOnSeg(p.x, p.y, s), d = (qx - p.x) ** 2 + (qy - p.y) ** 2;
       if (d < bd) { bd = d; best = s; bx = qx; by = qy; }
     });
@@ -247,6 +336,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
       const l = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) || 1;
       p.x += ((s.x2 - s.x1) / l) * BOOST * dt2; p.y += ((s.y2 - s.y1) / l) * BOOST * dt2;
     } else if (s.type === 'g') { b.gx = -nx * G; b.gy = -ny * G; }
+    else if (s.type === 'h') { p.ox = p.x - (p.x - p.ox) * (1 - HONEY * 2); p.oy = p.y - (p.y - p.oy) * (1 - HONEY * 2); } // hovering over honey: a drag
   }
   if (!held || b.crashed || !(keys.gas || keys.brake)) return;
   const [R, F] = b.pts, l = Math.hypot(F.x - R.x, F.y - R.y) || 1;
@@ -285,7 +375,7 @@ export function step(b: Ride, held: Readonly<Controls>, onHeadHit: (b: Ride) => 
   }
   for (let it = 0; it < ITER; it++) {
     for (const s of b.sticks) relax(b.pts[s[0]], b.pts[s[1]], s[2], s[3]);
-    for (const p of b.pts) { const n = collide(p); if (n) p.cn = n; }
+    for (const p of b.pts) { const n = collide(b, p, it === ITER - 1); if (n) p.cn = n; }
   }
   const rear = b.dir > 0 ? 0 : 1;
   // Contacts: no sinking, wheels roll and drive, everything else rubs.
@@ -301,18 +391,22 @@ export function step(b: Ride, held: Readonly<Controls>, onHeadHit: (b: Ride) => 
       }
       continue;
     }
-    if (p.kind === 'head' && b.def.crash && !b.crashed) onHeadHit(b);
     const c = p.cn, nx = c.x, ny = c.y, tx = -ny, ty = nx; // tangent: "forward" along the surface, clockwise
+    if (!b.crashed && (c.kill || (p.kind === 'head' && b.def.crash))) onHeadHit(b);
     if (c.grav && p.kind !== 'head') { b.gx = -nx * G; b.gy = -ny * G; } // gravity now pulls into this line
-    const vx = p.x - p.ox, vy = p.y - p.oy;
+    // On something moving, everything below works on velocity relative to it,
+    // and its own is added back at the end: a platform carries you, a ball
+    // knocks you with its own speed.
+    const vx = p.x - p.ox - c.mx, vy = p.y - p.oy - c.my;
     let vn = vx * nx + vy * ny, vt = vx * tx + vy * ty;
     if (c.bouncy) {
       // Pushing the point out of the line has already stopped its fall, so
       // bounce off the speed it hit with.
-      const vin = p.vx * nx + p.vy * ny;
+      const vin = (p.vx - c.mx) * nx + (p.vy - c.my) * ny;
       if (vin < 0) vn = Math.max(vn, -vin * BOUNCY, vin < -80 * DT ? POP * DT : 0);
     } else if (vn < 0) vn = -vn * BOUNCE;
     if (c.bx || c.by) vt += (c.bx * tx + c.by * ty) / (Math.hypot(c.bx, c.by) || 1) * BOOST * dt2;
+    if (c.mx || c.my) vt *= 1 - GRIP; // a moving platform takes you with it (the motor still drives)
     if (wheel) {
       if (driven && keys.gas) {
         const top = b.def.topSpeed * DT;
@@ -323,13 +417,15 @@ export function step(b: Ride, held: Readonly<Controls>, onHeadHit: (b: Ride) => 
         vt = Math.abs(vt) <= dv ? 0 : vt - Math.sign(vt) * dv;
       }
       vt *= ROLL;
+      if (c.honey) vt = honeyed(vt); // after the motor, so gas can't push through it
       p.spin = vt / p.r;
       p.ang += p.spin;
     } else {
       vt *= 1 - (p.kind === 'skid' || p.kind === 'hover' ? SLIDE : RUB);
+      if (c.honey) vt = honeyed(vt);
     }
-    p.ox = p.x - (nx * vn + tx * vt);
-    p.oy = p.y - (ny * vn + ty * vt);
+    p.ox = p.x - (nx * vn + tx * vt) - c.mx;
+    p.oy = p.y - (ny * vn + ty * vt) - c.my;
   }
   b.t += DT;
 }

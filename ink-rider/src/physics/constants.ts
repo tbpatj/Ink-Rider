@@ -27,6 +27,14 @@ export const STICK = 2600;
 export const STICK_REACH = 10;
 export const BOUNCY = 1;
 export const POP = 450;
+/** Honey: share of the speed along it lost per step (about 76% a second while on it)... */
+export const HONEY = 0.006;
+/** ...and a hard drag above this speed (px/s), so the motor can't push through it. */
+export const HONEY_TOP = 160;
+/** On something moving, share of the speed along it (relative to it) lost per step: it carries you. */
+export const GRIP = 0.08;
+/** Trap lines give way this long after a ride first touches them, seconds. */
+export const TRAP_DELAY = 0.3;
 
 /** 50 px is a metre: px/step to km/h. */
 export const PX_PER_METRE = 50;

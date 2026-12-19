@@ -1,11 +1,12 @@
 /* The room button and panel, status, toolbars, menus and ride stats. */
-/* The multiplayer button, top left: a badge with how many are in the room; it opens the room panel. */
+/* The multiplayer button, top left, with how many are in the room in small text beside the icon; it opens the room panel. */
 #hud { position:fixed; top:12px; left:12px; z-index:4; }
-#mpBtn { position:relative; width:44px; height:44px; padding:0; display:grid; place-items:center; border-radius:12px; }
+#mpBtn { height:44px; padding:0 10px 0 9px; display:flex; align-items:center; gap:3px; border-radius:12px; }
+#mpBtn i { display:grid; place-items:center; }
+#mpCount { align-self:flex-end; margin-bottom:9px; font:600 12px/1 system-ui, sans-serif; color:var(--muted); font-variant-numeric:tabular-nums; }
+#mpBtn[aria-expanded="true"] #mpCount { color:var(--accent); }
 #mpBtn svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 #mpBtn[aria-expanded="true"] { background:var(--accentBg); color:var(--accent); }
-.badge { position:absolute; left:30px; top:-6px; min-width:20px; height:20px; padding:0 5px; border-radius:10px; background:var(--accent); color:#fff;
-  font:700 11px/20px system-ui, sans-serif; text-align:center; pointer-events:none; box-shadow:0 0 0 2px #fff; }
 #mpPanel { top:64px; left:12px; padding:10px 12px; width:240px; }
 #mpPanel .roomRow { display:flex; align-items:center; gap:6px; }
 #ping { font-size:12px; color:var(--muted); margin-top:6px; }

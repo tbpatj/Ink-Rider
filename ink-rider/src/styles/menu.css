@@ -115,3 +115,20 @@ body.versus .menu, body.versus #typeMenu { top:110px; }
   #ink { bottom:calc(112px + env(safe-area-inset-bottom)); }
   #countdown { font-size:72px; }
 }
+
+/* Versus items: the mystery button and what you got. */
+#vsItem { flex:none; border-radius:999px; padding:4px 11px; font:700 12px system-ui, sans-serif; color:#fff;
+  background:linear-gradient(135deg, #7c3aed, #db2777); box-shadow:0 0 0 0 rgba(219,39,119,.5); animation:itemPulse 1.6s ease-out infinite; }
+#vsItem:hover { filter:brightness(1.08); }
+@keyframes itemPulse { 0% { box-shadow:0 0 0 0 rgba(219,39,119,.45); } 70%,100% { box-shadow:0 0 0 9px rgba(219,39,119,0); } }
+#vsItemChip { flex:none; display:inline-flex; align-items:center; gap:6px; font-weight:600; color:var(--ink); }
+#vsItemChip::before { content:''; width:16px; height:4px; border-radius:2px; background:var(--lt, #111); }
+#placeBar { bottom:14px; left:50%; transform:translateX(-50%); width:min(460px, calc(100vw - 32px)); padding:10px 14px;
+  display:flex; align-items:center; gap:12px; border:2px solid #db2777; }
+#placeBar.done { border-color:var(--line); }
+#placeIcon { flex:none; width:34px; height:34px; display:grid; place-items:center; border-radius:10px; background:#fdf2f8; color:#be185d; }
+#placeIcon svg { width:22px; height:22px; }
+#placeBar span { display:grid; gap:2px; }
+#placeBar b { font-size:14px; }
+#placeBar small { color:var(--muted); font-size:12px; }
+@media (max-width:720px), (max-height:500px) { #placeBar { bottom:calc(112px + env(safe-area-inset-bottom)); } }

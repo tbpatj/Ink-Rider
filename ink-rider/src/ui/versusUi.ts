@@ -5,13 +5,16 @@ import { $ } from '../dom';
 import { INK_EPS } from '../mode/rules';
 import { go } from '../mode/menu';
 import {
-  active, amDone, endRound, everyonePresent, resultsSkipKey, finishers, giveUp, inRound, isHost, phaseLeft, sendReady, spectating, startMatch, vs, watchable,
+  active, amDone, canRoll, endRound, everyonePresent, myItem, resultsSkipKey, rollItem, finishers, giveUp, inRound, isHost, phaseLeft, sendReady, spectating, startMatch, vs, watchable,
 } from '../mode/versus';
 import { coarsePointer } from '../dom';
 import { skipVoters, voteSkip } from '../net/skipVote';
 import { cam } from '../render/camera';
 import { nameOf, room } from '../state';
 import { colorOf } from '../util/color';
+import { LINE_TYPES } from '../track/lineTypes';
+import { OBJ_INFO } from '../track/objects';
+import { iconSvg } from './icons';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -106,6 +109,8 @@ export function syncVsUi(changed = false): void {
   const racing = ph === 'race' && now >= vs.go;
   $('vsEnd').hidden = !(isHost() && racing);
   $('vsGiveUp').hidden = !(racing && inRound() && !amDone());
+  // The item: the button while you can roll, then what you got.
+  syncItem();
   // Ink.
   if (!$('ink').hidden) {
     const { left, max } = vs.ink;
@@ -131,6 +136,33 @@ export function syncVsUi(changed = false): void {
   } else scoresKey = '';
 }
 
+let itemKey = '';
+
+/** The mystery item button, the chip for a line item, the bar for an object item. */
+function syncItem(): void {
+  const it = myItem(), roll = canRoll();
+  const key = `${roll}|${it?.round}|${it?.line}|${it?.obj}|${it?.placed}|${vs.ready.size}|${vs.players.size}`;
+  if (key === itemKey) return;
+  itemKey = key;
+  $('vsItem').hidden = !roll;
+  const chip = $('vsItemChip');
+  chip.hidden = !it?.line;
+  if (it?.line) {
+    const T = LINE_TYPES[it.line];
+    chip.style.setProperty('--lt', T.color);
+    chip.textContent = `${T.name} lines`;
+    chip.title = T.tip;
+  }
+  if (it?.obj) {
+    const info = OBJ_INFO[it.obj];
+    $('placeIcon').innerHTML = iconSvg('hazard');
+    $('placeName').textContent = info.name;
+    const waiting = [...vs.players].filter((id) => !vs.ready.has(id)).length;
+    $('placeHow').textContent = it.placed ? `Down! Waiting for ${waiting} more…` : `${info.how}. Not too close to a flag.`;
+    $('placeBar').classList.toggle('done', it.placed);
+  }
+}
+
 /** The skip vote under the scores: who has voted, and how to. */
 function syncSkip(): void {
   const el = document.getElementById('vsSkip'), dots = document.getElementById('vsVoters');
@@ -145,6 +177,7 @@ function syncSkip(): void {
 }
 
 export function initVersusUi(): void {
+  $('vsItem').onclick = rollItem;
   // Tapping the scores (not a button on them) votes to skip the wait.
   $('scores').addEventListener('click', (e) => { if (!(e.target as Element).closest('button')) voteSkip(); });
   $('vsReady').onclick = sendReady;
