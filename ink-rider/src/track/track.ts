@@ -1,6 +1,6 @@
-import { MAX_SEGS } from '../config';
+import { MAP_OWNER, MAX_SEGS } from '../config';
 import { flags } from './flags';
-import type { LineTypeId } from './lineTypes';
+import { isLineType, type LineTypeId } from './lineTypes';
 import { clearObjs } from './objects';
 
 /** One straight piece of track. `by` is the player who drew it. */
@@ -63,6 +63,63 @@ export function removeSeg(id: string): void {
       if (!c.size) grid.delete(k);
     }
   });
+}
+
+/** Most retyped map lines remembered (and sent to a late joiner). */
+const MAX_MAP_TYPES = 5000;
+
+/**
+ * Map lines given a new type this versus match: id -> type. A map is put down
+ * by each player from its file, not sent, so a late joiner (or a map that
+ * lands after a fetch) needs these to see the map as it now stands. Everyone
+ * keeps their own: from the retypes they make and hear of, and (joining late)
+ * from the host's list.
+ */
+const mapTypes = new Map<string, LineTypeId>();
+
+/** Retypes heard for lines we don't have yet (a map still loading): id -> type. */
+const earlyTypes = new Map<string, LineTypeId>();
+
+/** A new match, or no match: the map as it was made. */
+export function clearMapTypes(): void {
+  mapTypes.clear();
+  earlyTypes.clear();
+}
+
+/** Remember that a map line was retyped this match. */
+export function noteMapType(id: string, t: LineTypeId): void {
+  if (mapTypes.size < MAX_MAP_TYPES || mapTypes.has(id)) mapTypes.set(id, t);
+}
+
+/** The retyped map lines, to send to a late joiner: each as it is on our track now. */
+export const mapTypesWire = (): [string, LineTypeId][] =>
+  [...mapTypes].map(([id, t]): [string, LineTypeId] => [id, segs.get(id)?.type ?? t]);
+
+/** The host's list, joining late: added to what we have heard already. */
+export function addMapTypes(a: unknown): void {
+  if (!Array.isArray(a)) return;
+  for (const e of a.slice(0, MAX_MAP_TYPES)) if (Array.isArray(e) && typeof e[0] === 'string' && isLineType(e[1])) noteMapType(e[0], e[1]);
+}
+
+/**
+ * A line someone retyped. One we don't have yet may be a map line still on its
+ * way (a map file loading): kept, for applyMapTypes. `versus`: remember map lines.
+ */
+export function retypeSeg(id: string, t: LineTypeId, versus: boolean): void {
+  const s = segs.get(id);
+  if (!s) {
+    if (versus && (earlyTypes.size < MAX_MAP_TYPES || earlyTypes.has(id))) earlyTypes.set(id, t);
+    return;
+  }
+  if (versus && s.by === MAP_OWNER) noteMapType(id, t);
+  if (s.type !== t) addSeg({ ...s, type: t });
+}
+
+/** The map is down: give its lines the types they were changed to this match (the latest heard last). */
+export function applyMapTypes(): void {
+  for (const [id, t] of earlyTypes) if (segs.get(id)?.by === MAP_OWNER) noteMapType(id, t);
+  earlyTypes.clear();
+  for (const [id, t] of mapTypes) { const s = segs.get(id); if (s && s.type !== t) addSeg({ ...s, type: t }); }
 }
 
 /** Every line, and every object with them (track/objects.ts). */

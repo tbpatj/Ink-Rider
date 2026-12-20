@@ -9,7 +9,7 @@ import { flags, flagsMsg, MAX_CPS, poleDist2, type FlagKind } from '../track/fla
 import type { LineTypeId } from '../track/lineTypes';
 import { objOn } from '../track/content';
 import { addObj, clampDrag, OBJ_INFO, objs, objWire, removeObj, type Obj, type ObjKind } from '../track/objects';
-import { addSeg, clearSegs, closestOnSeg, near, removeSeg, segs, type Seg } from '../track/track';
+import { addSeg, clearSegs, closestOnSeg, near, noteMapType, removeSeg, segs, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 
@@ -258,25 +258,43 @@ export function eraseAt(x: number, y: number): void {
 /** How near the pointer a line has to be to replace it, in screen px. */
 export const REPLACE_REACH = 10;
 
-/** Would replacing this line change it (and is it ours to change)? */
-export const replaceable = (s: Seg, t: LineTypeId): boolean =>
-  s.type !== t && !(rules.ink && s.by === MAP_OWNER);
+/** Does a map line run into a keep-clear zone (round the start or the finish)? */
+const mapLineInZone = (s: Seg, spots: ClearZone[]): boolean =>
+  s.by === MAP_OWNER && spots.some((f) => { const [qx, qy] = closestOnSeg(f.x, f.y, s); return (qx - f.x) ** 2 + (qy - f.y) ** 2 < f.r * f.r; });
+
+/**
+ * Would replacing this line change it? Any line can be retyped, the map's too
+ * (it can't be erased), except a map line in a keep-clear zone (`spots`, from
+ * clearSpots()): the run-up and the finish stay as the map made them.
+ */
+export const replaceable = (s: Seg, t: LineTypeId, spots: ClearZone[]): boolean =>
+  s.type !== t && !mapLineInZone(s, spots);
+
+let zoneToastAt = 0;
 
 /**
  * Replace: turn lines near (x, y) into the current type, keeping their shape,
  * id and author. `all` takes every line in reach (dragging), otherwise only
  * the nearest (a tap). Lines in `done` were already handled this drag. With
- * an ink limit each costs its length (none if it is that type already), map
- * lines stay, and one longer than the ink left stays.
+ * an ink limit each costs its length (none if it is that type already), and
+ * one longer than the ink left stays. Map lines can be retyped (not erased),
+ * but not in the keep-clear zones round the start and the finish.
  */
 export function replaceAt(x: number, y: number, done: Set<string>, all: boolean): void {
-  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), ink = rules.ink;
+  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), ink = rules.ink, spots = clearSpots();
   const hits: [Seg, number][] = [];
+  let zoned = false;
   near(x, y, reach, (s) => {
     if (done.has(s.id) || hits.some(([h]) => h === s)) return;
     const [qx, qy] = closestOnSeg(x, y, s), d = (qx - x) ** 2 + (qy - y) ** 2;
-    if (d < reach * reach && replaceable(s, t)) hits.push([s, d]);
+    if (d >= reach * reach || s.type === t) return;
+    if (mapLineInZone(s, spots)) zoned = true;
+    else hits.push([s, d]);
   });
+  if (zoned && !hits.length && performance.now() - zoneToastAt > 2500) {
+    zoneToastAt = performance.now();
+    toast("The map's lines near the start and the finish stay as they are");
+  }
   if (!all && hits.length > 1) hits.sort((a, b) => a[1] - b[1]).length = 1;
   let short = false;
   for (const [s] of hits) {
@@ -288,6 +306,7 @@ export function replaceAt(x: number, y: number, done: Set<string>, all: boolean)
     done.add(s.id);
     const n: Seg = { ...s, type: t };
     addSeg(n);
+    if (ink && s.by === MAP_OWNER) noteMapType(s.id, t); // versus (the only ink limit): for late joiners
     const i = editor.pending.indexOf(s);
     if (i >= 0) editor.pending[i] = n; // not sent yet: it goes with its new type
     else editor.retyped.set(s.id, t);

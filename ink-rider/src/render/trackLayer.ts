@@ -174,7 +174,7 @@ const previewSeen = new Set<Seg>();
 
 /** Replace: a ring in the new type's colour, and the lines in it that would change, lit up. */
 function replacePreview(x: number, y: number): void {
-  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), color = LINE_TYPES[t].color, seen = previewSeen;
+  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), color = LINE_TYPES[t].color, seen = previewSeen, spots = clearSpots();
   seen.clear();
   ctx.strokeStyle = color;
   ctx.globalAlpha = 0.55;
@@ -184,7 +184,7 @@ function replacePreview(x: number, y: number): void {
     if (seen.has(s)) return;
     seen.add(s);
     const [qx, qy] = closestOnSeg(x, y, s);
-    if ((qx - x) ** 2 + (qy - y) ** 2 < reach * reach && replaceable(s, t)) { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
+    if ((qx - x) ** 2 + (qy - y) ** 2 < reach * reach && replaceable(s, t, spots)) { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
   });
   ctx.stroke();
   ctx.globalAlpha = 1;

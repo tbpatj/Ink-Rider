@@ -28,7 +28,7 @@
 import { editor } from '../editor/editor';
 import { arrive, becameHost, menu, onMenuMsg, sendMenu } from '../mode/menu';
 import { applyRace, onRaceLeave, onRacePlayerMsg, raceOwnsTrack, sendRaceTo } from '../mode/race';
-import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack } from '../mode/versus';
+import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack, vs } from '../mode/versus';
 import { MAP_OWNER } from '../config';
 import { onBlastMsg } from '../game/blasts';
 import { onWeaponMsg } from '../game/items';
@@ -42,7 +42,7 @@ import { addObj, MAX_MAP_OBJS, objs, parseObj, removeObj, removeObjsBy } from '.
 
 /** Objects each player's map load may still add (set when its first chunk arrives). */
 const mapLoads = new Map<string, number>();
-import { addSeg, clearSegs, removeSeg, segs } from '../track/track';
+import { addSeg, clearSegs, removeSeg, retypeSeg, segs } from '../track/track';
 import { parseSeg } from '../track/wire';
 import { renderHud } from '../ui/hud';
 import { hideLobby } from '../ui/lobby';
@@ -163,7 +163,8 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       // Lines someone replaced: same shape and id, a new type. Only lines we have.
       const t = d.t;
       if (!isLineType(t) || !Array.isArray(d.ids)) break;
-      for (const id of d.ids) { const s = typeof id === 'string' && segs.get(id); if (s && s.type !== t) addSeg({ ...s, type: t }); }
+      // In versus a map line's new type is remembered, for a late joiner (and one still loading the map).
+      for (const id of d.ids) if (typeof id === 'string') retypeSeg(id, t, vs.on);
       break;
     }
     case 'need':

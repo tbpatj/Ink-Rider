@@ -26,7 +26,7 @@ import { MAP_OWNER } from '../config';
 import { builtinAsMap, builtinById } from '../maps';
 import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
 import { flags, resetFlags } from '../track/flags';
-import { addSeg, removeSeg, segs } from '../track/track';
+import { addMapTypes, addSeg, applyMapTypes, clearMapTypes, mapTypesWire, removeSeg, segs } from '../track/track';
 import { lineOn, objOn, sanitizeContent, setContent, type ContentOpts } from '../track/content';
 import { allVoted, offerSkip } from '../net/skipVote';
 import { gameMsg } from '../net/socket';
@@ -205,6 +205,8 @@ interface VsWire {
   g: string[];
   /** Coins picked up this round: [player, object ids]. */
   cn: [string, string[]][];
+  /** Map lines given a new type this match: [line id, type]. Only to a late joiner (the rest heard each retype). */
+  mt?: [string, LineTypeId][];
   /** Sent to a late joiner: the track comes separately, so don't rebuild the map. */
   j?: 1;
   [field: string]: unknown;
@@ -223,7 +225,7 @@ function wire(): VsWire {
 
 /** The match as it stands, to a late joiner. */
 export function sendVsTo(to: string): void {
-  if (vs.on) gameMsg({ ...wire(), j: 1 }, to);
+  if (vs.on) gameMsg({ ...wire(), mt: mapTypesWire(), j: 1 }, to);
 }
 
 const num = (v: unknown, ok: readonly number[], d: number): number => (ok.includes(v as number) ? (v as number) : d);
@@ -254,7 +256,8 @@ export function applyVs(d: Record<string, unknown>): void {
   const now = performance.now();
   const wasOn = vs.on;
   // A new match: last match's item is no use, and nothing carries over in your hands.
-  if (!wasOn || r < vs.round || (vs.phase === 'final' && ph !== 'final')) { vs.item = null; setHeld(null); }
+  // The map as it was made, too: retyped map lines are this match's.
+  if (!wasOn || r < vs.round || (vs.phase === 'final' && ph !== 'final')) { vs.item = null; setHeld(null); clearMapTypes(); }
   // Joining a match under way: the host sends the lines drawn so far, we put the map down ourselves.
   const joining = !wasOn && !!d.j;
   vs.on = true;
@@ -269,6 +272,8 @@ export function applyVs(d: Record<string, unknown>): void {
   setContent(vs.opts);
   // Mines gone this match: the host's list is the whole of it (a new match's is empty).
   setGone(d.g);
+  // Map lines retyped this match so far, joining late (the map goes down below, with them).
+  if (joining) addMapTypes(d.mt);
   // Coins: what the host knows, for a late joiner and a new host.
   if (Array.isArray(d.cn)) for (const e of d.cn) {
     if (Array.isArray(e) && typeof e[0] === 'string' && Array.isArray(e[1])) for (const id of e[1].slice(0, 200)) if (typeof id === 'string') coinSet(e[0]).add(id);
@@ -333,6 +338,7 @@ function setUpMap(fresh: boolean): void {
   const builtin = builtinById(id);
   if (builtin) {
     putMapOnTrack(builtinAsMap(builtin), { clear: fresh, flags: fresh });
+    applyMapTypes();
     vs.mapLoad = 'ok';
     return;
   }
@@ -344,6 +350,7 @@ function setUpMap(fresh: boolean): void {
     (map) => {
       if (token !== mapToken || !vs.on) return;
       putMapOnTrack(map, { clear: false, flags: fresh });
+      applyMapTypes();
       vs.mapLoad = 'ok';
       mapArrived(fresh);
     },
@@ -633,6 +640,7 @@ export function startMatch(opts: VsOpts): void {
   vs.started = 0;
   vs.on = false; // so round 1 builds the map like any new round
   goneObjs.clear(); // a new match: every mine back
+  clearMapTypes(); // and the map as it was made
   startRound(1);
 }
 
@@ -693,6 +701,7 @@ export function giveUp(): void {
 /** Leaving versus (back to a menu): no more match, ordinary rules come from the screen. */
 export function stopVersus(): void {
   goneObjs.clear();
+  clearMapTypes();
   // A map versus put down comes off the track (it would otherwise go to every newcomer); drawn lines stay.
   if (versusOwnsTrack()) {
     for (const [id, s] of [...segs]) if (s.by === MAP_OWNER) removeSeg(id);
