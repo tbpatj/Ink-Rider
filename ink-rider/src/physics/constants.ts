@@ -42,6 +42,13 @@ export const SPIN_DRAG = 1.6;
  */
 export const HILL_ASSIST = 0.55;
 export const HILL_ASSIST_MAX = 0.5;
+/**
+ * Hill power only while every wheel touched something, or every hover pad was
+ * within hover height of ground beneath it (not a wall), within this many
+ * seconds: none in a wheelie, where it would tip the vehicle further over,
+ * but small wheels that chatter on a slope keep it.
+ */
+export const HILL_TOUCH_T = 0.1;
 
 // Special lines.
 export const BOOST = 2200;
