@@ -191,3 +191,11 @@ body.versus .menu, body.versus #typeMenu { top:110px; }
 #menuCard .choose { display:inline-flex; align-items:center; gap:6px; font-size:13px; border-radius:999px; padding:5px 12px; }
 #menuCard .choose svg { width:16px; height:16px; fill:none; stroke:currentColor; }
 #menuCard .choose svg .f { fill:currentColor; stroke:none; }
+
+/* Phones in landscape: lower, with the toolbar (--stackB is in responsive.css).
+   The place bar only shows with the toolbar and ride bar hidden: it takes the bottom slot. */
+@media (max-height:500px) and (orientation:landscape) {
+  #ink { bottom:calc(var(--stackB) + 102px); }
+  body:has(#ride[hidden]) #ink { bottom:calc(var(--stackB) + 52px); }
+  #placeBar { bottom:var(--stackB); }
+}
