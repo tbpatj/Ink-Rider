@@ -56,7 +56,7 @@ const seg = (k: keyof typeof VS_CHOICES, fmt: (v: number) => string): string =>
  */
 function contentRow(c: ContentOpts, p: '' | 'r', inGrid = false): string {
   const n = c.off.length;
-  return `<div class="setRow${inGrid ? ' rounds' : ''}"><div class="setLabel"><b>Usable items</b><small>Bombs, lasers, boosts… Off removes them from the map too</small></div>
+  return `<div class="setRow${inGrid ? ' rounds' : ''}"><div class="setLabel"><b>Usable items</b><small>Bombs, lasers, boosts… Off takes them off the track too</small></div>
       <div class="seg"><button data-mid="${p}citems:1" class="${c.items ? 'on' : ''}">On</button><button data-mid="${p}citems:0" class="${c.items ? '' : 'on'}">Off</button></div>
       ${inGrid ? '' : `<button data-mid="${p}content" class="choose">${iconSvg('dots')}<span>Choose what's in play${n ? ` · ${n} off` : ''}</span></button>`}</div>`;
 }

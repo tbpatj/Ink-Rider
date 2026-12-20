@@ -4,9 +4,9 @@
 // own ride only. What a hit does happens to whoever was hit, on their screen.
 //
 //   fire  {id, w, x, y, dx, dy, v}   a bolt (w: laser, zgblast, freeze) from (x, y), at v px/s
-//   hit   {id}                       a bolt hit someone: stop drawing it
+//   hit   {id, by}                   a bolt (by its maker) hit the sender: stop drawing it
 //   bomb  {id, x, y, vx, vy}         a bomb dropped (it rolls and blows up after BOMB_FUSE)
-//   bboom {id}                       a bomb went off early: someone rode into it
+//   bboom {id, by}                   a bomb (by its maker) went off early: the sender rode into it
 //
 // Bolts and bombs start when they arrive; nothing about them goes to a late
 // joiner. Bombs roll against the lines only (not the moving objects), so
@@ -24,7 +24,8 @@ import { closestOnSeg, near, rayToLine, type Seg } from '../track/track';
 import { room } from '../state';
 import { r1, type Vec } from '../util/math';
 import { addBlast } from './blasts';
-import { addFx, hurt } from './effects';
+import { addFx, hurt, mayJump } from './effects';
+import { toast } from '../ui/toast';
 import { hands, setHeld } from './pickups';
 
 export type BoltKind = 'laser' | 'zgblast' | 'freeze';
@@ -104,6 +105,8 @@ export function facing(b: Ride): Vec {
 export function useItem(b: Ride | null, finished: boolean, aim?: Vec): boolean {
   const id = hands.held;
   if (!id || !riding(b) || finished) return false;
+  // Frozen: nothing to be done until it thaws (a boost or a jump would break the freeze).
+  if (!mayJump(b)) { toast('Frozen: wait for the thaw'); return false; }
   USE[id](b, aim);
   setHeld(null);
   return true;

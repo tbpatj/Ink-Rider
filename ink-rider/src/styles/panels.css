@@ -61,7 +61,8 @@ button.pause { background:#92400e; color:#fff; }
 #typeMenu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:6px 10px; white-space:normal; }
 #typeMenu i { width:24px; height:5px; border-radius:3px; flex:none; }
 #typeMenu small { display:block; color:var(--muted); font-size:11px; }
-#rideInfo { bottom:14px; left:12px; padding:7px 10px; font-size:12px; color:var(--muted); }
+#rideInfo { bottom:14px; left:12px; padding:7px 10px; font-size:12px; color:var(--muted); max-width:calc(50% - 100px); }
+#rideInfo .keys kbd { white-space:nowrap; }
 #rideInfo b { color:var(--ink); font-variant-numeric: tabular-nums; }
 #rideInfo .keys { margin-top:3px; }
 kbd { font: 11px ui-monospace, Menlo, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; color:var(--ink); }

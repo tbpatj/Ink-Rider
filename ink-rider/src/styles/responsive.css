@@ -11,5 +11,5 @@
   #typeMenu, .menu { top:auto; bottom:calc(112px + env(safe-area-inset-bottom)); }
   #typeMenu, .menu { max-height:calc(100vh - 130px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); max-height:calc(100dvh - 130px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); }
   #mpPanel { max-height:calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-  #rideInfo { bottom:auto; left:auto; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right)); }
+  #rideInfo { bottom:auto; left:auto; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right)); max-width:none; }
 }

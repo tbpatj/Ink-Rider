@@ -71,12 +71,13 @@ function onPointerDown(e: PointerEvent): void {
     if (pinch) return;
   }
   const w = toWorld(e.clientX, e.clientY);
-  // Holding an item while riding: a press uses it, aimed there. Racing (no
-  // drawing) at once; in free draw only a tap, so strokes still draw.
+  // Holding an item while riding: a press uses it, aimed there. A mouse
+  // while racing (no drawing) at once; otherwise only a tap, so strokes still
+  // draw and a pinch or a pan doesn't spend it.
   itemTap = null;
   if (hands.held && riding() && e.button === 0 && room.code) {
-    if (!rules.draw) { useHeldItem(w); return; }
-    if (editor.tool === 'draw' || editor.tool === 'line' || editor.tool === 'pan') itemTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), follow: cam.follow };
+    if (!rules.draw && e.pointerType === 'mouse') { useHeldItem(w); return; }
+    if (!rules.draw || editor.tool === 'draw' || editor.tool === 'line' || editor.tool === 'pan') itemTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), follow: cam.follow };
   }
   if (editor.tool === 'pan' || e.button === 1 || e.button === 2) {
     panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };

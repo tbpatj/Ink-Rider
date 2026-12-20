@@ -32,7 +32,7 @@ import { nameOf, room } from '../state';
 import { flags, resetFlags } from '../track/flags';
 import { clearSegs, segs } from '../track/track';
 import { sanitizeContent, setContent, type ContentOpts } from '../track/content';
-import { goneObjs, removeObj } from '../track/objects';
+import { goneObjs, setGone } from '../track/objects';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 import { setRules, type BannerKind } from './rules';
@@ -183,7 +183,7 @@ export function applyRace(d: Record<string, unknown>): void {
   race.on = true;
   race.phase = ph;
   setContent(race.opts);
-  if (Array.isArray(d.g)) for (const id of d.g.slice(0, 1000)) if (typeof id === 'string') { goneObjs.add(id); removeObj(id); }
+  setGone(d.g);
   race.deadline = now + (Number(d.left) || 0);
   if (ph === 'race') race.go = now + (Number(d.go) || 0);
   race.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
@@ -424,6 +424,7 @@ export function startRace(opts: RaceOpts): void {
   // The last race's results must not go out with the new one.
   race.done = new Map();
   race.cps = new Map();
+  goneObjs.clear(); // nor its mines that went off
   const w = { ...wire(), n };
   // Sent before we apply it: applying can send our own `rload` at once (a
   // custom map is already here), and that must not reach anyone ahead of the race.
@@ -463,6 +464,7 @@ export function endRace(): void {
  */
 export function stopRace(): void {
   if (!race.on) return;
+  goneObjs.clear();
   if (raceOwnsTrack()) { clearSegs(); resetFlags(); game.saved = null; }
   race.on = false;
   race.entered = '';

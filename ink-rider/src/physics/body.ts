@@ -516,12 +516,13 @@ function comVel(b: Ride): Vec {
 
 /**
  * Add the same velocity (px/s) to every point, so the ride is thrown without
- * a twist; its centre of mass ends up no faster than MAX_V.
+ * a twist. It never takes the centre of mass past 0.9 MAX_V, or past the
+ * speed it had if that was more: a kick may slow you, never cap you.
  */
 export function addVelocity(b: Ride, vx: number, vy: number): void {
   const v = comVel(b);
   let nx = v.x + vx * DT, ny = v.y + vy * DT;
-  const sp = Math.hypot(nx, ny), cap = MAX_V * DT * 0.9;
+  const sp = Math.hypot(nx, ny), cap = Math.max(MAX_V * DT * 0.9, Math.hypot(v.x, v.y));
   if (sp > cap) { nx *= cap / sp; ny *= cap / sp; }
   const dx = nx - v.x, dy = ny - v.y;
   for (const p of b.pts) { p.ox -= dx; p.oy -= dy; }

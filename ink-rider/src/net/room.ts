@@ -214,7 +214,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       if (Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, from); if (o) addObj(o, false); }
       break;
     case 'boom':
-      onBoomMsg(d);
+      onBoomMsg(from, d);
       break;
     case 'blast':
       onBlastMsg(d);

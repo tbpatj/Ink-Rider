@@ -185,6 +185,13 @@ export let objVersion = 0;
  */
 export const goneObjs = new Set<string>();
 
+/** The host's whole list of objects gone (from the wire, unchecked): just those, and off the track. */
+export function setGone(g: unknown): void {
+  if (!Array.isArray(g)) return;
+  goneObjs.clear();
+  for (const id of g.slice(0, 1000)) if (typeof id === 'string') { goneObjs.add(id); removeObj(id); }
+}
+
 /** Add (or replace) an object. `capEach`: hold its author to their share (not for a whole map being loaded). */
 export function addObj(o: Obj, capEach = true): boolean {
   if (goneObjs.has(o.id)) return false;

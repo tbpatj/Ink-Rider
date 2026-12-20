@@ -179,16 +179,19 @@ function ferris(o: Obj, t: number): void {
 /** The slot wheel: a disc with round notches cut from its rim. */
 function slotWheel(o: Obj, t: number): void {
   const R = wheelR(o), a0 = wheelAngle(o, t, SLOT_SPIN);
+  // The outline: the rim between notches, and each notch bitten in. b is
+  // half the rim angle a notch takes; e where its edge meets the rim, seen from its centre.
+  const r = Math.min(SLOT_NOTCH, R * 1.9), b = 2 * Math.asin(r / (2 * R)), e = Math.PI / 2 + b / 2;
   ctx.save();
   ctx.beginPath();
-  ctx.arc(o.x1, o.y1, R, 0, TAU);
   for (let i = 0; i < SLOT_N; i++) {
-    const a = a0 + (i * TAU) / SLOT_N;
-    ctx.moveTo(o.x1 + Math.cos(a) * R + SLOT_NOTCH, o.y1 + Math.sin(a) * R);
-    ctx.arc(o.x1 + Math.cos(a) * R, o.y1 + Math.sin(a) * R, SLOT_NOTCH, 0, TAU);
+    const a = a0 + (i * TAU) / SLOT_N, next = a + TAU / SLOT_N;
+    ctx.arc(o.x1, o.y1, R, a + b, next - b);
+    ctx.arc(o.x1 + Math.cos(next) * R, o.y1 + Math.sin(next) * R, r, next - e, next + e, true);
   }
+  ctx.closePath();
   ctx.fillStyle = '#334155';
-  ctx.fill('evenodd');
+  ctx.fill();
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 2.5;
   ctx.stroke();

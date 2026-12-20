@@ -131,16 +131,26 @@ function rangeOf(o: Obj): number {
   return r;
 }
 
-/** A missile that locked onto our ride: stepped from then on. */
-interface Homing { x: number; y: number; vx: number; vy: number; age: number; dead: boolean }
-const homing = new WeakMap<Ride, Map<string, Homing>>();
+/**
+ * A missile that locked onto us: stepped from then on. Kept by "launcher:k:j"
+ * across respawns, so one that burst stays burst; dropped a while after its
+ * launch time (born) has passed.
+ */
+interface Homing { x: number; y: number; vx: number; vy: number; age: number; dead: boolean; born: number }
+const homing = new Map<string, Homing>();
+
+/** Forget missiles long over (each step), or all of them (a new ride from the start). */
+export function pruneMissiles(t = Infinity): void {
+  if (t === Infinity) { homing.clear(); return; }
+  for (const [key, h] of homing) if (t - h.born > MISSILE_LIFE + 1) homing.delete(key);
+}
 
 /**
  * Each missile of launcher o in flight at τ: where it is and which way it
  * points. Ours (homing on `b`) where they've locked on, else straight.
  */
 export function eachMissile(o: Obj, t: number, b: Ride | null, fn: (x: number, y: number, ang: number) => void): void {
-  const mine = b ? homing.get(b) : undefined, range = rangeOf(o), m = muzzle(o), d = launchDir(o), life = range / MISSILE_SPEED;
+  const mine = b ? homing : undefined, range = rangeOf(o), m = muzzle(o), d = launchDir(o), life = range / MISSILE_SPEED;
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const h = mine?.get(`${o.id}:${k}:${j}`);
@@ -153,7 +163,7 @@ export function eachMissile(o: Obj, t: number, b: Ride | null, fn: (x: number, y
 
 /** Step launcher o's missiles for our ride b, to τ = t: lock on, home in, hit. */
 function stepMissiles(o: Obj, t: number, b: Ride): void {
-  let mine = homing.get(b);
+  const mine = homing;
   const range = rangeOf(o), m = muzzle(o), d = launchDir(o), life = range / MISSILE_SPEED, c = centre(b.pts);
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
   const hits = (x: number, y: number): boolean => b.pts.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < (p.r + MISSILE_R) ** 2);
@@ -164,14 +174,13 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
   };
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const key = `${o.id}:${k}:${j}`;
-    let h = mine?.get(key);
+    let h = mine.get(key);
     if (!h) {
       const age = t - missileTime(k, j);
       if (age < 0 || age > life) continue;
       const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
       if (b.crashed || (x - c.x) ** 2 + (y - c.y) ** 2 > LOCK * LOCK) continue;
-      if (!mine) homing.set(b, (mine = new Map()));
-      h = { x, y, vx: d.x * MISSILE_SPEED * DT, vy: d.y * MISSILE_SPEED * DT, age, dead: false };
+      h = { x, y, vx: d.x * MISSILE_SPEED * DT, vy: d.y * MISSILE_SPEED * DT, age, dead: false, born: missileTime(k, j) };
       mine.set(key, h);
     }
     if (h.dead) continue;
@@ -197,13 +206,12 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
   }
   // Straight missiles that fly into us before locking on (point blank).
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
-    if (mine?.has(`${o.id}:${k}:${j}`)) continue;
+    if (mine.has(`${o.id}:${k}:${j}`)) continue;
     const age = t - missileTime(k, j);
     if (age < 0 || age > life) continue;
     const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
     if (!hits(x, y)) continue;
-    if (!mine) homing.set(b, (mine = new Map()));
-    const h: Homing = { x, y, vx: 0, vy: 0, age, dead: false };
+    const h: Homing = { x, y, vx: 0, vy: 0, age, dead: false, born: missileTime(k, j) };
     mine.set(`${o.id}:${k}:${j}`, h);
     boom(h, x, y, true);
   }
@@ -307,6 +315,7 @@ export function prepareStep(b: Ride): void {
   movers.n = 0;
   if (!objs.size) return;
   const t1 = b.t + offset + DT, t0 = t1 - DT;
+  if (homing.size) pruneMissiles(t1);
   box.x0 = box.y0 = Infinity; box.x1 = box.y1 = -Infinity;
   for (const p of b.pts) { box.x0 = Math.min(box.x0, p.x); box.x1 = Math.max(box.x1, p.x); box.y0 = Math.min(box.y0, p.y); box.y1 = Math.max(box.y1, p.y); }
   box.x0 -= NEAR; box.y0 -= NEAR; box.x1 += NEAR; box.y1 += NEAR;

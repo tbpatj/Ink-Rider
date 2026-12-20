@@ -33,7 +33,7 @@ import { nameOf, room } from '../state';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
-import { addObj, goneObjs, OBJ_INFO, OBJ_KINDS, objs, removeObj, type Obj, type ObjKind } from '../track/objects';
+import { addObj, goneObjs, setGone, OBJ_INFO, OBJ_KINDS, objs, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { INK_EPS, setRules, type BannerKind, type InkBudget, type Rules } from './rules';
 
 /**
@@ -247,9 +247,8 @@ export function applyVs(d: Record<string, unknown>): void {
   vs.roundPts = new Map(pairs(d.rp));
   vs.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
   setContent(vs.opts);
-  // Mines gone this match: ours to forget too (a new match starts with none, below).
-  if (r === 1 && ph === 'draw' && !wasOn) goneObjs.clear();
-  if (Array.isArray(d.g)) for (const id of d.g.slice(0, 1000)) if (typeof id === 'string') { goneObjs.add(id); removeObj(id); }
+  // Mines gone this match: the host's list is the whole of it (a new match's is empty).
+  setGone(d.g);
   // Coins: what the host knows, for a late joiner and a new host.
   if (Array.isArray(d.cn)) for (const e of d.cn) {
     if (Array.isArray(e) && typeof e[0] === 'string' && Array.isArray(e[1])) for (const id of e[1].slice(0, 200)) if (typeof id === 'string') coinSet(e[0]).add(id);
@@ -548,7 +547,7 @@ export function onVsPlayerMsg(from: string, d: Record<string, unknown>): boolean
   else if (d.k === 'coin') {
     // Only a real coin, during the race, once each.
     const o = typeof d.id === 'string' ? objs.get(d.id) : undefined;
-    if (o?.kind === 'c-coin' && raceLive() && !vs.done.has(from)) coinSet(from).add(o.id);
+    if (o?.kind === 'c-coin' && objOn('c-coin', vs.opts) && raceLive() && !vs.done.has(from)) coinSet(from).add(o.id);
   }
   else if (d.k === 'finish' && vs.phase === 'race' && !vs.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
     vs.done.set(from, Math.max(0, d.t));
@@ -594,6 +593,7 @@ export function startMatch(opts: VsOpts): void {
   vs.entered = '';
   vs.started = 0;
   vs.on = false; // so round 1 builds the map like any new round
+  goneObjs.clear(); // a new match: every mine back
   startRound(1);
 }
 
@@ -653,6 +653,7 @@ export function giveUp(): void {
 
 /** Leaving versus (back to a menu): no more match, ordinary rules come from the screen. */
 export function stopVersus(): void {
+  goneObjs.clear();
   // A map versus put down comes off the track (it would otherwise go to every newcomer); drawn lines stay.
   if (versusOwnsTrack()) {
     for (const [id, s] of [...segs]) if (s.by === MAP_OWNER) removeSeg(id);

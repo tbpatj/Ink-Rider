@@ -7,6 +7,7 @@
 // count in versus only (rules.coins), once each per round. A mine goes off
 // for everyone (`boom {id}`) and is gone for good.
 import { rules } from '../mode/rules';
+import { room } from '../state';
 import { gameMsg } from '../net/socket';
 import { type Ride } from '../physics/body';
 import { objOn } from '../track/content';
@@ -97,8 +98,20 @@ export function checkTouches(b: Ride): void {
   }
 }
 
-/** `boom {id}` from someone: only a mine we have goes off. */
-export function onBoomMsg(d: Record<string, unknown>): void {
+/** How far from a sender's last pose a mine they set off may be (poses lag a little). */
+const BOOM_NEAR = 500;
+
+/** Where a player's rider last was, if we've had a pose. */
+function riderAt(from: string): { x: number; y: number } | null {
+  const p = room.peers.get(from)?.ghost?.snaps.at(-1)?.p;
+  return p ? { x: p[0], y: p[1] } : null;
+}
+
+/** `boom {id}` from someone: only a mine we have, in play, goes off, and only near the sender's rider. */
+export function onBoomMsg(from: string, d: Record<string, unknown>): void {
   const o = typeof d.id === 'string' ? objs.get(d.id) : undefined;
-  if (o?.kind === 'mine') mineGoesOff(o, null, false);
+  if (o?.kind !== 'mine' || !objOn('mine')) return;
+  const at = riderAt(from);
+  if (at && (at.x - o.x1) ** 2 + (at.y - o.y1) ** 2 > BOOM_NEAR ** 2) return;
+  mineGoesOff(o, null, false);
 }

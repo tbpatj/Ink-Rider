@@ -125,8 +125,9 @@ function updatePowers(): void {
   const ride = game.ride;
   const live = !!room.code && !!ride && !ride.paused && !ride.lost && !game.finished;
   const held = live ? hands.held : null;
-  const fx = live ? fxLeft(ride) : [];
-  const key = `${held ?? ''}|${fx.map(([id, s]) => id + Math.ceil(s)).join(',')}`;
+  // Whole seconds left of each effect (fxLeft gives the share of its time).
+  const fx = live ? fxLeft(ride).map(([id, share]) => [id, Math.ceil(share * FX[id].dur)] as const) : [];
+  const key = `${held ?? ''}|${fx.map(([id, s]) => id + s).join(',')}`;
   if (key === shownPowers) return;
   shownPowers = key;
   $('powers').hidden = !held && !fx.length;
@@ -139,7 +140,7 @@ function updatePowers(): void {
     hb.style.setProperty('--item', it.color);
   }
   $('fxChips').innerHTML = fx.map(([id, s]) =>
-    `<span style="--fx:${FX[id].color}">${FX[id].glyph} ${FX[id].name} ${Math.ceil(s)}</span>`).join('');
+    `<span style="--fx:${FX[id].color}">${FX[id].glyph} ${FX[id].name} ${s}</span>`).join('');
 }
 
 /** Time, speed and crashes, each frame while the stats show. */

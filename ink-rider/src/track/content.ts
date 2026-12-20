@@ -35,16 +35,12 @@ export function sanitizeContent(x: unknown): ContentOpts {
 /** In force now. */
 const active = { items: true, off: new Set<string>() };
 
-/** Bumped on every change, for anything that caches what's enabled. */
-export let contentVersion = 0;
-
 /** Put a match's filters in force, or with null take them all away (free draw, menus). */
 export function setContent(c: ContentOpts | null): void {
   const items = c ? c.items : true, off = c ? c.off : [];
   if (items === active.items && off.length === active.off.size && off.every((id) => active.off.has(id))) return;
   active.items = items;
   active.off = new Set(off);
-  contentVersion++;
 }
 
 /** Is this object kind (or pickup) in play under some options (the ones in force when left out)? */
