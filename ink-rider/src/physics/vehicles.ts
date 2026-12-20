@@ -57,6 +57,13 @@ export interface VehicleDef {
   /** False for vehicles you only ride along on (the sled): no gas, brake, lean or turn. */
   controls?: boolean;
   hover?: HoverDef;
+  // Ride feel; each falls back to physics/constants.ts when left out.
+  /** Damping on the soft springs, per second (SPRING_DAMP). */
+  springDamp?: number;
+  /** Rotational drag, per second (SPIN_DRAG). */
+  spinDrag?: number;
+  /** Share of a slope's pull the drive pushes against (HILL_ASSIST). */
+  hillAssist?: number;
 }
 
 export type VehicleId = 'bike' | 'scooter' | 'skateboard' | 'wheelchair' | 'truck' | 'sled' | 'hoverboard' | 'hoverbike';
@@ -78,6 +85,7 @@ export const VEHICLES: Record<VehicleId, VehicleDef> = {
   },
   skateboard: {
     name: 'Skateboard', crash: true, mirror: true, drive: 'both', accel: 500, topSpeed: 780, brake: 900, lean: 38,
+    hillAssist: 0.75, // the weakest motor: more help up a hill
     pts: [{ x: -15, y: 0, r: 5, kind: 'wheel' }, { x: 15, y: 0, r: 5, kind: 'wheel' },
           { x: 1, y: -61, r: 7, m: HEAD_M, kind: 'head' }],
     sticks: [[0, 1, 1], [0, 2, 0.12], [1, 2, 0.12]], top: 70,
@@ -85,6 +93,7 @@ export const VEHICLES: Record<VehicleId, VehicleDef> = {
   // Big wheel behind, small caster in front; it always drives the big wheel.
   wheelchair: {
     name: 'Wheelchair', crash: true, mirror: false, swap: true, drive: 0, accel: 560, topSpeed: 780, brake: 1200, lean: 34,
+    spinDrag: 2.5, // big wheel and caster pitch hard over bumps
     pts: [{ x: -15, y: 0, r: 14, kind: 'wheel' }, { x: 15, y: 9, r: 5, kind: 'wheel' },
           { x: -4, y: -50, r: 7, m: HEAD_M, kind: 'head' }],
     sticks: [[0, 1, 1], [0, 2, 0.12], [1, 2, 0.12]], top: 60, frame: [-17, 34],
@@ -119,6 +128,7 @@ export const VEHICLES: Record<VehicleId, VehicleDef> = {
   },
   hoverbike: {
     name: 'Hover bike', crash: true, mirror: true, drive: 'both', accel: 700, topSpeed: 1050, brake: 1000, lean: 40,
+    hillAssist: 0.3, // strong already: steep walls should still slow it
     hover: { height: 22, lift: 2.2, damp: 13 },
     pts: [{ x: -22, y: 0, r: 5, kind: 'hover' }, { x: 22, y: 0, r: 5, kind: 'hover' },
           { x: 8, y: -46, r: 7, m: HEAD_M, kind: 'head' }],

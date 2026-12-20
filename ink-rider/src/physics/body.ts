@@ -91,6 +91,8 @@ export interface BodyPoint {
   px: number;
   py: number;
   pang: number;
+  /** Ride time this point last touched something (-1: not yet). */
+  touchT: number;
   /**
    * A ground point (wheel, runner, hover pad) standing on plain track after
    * the latest step: the spot on the line under it. Null when it touched
@@ -178,7 +180,7 @@ export interface Controls {
 export const NO_KEYS: Readonly<Controls> = { gas: false, brake: false, left: false, right: false };
 
 export function newPoint(i: number, x: number, y: number, ox: number, oy: number, r: number, im: number, kind: PointKind): BodyPoint {
-  return { i, x, y, ox, oy, r, im, kind, ang: 0, spin: 0, cn: null, vx: 0, vy: 0, px: x, py: y, pang: 0, foot: null };
+  return { i, x, y, ox, oy, r, im, kind, ang: 0, spin: 0, cn: null, vx: 0, vy: 0, px: x, py: y, pang: 0, foot: null, touchT: -1 };
 }
 
 /** Whether a point overlaps a solid line. */
@@ -363,8 +365,15 @@ function lean(b: Ride, dir: number): void {
   }
 }
 
-/** Share of the soft springs' stretch speed, and of the vehicle's spin, lost per step. */
-const SPRING_K = 1 - Math.exp(-SPRING_DAMP * DT), SPIN_K = 1 - Math.exp(-SPIN_DRAG * DT);
+/** Share of a per-second rate lost per step. */
+const perStep = (rate: number): number => 1 - Math.exp(-rate * DT);
+
+/**
+ * Gravity's pull back down a slope (unit direction tx, ty the way we're going),
+ * per step: 0 on the flat or downhill, at most a HILL_ASSIST_MAX slope's.
+ */
+const slopePull = (gx: number, gy: number, tx: number, ty: number): number =>
+  Math.min(Math.max(0, -(gx * tx + gy * ty)), Math.hypot(gx, gy) * HILL_ASSIST_MAX);
 
 /**
  * Damp the soft sticks (stiffness under 1): take part of the speed at which
@@ -372,12 +381,13 @@ const SPRING_K = 1 - Math.exp(-SPRING_DAMP * DT), SPIN_K = 1 - Math.exp(-SPIN_DR
  * the suspension settle after a bump instead of springing the wheels off it.
  */
 function dampSprings(b: Ride): void {
+  const K = perStep(b.def.springDamp ?? SPRING_DAMP);
   for (const [ia, ib, , k] of b.sticks) {
     if (k >= 1) continue;
     const a = b.pts[ia], c = b.pts[ib];
     const dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy) || 1e-6, ux = dx / d, uy = dy / d;
     const rv = ((c.x - c.ox) - (a.x - a.ox)) * ux + ((c.y - c.oy) - (a.y - a.oy)) * uy;
-    const w = a.im + c.im, j = rv * SPRING_K / w;
+    const w = a.im + c.im, j = rv * K / w;
     // v = x - ox, so raising a velocity by dv lowers ox by dv.
     a.ox -= ux * j * a.im; a.oy -= uy * j * a.im;
     c.ox += ux * j * c.im; c.oy += uy * j * c.im;
@@ -394,7 +404,7 @@ function spinDrag(b: Ride): void {
     I += m * (rx * rx + ry * ry);
   }
   if (I < 1e-6) return;
-  const w = (L / I) * SPIN_K; // rad per step to take off
+  const w = (L / I) * perStep(b.def.spinDrag ?? SPIN_DRAG); // rad per step to take off
   // The spin moves each point at (-w ry, w rx); remove that from its velocity.
   for (const p of b.pts) {
     const rx = p.x - c.x, ry = p.y - c.y;
@@ -463,7 +473,11 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
   for (const p of b.pts) v += (p.vx * fx + p.vy * fy) / p.im;
   v /= b.mass;
   let dv = 0;
-  if (keys.gas && v < b.def.topSpeed * DT) dv = Math.min(b.def.topSpeed * DT - v, b.def.accel * dt2);
+  if (keys.gas && v < b.def.topSpeed * DT) {
+    // Hill power, as for wheels: push against part of the slope's pull the way it faces.
+    const pull = slopePull(b.gx * b.gScale * dt2, b.gy * b.gScale * dt2, fx, fy) * (b.def.hillAssist ?? HILL_ASSIST);
+    dv = Math.min(b.def.topSpeed * DT - v, b.def.accel * dt2 + pull);
+  }
   if (keys.brake) dv = -Math.sign(v) * Math.min(Math.abs(v), b.def.brake * dt2);
   for (const p of b.pts) { p.x += fx * dv; p.y += fy * dv; }
 }
@@ -497,6 +511,10 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     for (const p of b.pts) { const n = collide(b, p, it === ITER - 1); if (n) p.cn = n; }
   }
   const rear = b.dir > 0 ? 0 : 1;
+  // Hill power only with every wheel down (or just off: small wheels chatter on a slope); in
+  // a wheelie it would just tip the vehicle further over.
+  for (const p of b.pts) if (p.cn) p.touchT = b.t;
+  const allDown = b.pts.every((p) => p.kind !== 'wheel' || b.t - p.touchT <= 0.1);
   let gnx = 0, gny = 0, grounded = false;
   // Contacts: no sinking, wheels roll and drive, everything else rubs.
   for (const p of b.pts) {
@@ -545,8 +563,8 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
       if (driven && keys.gas) {
         const top = b.def.topSpeed * DT;
         // Gravity's pull back down the slope, per step (0 on the flat or downhill), up to a 30-degree slope's.
-        const pull = Math.min(Math.max(0, -(gx * tx + gy * ty) * b.dir), Math.hypot(gx, gy) * HILL_ASSIST_MAX);
-        if (vt * b.dir < top) vt = b.dir * Math.min(top, vt * b.dir + b.def.accel * b.push * dt2 + pull * HILL_ASSIST * b.push);
+        const pull = allDown ? slopePull(gx, gy, tx * b.dir, ty * b.dir) * (b.def.hillAssist ?? HILL_ASSIST) : 0;
+        if (vt * b.dir < top) vt = b.dir * Math.min(top, vt * b.dir + b.def.accel * b.push * dt2 + pull * b.push);
       }
       if (keys.brake && !b.crashed) { // a firm, limited stop, shared by both wheels
         const dv = b.def.brake * b.mass / 2 * dt2;
