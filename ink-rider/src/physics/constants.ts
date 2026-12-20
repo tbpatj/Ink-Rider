@@ -67,6 +67,8 @@ export const GRIP = 0.0015;
 export const GRIP_PULL = 220;
 /** Trap lines give way this long after a ride first touches them, seconds. */
 export const TRAP_DELAY = 0.3;
+/** ...and are back this long after giving way, seconds (for everyone: traps are shared). */
+export const TRAP_BACK = 4;
 
 /** 50 px is a metre: px/step to km/h. */
 export const PX_PER_METRE = 50;

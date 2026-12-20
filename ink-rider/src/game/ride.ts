@@ -4,7 +4,8 @@
 import { rules } from '../mode/rules';
 import { gameMsg } from '../net/socket';
 import { sendPose } from '../net/sync';
-import { centre, createRide, jump, onGround, settle, step, type Controls, type Foot, type HitWhy, type Ride } from '../physics/body';
+import { clearLocalClaims, sharedNow, tickClaims } from '../net/claims';
+import { centre, createRide, jump, onGround, settle, step, traps, type Controls, type Foot, type HitWhy, type Ride } from '../physics/body';
 import { DT } from '../physics/constants';
 import { crash, turnAround } from '../physics/crash';
 import { hasControls, isGroundKind, VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
@@ -16,7 +17,7 @@ import { trackBounds, type Bounds } from '../track/track';
 import { applyFx, clearFx, controlsFor, hasFx, mayJump } from './effects';
 import { prepareStep } from './hazards';
 import { clearWeapons, tickWeapons, touchBombs, useItem } from './items';
-import { checkTouches, resetPickups, setHeld } from './pickups';
+import { checkTouches, setHeld } from './pickups';
 import { updateRideUi } from '../ui/rideUi';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -139,12 +140,15 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false, at: S
     game.safe = [];
   }
   plainSince = -1;
-  // A parked spawn is a new start (a round, a phase, a screen): every pickup
-  // back, nothing in flight. Hands empty too in free draw; a versus item
-  // carries over from round to round (modes empty hands when a game ends).
+  // A parked spawn is a new start (a round, a phase, a screen): nothing in
+  // flight. Hands empty too in free draw; a versus item carries over from
+  // round to round (modes empty hands when a game ends). Pickups and traps
+  // are shared, so a spawn of ours doesn't bring them back: they come back
+  // by the clock, or with a new screen, round or race (net/claims.ts). Only
+  // what a versus test ride took, on our screen alone, is back at once.
   clearFx();
   game.jumpAt = 0;
-  if (paused) { resetPickups(); clearWeapons(); if (rules.ride === 'free') setHeld(null); }
+  if (paused) { clearWeapons(); clearLocalClaims(); if (rules.ride === 'free') setHeld(null); }
   // Racing: the clock is the race's, from the moment it went, respawns or not.
   if (rules.raceStart !== null) game.ride.t = Math.max(0, (performance.now() - rules.raceStart) / 1000);
   game.finished = false;
@@ -352,10 +356,16 @@ const running = (b: Ride): boolean => !b.paused && !b.lost && !game.finished;
  */
 export function simulate(dt: number): number {
   const ride = game.ride;
+  tickClaims(); // a new round or screen: what was taken is back
   tickWeapons(ride, game.finished); // shots and bombs fly whether or not we ride
   if (!ride || !running(ride)) { acc = 0; if (ride) settle(ride); return 1; }
   acc += dt;
+  // Each step's own time on the shared clock, for the trap lines: the steps
+  // this frame catch up from `acc` ago, so a trap doesn't give way early.
+  let stepAt = sharedNow() - acc * 1000;
   while (acc >= DT && running(ride)) {
+    stepAt += DT * 1000;
+    traps.now = stepAt;
     prepareStep(ride); // the objects' moving parts, where they are this step
     applyFx(ride); // zero-G, frozen
     tryJump(ride);

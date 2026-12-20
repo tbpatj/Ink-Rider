@@ -33,7 +33,7 @@ import { nameOf, room } from '../state';
 import { flags, resetFlags } from '../track/flags';
 import { clearSegs, segs } from '../track/track';
 import { sanitizeContent, setContent, type ContentOpts } from '../track/content';
-import { goneObjs, setGone } from '../track/objects';
+import { clearClaims, flushClaims } from '../net/claims';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 import { setRules, type BannerKind } from './rules';
@@ -144,8 +144,6 @@ interface RaceWire {
   cn: number;
   dn: [string, number | null][];
   cp: [string, number][];
-  /** Mines that went off this race. */
-  g: string[];
   j?: 1;
   [field: string]: unknown;
 }
@@ -154,7 +152,7 @@ function wire(): RaceWire {
   const now = performance.now();
   const w: RaceWire = {
     k: 'race', ph: race.phase, n: race.n, left: Math.max(0, Math.round(race.deadline - now)),
-    pl: [...race.players], o: race.opts, cn: race.customLines, dn: [...race.done], cp: [...race.cps], g: [...goneObjs],
+    pl: [...race.players], o: race.opts, cn: race.customLines, dn: [...race.done], cp: [...race.cps],
   };
   if (race.phase === 'race') w.go = Math.max(0, Math.round(race.go - now));
   return w;
@@ -184,7 +182,6 @@ export function applyRace(d: Record<string, unknown>): void {
   race.on = true;
   race.phase = ph;
   setContent(race.opts);
-  setGone(d.g);
   race.deadline = now + (Number(d.left) || 0);
   if (ph === 'race') race.go = now + (Number(d.go) || 0);
   race.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
@@ -225,7 +222,7 @@ function resetRace(n: number, opts: RaceOpts, customLines: number, load = true):
   race.started = 0;
   race.load = load ? 'loading' : 'idle';
   race.loadErr = '';
-  goneObjs.clear();
+  clearClaims(); // every pickup and mine back
   setHeld(null); // a new race starts empty-handed
   game.saved = null; // a checkpoint from free draw is no use here
   if (load) loadMap(n);
@@ -301,6 +298,7 @@ function onCheckpoint(id: string): void {
 function onFinish(ride: Ride): void {
   const t = r1(Math.max(0, (performance.now() - race.go) / 1000));
   race.done.set(room.me as string, t);
+  flushClaims(); // what we took on the way counts: it must reach them before we're done
   gameMsg({ k: 'finish', t, v: ride.v, n: race.n });
   applyPhaseRules(); // riding's over: watch
   raceEvents.changed();
@@ -366,6 +364,7 @@ export function tickRace(): void {
 export function giveUp(): void {
   if (!race.on || race.phase !== 'race' || !inRace() || amDone() || performance.now() < race.go) return;
   race.done.set(room.me as string, null);
+  flushClaims();
   gameMsg({ k: 'out', n: race.n });
   applyPhaseRules();
   if (game.ride) game.ride.paused = true;
@@ -426,7 +425,6 @@ export function startRace(opts: RaceOpts): void {
   // The last race's results must not go out with the new one.
   race.done = new Map();
   race.cps = new Map();
-  goneObjs.clear(); // nor its mines that went off
   const w = { ...wire(), n };
   // Sent before we apply it: applying can send our own `rload` at once (a
   // custom map is already here), and that must not reach anyone ahead of the race.
@@ -466,7 +464,7 @@ export function endRace(): void {
  */
 export function stopRace(): void {
   if (!race.on) return;
-  goneObjs.clear();
+  clearClaims();
   if (raceOwnsTrack()) { clearSegs(); resetFlags(); game.saved = null; }
   race.on = false;
   race.entered = '';

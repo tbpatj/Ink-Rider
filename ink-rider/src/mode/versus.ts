@@ -36,8 +36,8 @@ import { nameOf, room } from '../state';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
-import { riderAt } from '../net/remote';
-import { addObj, goneObjs, setGone, OBJ_INFO, OBJ_KINDS, objs, removeObj, type Obj, type ObjKind } from '../track/objects';
+import { claims, clearClaims, flushClaims, heldClaim } from '../net/claims';
+import { addObj, OBJ_INFO, OBJ_KINDS, objs, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { INK_EPS, setRules, type BannerKind, type InkBudget, type Rules } from './rules';
 
 /**
@@ -153,8 +153,6 @@ export const vs = {
   item: null as VsItem | null,
   /** The match's map on our track: being fetched, there, or it failed. */
   mapLoad: 'ok' as 'loading' | 'ok' | 'failed',
-  /** Coins picked up this round, by player (object ids). */
-  coins: new Map<string, Set<string>>(),
 };
 
 /** Which map load is current: a newer match (or leaving) drops an older one. */
@@ -201,10 +199,6 @@ interface VsWire {
   rp: [string, number][];
   pl: string[];
   o: VsOpts;
-  /** Mines that went off this match (they don't come back with the map). */
-  g: string[];
-  /** Coins picked up this round: [player, object ids]. */
-  cn: [string, string[]][];
   /** Map lines given a new type this match: [line id, type]. Only to a late joiner (the rest heard each retype). */
   mt?: [string, LineTypeId][];
   /** Sent to a late joiner: the track comes separately, so don't rebuild the map. */
@@ -217,7 +211,6 @@ function wire(): VsWire {
   const w: VsWire = {
     k: 'vs', ph: vs.phase, r: vs.round, left: Math.max(0, Math.round(vs.deadline - now)),
     sc: [...vs.scores], rp: [...vs.roundPts], pl: [...vs.players], o: vs.opts,
-    g: [...goneObjs], cn: [...vs.coins].map(([id, set]) => [id, [...set]]),
   };
   if (vs.phase === 'race') w.go = Math.max(0, Math.round(vs.go - now));
   return w;
@@ -257,7 +250,7 @@ export function applyVs(d: Record<string, unknown>): void {
   const wasOn = vs.on;
   // A new match: last match's item is no use, and nothing carries over in your hands.
   // The map as it was made, too: retyped map lines are this match's.
-  if (!wasOn || r < vs.round || (vs.phase === 'final' && ph !== 'final')) { vs.item = null; setHeld(null); clearMapTypes(); }
+  if (!wasOn || r < vs.round || (vs.phase === 'final' && ph !== 'final')) { vs.item = null; setHeld(null); clearMapTypes(); clearClaims(); }
   // Joining a match under way: the host sends the lines drawn so far, we put the map down ourselves.
   const joining = !wasOn && !!d.j;
   vs.on = true;
@@ -270,14 +263,8 @@ export function applyVs(d: Record<string, unknown>): void {
   vs.roundPts = new Map(pairs(d.rp));
   vs.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
   setContent(vs.opts);
-  // Mines gone this match: the host's list is the whole of it (a new match's is empty).
-  setGone(d.g);
   // Map lines retyped this match so far, joining late (the map goes down below, with them).
   if (joining) addMapTypes(d.mt);
-  // Coins: what the host knows, for a late joiner and a new host.
-  if (Array.isArray(d.cn)) for (const e of d.cn) {
-    if (Array.isArray(e) && typeof e[0] === 'string' && Array.isArray(e[1])) for (const id of e[1].slice(0, 200)) if (typeof id === 'string') coinSet(e[0]).add(id);
-  }
   vsEvents.enterVersus();
   if (joining) setUpMap(false);
   const key = `${r}:${ph}`;
@@ -508,7 +495,6 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
     if (rebuild && vs.round === 1) { setUpMap(true); game.saved = null; }
     vs.done.clear();
     vs.ready.clear();
-    vs.coins.clear();
     vs.follow = null;
     vs.ink = { max: vs.opts.ink, left: vs.opts.ink };
     if (vs.item && vs.item.round !== vs.round) vs.item = null;
@@ -557,27 +543,33 @@ export function sendReady(): void {
 function onFinish(ride: Ride): void {
   const t = r1(Math.max(0, (performance.now() - vs.go) / 1000));
   vs.done.set(room.me as string, t);
+  flushClaims(); // the coins we took count: they must reach everyone before we're done
   gameMsg({ k: 'finish', t, v: ride.v, r: vs.round });
   vsEvents.changed();
 }
 
-/** We picked up a coin: a point for us this round, as everyone keeps count. */
-function onCoin(id: string): void {
-  if (!raceLive() || !inRound() || amDone() || coinSet(room.me as string).has(id)) return;
-  coinSet(room.me as string).add(id);
-  gameMsg({ k: 'coin', r: vs.round, id });
-  toast(`🪙 +1 point (${coinSet(room.me as string).size} this round)`);
-  vsEvents.changed();
+/**
+ * Coins each player took this round: their claims (net/claims.ts), which
+ * every client has, so a new host scores them the same.
+ */
+export function coinsTaken(): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const [key, c] of claims) if (key[0] === 'c' && heldClaim(key)) n.set(c.by, (n.get(c.by) || 0) + 1);
+  return n;
 }
 
-/** How far (px) from a player's last pose a coin they say they took may be (poses lag a little). */
-const COIN_NEAR = 400;
-
-const coinSet = (id: string): Set<string> => vs.coins.get(id) ?? vs.coins.set(id, new Set()).get(id)!;
+/** We picked up a coin (its claim goes out with it): a point this round. Returns how to take it back. */
+function onCoin(_id: string): (() => void) | null {
+  if (!raceLive() || !inRound() || amDone()) return null;
+  toast(`🪙 +1 point (${(coinsTaken().get(room.me as string) || 0) + 1} this round)`);
+  vsEvents.changed();
+  return () => vsEvents.changed();
+}
 
 function onLost(): void {
   if (amDone()) return;
   vs.done.set(room.me as string, null);
+  flushClaims();
   gameMsg({ k: 'out', r: vs.round });
   vsEvents.changed();
 }
@@ -589,12 +581,6 @@ export function onVsPlayerMsg(from: string, d: Record<string, unknown>): boolean
   if (!vs.on) return false;
   if (d.r !== vs.round || !vs.players.has(from)) return true; // another round's, or a spectator's
   if (d.k === 'ready' && vs.phase === 'draw') vs.ready.add(from);
-  else if (d.k === 'coin') {
-    // Only a real coin, during the race, once each, near where their rider was last seen.
-    const o = typeof d.id === 'string' ? objs.get(d.id) : undefined;
-    const at = riderAt(from), near = !at || (at.x - (o?.x1 ?? 0)) ** 2 + (at.y - (o?.y1 ?? 0)) ** 2 < COIN_NEAR ** 2;
-    if (o?.kind === 'c-coin' && objOn('c-coin', vs.opts) && raceLive() && !vs.done.has(from) && near) coinSet(from).add(o.id);
-  }
   else if (d.k === 'finish' && vs.phase === 'race' && !vs.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
     vs.done.set(from, Math.max(0, d.t));
     const place = finishers().findIndex(([id]) => id === from);
@@ -639,7 +625,6 @@ export function startMatch(opts: VsOpts): void {
   vs.entered = '';
   vs.started = 0;
   vs.on = false; // so round 1 builds the map like any new round
-  goneObjs.clear(); // a new match: every mine back
   clearMapTypes(); // and the map as it was made
   startRound(1);
 }
@@ -648,7 +633,7 @@ function scoreRound(): void {
   vs.roundPts = new Map(active().map((id) => [id, 0]));
   finishers().forEach(([id], i) => vs.roundPts.set(id, placePoints(i)));
   // A point for every coin picked up, finished or not.
-  for (const [id, set] of vs.coins) if (vs.roundPts.has(id)) vs.roundPts.set(id, (vs.roundPts.get(id) || 0) + set.size);
+  for (const [id, n] of coinsTaken()) if (vs.roundPts.has(id)) vs.roundPts.set(id, (vs.roundPts.get(id) || 0) + n);
   for (const [id, p] of vs.roundPts) vs.scores.set(id, (vs.scores.get(id) || 0) + p);
 }
 
@@ -700,7 +685,7 @@ export function giveUp(): void {
 
 /** Leaving versus (back to a menu): no more match, ordinary rules come from the screen. */
 export function stopVersus(): void {
-  goneObjs.clear();
+  clearClaims(); // every pickup and mine back
   clearMapTypes();
   // A map versus put down comes off the track (it would otherwise go to every newcomer); drawn lines stay.
   if (versusOwnsTrack()) {
@@ -709,7 +694,6 @@ export function stopVersus(): void {
     resetFlags();
   }
   setContent(null);
-  vs.coins.clear();
   mapToken++;
   vs.mapLoad = 'ok';
   fly = null;

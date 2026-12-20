@@ -27,6 +27,15 @@ override it: in versus a pickup is there once per round. Versus's item button
 can also hand you a usable item outright: you're ready for the round, and it
 stays in your hands, round after round, until you use it.
 
+Pickups, mines, trap lines and tennis balls are shared: whoever takes a
+pickup first has it, and it's gone for everyone until it comes back; a trap
+line someone rode gives way under everyone and is back 4 s later; a ball that
+hits one rider is gone. Each take is one small message with the time it
+happened (`took`, `src/net/claims.ts`); every client keeps the earliest take,
+so they all agree without asking the host, and what comes back is worked out
+from that time with nothing sent. Versus test rides while drawing stay on your
+own screen.
+
 The source is TypeScript in `src/`. [Vite](https://vite.dev) with
 [`vite-plugin-singlefile`](https://github.com/richardtallent/vite-plugin-singlefile)
 builds it into one self-contained `dist/index.html` (all JS and CSS inlined),
@@ -104,7 +113,8 @@ src/maps/             the built-in versus map; library.ts lists and fetches map 
 src/game/ride.ts      the player's ride: spawn, play/pause/restart, jump, checkpoints, onion trail, fixed-step loop
 src/game/hazards.ts   objects' motion as physics movers, ball and missile paths
 src/game/pickups.ts   collectables, held items, mines; effects.ts the effects on our ride; items.ts shots and bombs
-src/net/              socket + reconnect, server/room messages, sending, other players
+src/net/              socket + reconnect, server/room messages, sending, other players; claims.ts shared pickups, mines, traps, balls
+src/game/claims.ts    what the claims mean: keys, how long each thing stays gone, rounds, whose claim to believe
 src/editor/editor.ts  drawing, erasing, snapping, placing flags, clearing
 src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch buttons
 src/render/           camera, drawing a frame (scene.ts), track, vehicles, riders, cursors
@@ -112,7 +122,7 @@ src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, r
 src/styles/           CSS, split in its original cascade order
 dev/mockRooms.ts      dev-only rooms server
 dev/resources.ts      dev-only stand-in for the /games page's resources; dev/mapThumbs.mjs draws map pictures
-docs/                 design notes (the main menu and versus plan, the race plan)
+docs/                 design notes (the main menu and versus plan, the race plan, multiplayer sync)
 ```
 
 Modules have no side effects on import; `main.ts` calls each `init*()` in

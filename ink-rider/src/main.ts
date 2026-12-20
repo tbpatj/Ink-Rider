@@ -5,6 +5,7 @@
 // this order. Timers that fire on the same tick run in the order they were
 // set up, which decides the order of outgoing messages, so keep it.
 import './styles/index.css';
+import { initClaims } from './game/claims';
 import { initBoundsLoop } from './game/ride';
 import { loadSettings } from './settings';
 import { initCanvasInput } from './input/canvasInput';
@@ -31,6 +32,7 @@ import { initVersusUi } from './ui/versusUi';
 
 loadSettings();
 initIcons();
+initClaims();
 initCopyCode();
 initEmbed();
 initBoundsLoop();

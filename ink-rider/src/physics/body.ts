@@ -131,11 +131,6 @@ export interface Ride {
   /** Seconds ridden. */
   t: number;
   crashes: number;
-  /**
-   * Trap lines this ride has touched, and its time then: they give way
-   * TRAP_DELAY later. Per ride, so every respawn (and round) has them back.
-   */
-  crumble: Map<Seg, number>;
   // Knobs the game sets before each step (game/effects.ts):
   /** Share of gravity that pulls (0 in zero-G: gx/gy keep their way, so the view holds). */
   gScale: number;
@@ -154,17 +149,31 @@ export interface Ride {
 /** Why the rider came off: the head touched a line, something deadly, or a crush. */
 export type HitWhy = 'head' | 'kill' | 'crush';
 
-/** Has this trap line given way under this ride? */
-export const crumbled = (b: Ride, s: Seg): boolean => {
-  if (rideType(s.type) !== 't') return false;
-  const t0 = b.crumble.get(s);
-  return t0 !== undefined && b.t - t0 >= TRAP_DELAY;
+/**
+ * Trap lines are shared: the first touch, by anyone, starts one giving way
+ * for everyone, and it's back a while later (game/claims.ts keeps them on
+ * the shared clock, in ms). The physics only asks.
+ */
+export const traps = {
+  /** The shared time of the physics step being run (game/ride.ts sets it). */
+  now: 0,
+  /** When this trap was first touched (shared ms), if at `now` it's going or down. */
+  touchedAt: (_s: Seg, _now: number): number | undefined => undefined,
+  /** Our ride touched it at `at`: it starts giving way, for everyone. */
+  touch: (_s: Seg, _at: number): void => {},
 };
 
-/** How far a touched trap is through giving way (0 untouched, 1 gone), for drawing. */
-export const crumbleK = (b: Ride, s: Seg): number => {
-  const t0 = b.crumble.get(s);
-  return t0 === undefined ? 0 : Math.min(1, (b.t - t0) / TRAP_DELAY);
+/** Has this trap line given way (at the step being run)? */
+export const crumbled = (s: Seg): boolean => {
+  if (rideType(s.type) !== 't') return false;
+  const t0 = traps.touchedAt(s, traps.now);
+  return t0 !== undefined && traps.now - t0 >= TRAP_DELAY * 1000;
+};
+
+/** How far a touched trap is through giving way at shared time `now` (0 untouched, 1 gone), for drawing. */
+export const crumbleK = (s: Seg, now: number): number => {
+  const t0 = traps.touchedAt(s, now);
+  return t0 === undefined ? 0 : Math.min(1, Math.max(0, (now - t0) / (TRAP_DELAY * 1000)));
 };
 
 export interface Controls {
@@ -225,7 +234,7 @@ export function createRide(v: VehicleId, at: SpawnAt, paused: boolean, crashes: 
   const mass = pts.reduce((m, p) => m + 1 / p.im, 0);
   const push = mass / (def.drive === 'both' ? 2 : 1);
   return {
-    v, def, pts, sticks, push, mass, dir: 1, gx, gy, crashed: false, paused, lost: false, t: 0, crashes, crumble: new Map(),
+    v, def, pts, sticks, push, mass, dir: 1, gx, gy, crashed: false, paused, lost: false, t: 0, crashes,
     gScale: 1, damp: 0, groundT: -1, gnx: -dx, gny: -dy, crashT: 0,
   };
 }
@@ -260,12 +269,12 @@ function discDist(m: Mover, x: number, y: number): { d: number; ux: number; uy: 
   return { d, ux, uy };
 }
 
-function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
+function collide(p: BodyPoint, last: boolean): Contact | null {
   let nx = 0, ny = 0, hit = false, bx = 0, by = 0, bouncy = false, grav = false, honey = false;
   let mx = 0, my = 0, deep = 0, kill = false, onLine = false, crush = false, special = false;
   near(p.x, p.y, p.r, (s) => {
     const type = rideType(s.type);
-    if (type === 's' || crumbled(b, s)) return;
+    if (type === 's' || crumbled(s)) return;
     const [qx, qy] = closestOnSeg(p.x, p.y, s);
     const dx = p.x - qx, dy = p.y - qy, d2 = dx * dx + dy * dy;
     if (d2 >= p.r * p.r || d2 < 1e-12) return;
@@ -273,7 +282,7 @@ function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
     p.x += ux * (p.r - d); p.y += uy * (p.r - d);
     nx += ux; ny += uy; hit = true; onLine = true;
     if (type !== 'n') special = true;
-    if (type === 't') { if (!b.crumble.has(s)) b.crumble.set(s, b.t); }
+    if (type === 't') traps.touch(s, traps.now);
     else if (type === 'h') honey = true;
     else if (type === 'b') {
       const l = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) || 1;
@@ -436,7 +445,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
   for (const p of pads) {
     let best: Seg | null = null, bx = 0, by = 0, bd = h.height * h.height;
     near(p.x, p.y, h.height, (s) => {
-      if (rideType(s.type) === 's' || crumbled(b, s)) return;
+      if (rideType(s.type) === 's' || crumbled(s)) return;
       const [qx, qy] = closestOnSeg(p.x, p.y, s), d = (qx - p.x) ** 2 + (qy - p.y) ** 2;
       if (d < bd) { bd = d; best = s; bx = qx; by = qy; }
     });
@@ -494,7 +503,7 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
   if (l) lean(b, l);
   for (let it = 0; it < ITER; it++) {
     for (const s of b.sticks) relax(b.pts[s[0]], b.pts[s[1]], s[2], s[3]);
-    for (const p of b.pts) { const n = collide(b, p, it === ITER - 1); if (n) p.cn = n; }
+    for (const p of b.pts) { const n = collide(p, it === ITER - 1); if (n) p.cn = n; }
   }
   const rear = b.dir > 0 ? 0 : 1;
   let gnx = 0, gny = 0, grounded = false;
