@@ -3,7 +3,8 @@ import type { Vec } from '../util/math';
 import { rideType } from '../track/content';
 import { closestOnSeg, near, type Seg } from '../track/track';
 import {
-  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, STICK, STICK_REACH, TRAP_DELAY,
+  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, HILL_ASSIST, HILL_ASSIST_MAX, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
+  STICK_REACH, TRAP_DELAY,
 } from './constants';
 import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
 
@@ -362,6 +363,45 @@ function lean(b: Ride, dir: number): void {
   }
 }
 
+/** Share of the soft springs' stretch speed, and of the vehicle's spin, lost per step. */
+const SPRING_K = 1 - Math.exp(-SPRING_DAMP * DT), SPIN_K = 1 - Math.exp(-SPIN_DRAG * DT);
+
+/**
+ * Damp the soft sticks (stiffness under 1): take part of the speed at which
+ * each is stretching or squashing, shared by inverse mass, so the rider and
+ * the suspension settle after a bump instead of springing the wheels off it.
+ */
+function dampSprings(b: Ride): void {
+  for (const [ia, ib, , k] of b.sticks) {
+    if (k >= 1) continue;
+    const a = b.pts[ia], c = b.pts[ib];
+    const dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy) || 1e-6, ux = dx / d, uy = dy / d;
+    const rv = ((c.x - c.ox) - (a.x - a.ox)) * ux + ((c.y - c.oy) - (a.y - a.oy)) * uy;
+    const w = a.im + c.im, j = rv * SPRING_K / w;
+    // v = x - ox, so raising a velocity by dv lowers ox by dv.
+    a.ox -= ux * j * a.im; a.oy -= uy * j * a.im;
+    c.ox += ux * j * c.im; c.oy += uy * j * c.im;
+  }
+}
+
+/** Rotational drag: take part of the vehicle's spin about its centre of mass. */
+function spinDrag(b: Ride): void {
+  const c = centre(b.pts);
+  let L = 0, I = 0;
+  for (const p of b.pts) {
+    const m = 1 / p.im, rx = p.x - c.x, ry = p.y - c.y;
+    L += m * (rx * (p.y - p.oy) - ry * (p.x - p.ox));
+    I += m * (rx * rx + ry * ry);
+  }
+  if (I < 1e-6) return;
+  const w = (L / I) * SPIN_K; // rad per step to take off
+  // The spin moves each point at (-w ry, w rx); remove that from its velocity.
+  for (const p of b.pts) {
+    const rx = p.x - c.x, ry = p.y - c.y;
+    p.ox -= w * ry; p.oy += w * rx;
+  }
+}
+
 /** Sticky lines pull nearby points (not the head) onto the nearest of them. */
 function stick(b: Ride, dt2: number): void {
   for (const p of b.pts) {
@@ -447,12 +487,11 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     p.cn = null;
     p.foot = null;
   }
+  if (!b.crashed) { dampSprings(b); spinDrag(b); } // a crashed rider stays floppy
   stick(b, dt2);
   hover(b, keys, dt2);
-  if (!b.crashed) {
-    const l = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    if (l) lean(b, l);
-  }
+  const l = b.crashed ? 0 : (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  if (l) lean(b, l);
   for (let it = 0; it < ITER; it++) {
     for (const s of b.sticks) relax(b.pts[s[0]], b.pts[s[1]], s[2], s[3]);
     for (const p of b.pts) { const n = collide(b, p, it === ITER - 1); if (n) p.cn = n; }
@@ -500,7 +539,9 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     if (wheel) {
       if (driven && keys.gas) {
         const top = b.def.topSpeed * DT;
-        if (vt * b.dir < top) vt = b.dir * Math.min(top, vt * b.dir + b.def.accel * b.push * dt2);
+        // Gravity's pull back down the slope, per step (0 on the flat or downhill), up to a 30-degree slope's.
+        const pull = Math.min(Math.max(0, -(gx * tx + gy * ty) * b.dir), Math.hypot(gx, gy) * HILL_ASSIST_MAX);
+        if (vt * b.dir < top) vt = b.dir * Math.min(top, vt * b.dir + b.def.accel * b.push * dt2 + pull * HILL_ASSIST * b.push);
       }
       if (keys.brake && !b.crashed) { // a firm, limited stop, shared by both wheels
         const dv = b.def.brake * b.mass / 2 * dt2;

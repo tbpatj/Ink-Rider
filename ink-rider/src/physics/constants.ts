@@ -17,9 +17,31 @@ export const RUB = 0.08;
 /** Friction for sled runners and hover pads that touch a line. */
 export const SLIDE = 0.0004;
 /** Restitution off normal lines. */
-export const BOUNCE = 0.05;
+export const BOUNCE = 0.02;
 /** Fastest a lean can spin the vehicle, rad/s. */
 export const MAX_SPIN = 7.5;
+/**
+ * Damping on the soft springs (rider over wheels, truck suspension), per
+ * second: how fast they stop stretching and squashing. Higher settles a bump
+ * sooner instead of bouncing the wheels back off it.
+ */
+export const SPRING_DAMP = 18;
+/**
+ * Rotational drag on the whole vehicle, per second: the share of its spin
+ * (about its centre of mass) lost, so a bump doesn't tip it as far. Not while
+ * crashed.
+ */
+export const SPIN_DRAG = 1.6;
+/**
+ * Hill power: while the gas is held, the driven wheels also push against this
+ * share of gravity's pull down the slope they're on (0 none, 1 a hill feels
+ * flat). It grows smoothly with the slope and adds nothing on the flat, so
+ * the start doesn't get any punchier, and it still stops at top speed. It
+ * stops growing past HILL_ASSIST_MAX (sine of the slope, 0.5 = 30 degrees), so
+ * steep ramps and walls still stall you.
+ */
+export const HILL_ASSIST = 0.55;
+export const HILL_ASSIST_MAX = 0.5;
 
 // Special lines.
 export const BOOST = 2200;
