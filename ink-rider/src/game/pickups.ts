@@ -15,7 +15,7 @@ import { riderAt } from '../net/remote';
 import { gameMsg } from '../net/socket';
 import { type Ride } from '../physics/body';
 import { objOn } from '../track/content';
-import { goneObjs, MINE_R, OBJ_INFO, objs, pickupOf, type Obj } from '../track/objects';
+import { goneObjs, MINE_R, OBJ_INFO, objClears, objs, pickupOf, type Obj } from '../track/objects';
 import { COLLECTS, ITEMS, PICKUP_R, type CollectId, type ItemId } from '../track/pickups';
 import { toast } from '../ui/toast';
 import { addBlast } from './blasts';
@@ -41,8 +41,12 @@ const taken = new Map<string, number>();
 /** What's in our hands. */
 export const hands = { held: null as ItemId | null, changed: (): void => {} };
 
+/** objClears when `taken` was last checked against it. */
+let clears = -1;
+
 /** Is this pickup (or mine) there for us now? (For drawing too.) */
 export function pickupThere(o: Obj): boolean {
+  if (clears !== objClears) { clears = objClears; taken.clear(); } // a new track: a reloaded map's ids start fresh
   if (!objOn(o.kind) || goneObjs.has(o.id)) return false;
   if (o.kind === 'c-coin' && rules.coins === 'hide') return false;
   const t = taken.get(o.id);
@@ -52,10 +56,13 @@ export function pickupThere(o: Obj): boolean {
 /**
  * Every pickup back (a new round, race or screen). What's in our hands
  * stays: versus carries a held item from round to round. Empty them with
- * setHeld(null) when a game ends or starts anew.
+ * setHeld(null) when a game ends or starts anew. A free-draw mine that went
+ * off went off for everyone, so it waits out its time whoever restarts,
+ * unless `all` (a new screen; a wiped or reloaded track forgets it anyway).
  */
-export function resetPickups(): void {
-  taken.clear();
+export function resetPickups(all = false): void {
+  if (all) { taken.clear(); return; }
+  for (const id of taken.keys()) if (objs.get(id)?.kind !== 'mine') taken.delete(id);
 }
 
 export function setHeld(id: ItemId | null): void {

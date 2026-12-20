@@ -216,8 +216,12 @@ export function removeObjsBy(by: string): void {
   for (const [id, o] of objs) if (o.by === by) removeObj(id);
 }
 
+/** How many times every object went at once (a wipe, a map load): what was taken of them is moot. */
+export let objClears = 0;
+
 export function clearObjs(): void {
   if (objs.size) objVersion++;
+  objClears++;
   objs.clear();
 }
 

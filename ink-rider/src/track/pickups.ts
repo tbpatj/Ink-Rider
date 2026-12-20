@@ -22,7 +22,7 @@ export interface PickupInfo {
 export interface ItemInfo extends PickupInfo {
   /** Aimed at where you tap; otherwise it just happens. */
   aim: boolean;
-  /** How likely a versus roll is to put this straight into your hands (0: never). */
+  /** Its weight in a versus roll (beside the line types' and objects'), to put it straight into your hands (0: never). */
   give: number;
 }
 
