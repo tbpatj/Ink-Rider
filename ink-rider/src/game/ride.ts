@@ -4,7 +4,7 @@
 import { rules } from '../mode/rules';
 import { gameMsg } from '../net/socket';
 import { sendPose } from '../net/sync';
-import { centre, createRide, jump, onGround, settle, step, type Controls, type HitWhy, type Ride } from '../physics/body';
+import { centre, createRide, jump, onGround, settle, step, type Controls, type Foot, type HitWhy, type Ride } from '../physics/body';
 import { DT } from '../physics/constants';
 import { crash, turnAround } from '../physics/crash';
 import { hasControls, isGroundKind, VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
@@ -65,6 +65,19 @@ const SAFE_EVERY = 0.1;
 const SAFE_KEEP = 4;
 /** After a crash, go back to a spot from at least this long before it (not where it went wrong). */
 const SAFE_BEFORE = 0.6;
+/** Ground steeper than this from level (level: square to gravity) is a slope or a wall, no place to be put back. */
+const SAFE_SLOPE = 25 * Math.PI / 180;
+const SAFE_COS2 = Math.cos(SAFE_SLOPE) ** 2;
+
+/**
+ * Is this foot on ground level enough? The line's normal against "up" (minus
+ * gravity): the angle between them is at most SAFE_SLOPE when
+ * n·up ≥ cos·|n||up|, squared on both sides so there's no square root.
+ */
+function levelFoot(f: Foot, gx: number, gy: number): boolean {
+  const dot = -(f.nx * gx + f.ny * gy);
+  return dot > 0 && dot * dot >= SAFE_COS2 * (f.nx * f.nx + f.ny * f.ny) * (gx * gx + gy * gy);
+}
 
 /** A jump pressed this long before landing still happens... */
 const JUMP_BUFFER_MS = 120;
@@ -194,11 +207,11 @@ function safeSpot(b: Ride): SafeSpot | null {
 /** Ride time since every ground point has been on plain track (-1: not now). */
 let plainSince = -1;
 
-/** After a step: keep where we are if every wheel (runner, pad) stands on plain track. */
+/** After a step: keep where we are if every wheel (runner, pad) stands on plain, near-level track. */
 function recordSafe(b: Ride): void {
   if (rules.crashBack === null || b.crashed) return;
   const g = b.pts.filter((p) => isGroundKind(p.kind));
-  if (!g.length || !g.every((p) => p.foot)) { plainSince = -1; return; }
+  if (!g.length || !g.every((p) => p.foot && levelFoot(p.foot, b.gx, b.gy))) { plainSince = -1; return; }
   if (plainSince < 0) plainSince = b.t;
   if (b.t - plainSince < SAFE_SETTLE) return;
   const last = game.safe[game.safe.length - 1];

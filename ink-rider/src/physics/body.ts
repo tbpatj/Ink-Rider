@@ -95,7 +95,15 @@ export interface BodyPoint {
    * the latest step: the spot on the line under it. Null when it touched
    * nothing, or anything else (a special line, a mover).
    */
-  foot: Vec | null;
+  foot: Foot | null;
+}
+
+/** Where a ground point stands on plain track: the spot under it, and the way off the line there (not unit length). */
+export interface Foot {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
 }
 
 /** [point a, point b, rest length, stiffness] */
@@ -395,7 +403,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
     if (!best) continue;
     const s = best as Seg, type = rideType(s.type);
     held = true;
-    if (type === 'n') p.foot = { x: bx, y: by };
+    if (type === 'n') p.foot = { x: bx, y: by, nx: p.x - bx, ny: p.y - by };
     const d = Math.sqrt(bd) || 1e-6, nx = (p.x - bx) / d, ny = (p.y - by) / d;
     sx += nx; sy += ny;
     const vn = (p.vx * nx + p.vy * ny) / DT;
@@ -472,7 +480,7 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     }
     if (!b.crashed && (p.kind === 'wheel' || p.kind === 'skid')) {
       gnx += nx; gny += ny; grounded = true;
-      if (c.plain) p.foot = { x: p.x - nx * p.r, y: p.y - ny * p.r };
+      if (c.plain) p.foot = { x: p.x - nx * p.r, y: p.y - ny * p.r, nx, ny };
     }
     // Gravity now pulls into this line (not in zero-G: there is none to turn).
     if (c.grav && p.kind !== 'head' && b.gScale) { b.gx = -nx * G; b.gy = -ny * G; }
