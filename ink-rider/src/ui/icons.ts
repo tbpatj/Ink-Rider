@@ -35,6 +35,16 @@ export const ICONS = {
   dots: '<circle class="f" cx="5.5" cy="12" r="1.8"/><circle class="f" cx="12" cy="12" r="1.8"/><circle class="f" cx="18.5" cy="12" r="1.8"/>',
   cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/><circle cx="12" cy="12" r="6.5"/>',
   onion: '<circle cx="15" cy="12" r="5" /><circle cx="10" cy="12" r="5" style="opacity:.55"/><circle cx="5.5" cy="12" r="4.5" style="opacity:.3"/>',
+  // Objects on the track.
+  plat: '<path d="M4 13h16"/><path d="M4 16.5h16" style="opacity:.35"/><path d="M8 8l-3 3 3 3M16 8l3 3-3 3" style="stroke-width:1.5"/>',
+  gate: '<path d="M6 21V5M18 21V5"/><path d="M6 9h12M6 14h12"/><circle class="f" cx="6" cy="4" r="1.5"/><circle class="f" cx="18" cy="4" r="1.5"/>',
+  pend: '<path d="M8 3h8"/><path d="M12 3l4 11"/><circle class="f" cx="16.5" cy="16.5" r="3.5"/><path d="M12 3l-3 10" style="opacity:.35"/>',
+  launch: '<path d="M3 20h10"/><path d="M5 20l2-6h4l2 6"/><path d="M9 14l7-7"/><circle class="f" cx="19" cy="5" r="2"/>',
+  swing: '<path d="M6 3h12"/><path d="M8 3l-2 13M16 3l2 13"/><path d="M4 16h16" style="stroke-width:3"/>',
+  missile: '<path d="M3 20h8"/><path d="M5 20l2-5h3l2 5"/><path d="M14 10l5-5"/><path class="f" d="M13 11l-1.5 3 3-1.5z"/><path class="f" d="M17 4l3 0 0 3z"/>',
+  ferris: '<circle cx="12" cy="11" r="7"/><path d="M12 4v14M5 11h14M7 6l10 10M17 6L7 16" style="opacity:.5"/><path d="M8 21l4-10 4 10"/>',
+  slot: '<path d="M12 3a9 9 0 1 0 .01 0" style="opacity:.25"/><path class="f" d="M12 3a9 9 0 0 1 9 9h-4a5 5 0 0 0-5-5zM12 21a9 9 0 0 1-9-9h4a5 5 0 0 0 5 5z"/><circle cx="12" cy="12" r="1.5"/>',
+  mine: '<circle class="f" cx="12" cy="14" r="5.5"/><path d="M12 4.5v4M4.5 14H6.5M17.5 14h2M6.7 8.7l1.4 1.4M17.3 8.7l-1.4 1.4"/><path d="M3 21h18"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -45,6 +55,14 @@ export function setIcon(el: HTMLElement, name: IconName): void {
   if (el.dataset.icon === name && el.firstChild) return;
   el.dataset.icon = name;
   el.innerHTML = iconSvg(name);
+}
+
+const isIcon = (v: string): v is IconName => Object.hasOwn(ICONS, v);
+
+/** An object's picture for menus: its emoji (pickups) or its icon. */
+export function objIconHtml(info: { icon: string; glyph?: string }): string {
+  if (info.glyph) return `<i class="glyph" aria-hidden="true">${info.glyph}</i>`;
+  return iconSvg(isIcon(info.icon) ? info.icon : 'hazard');
 }
 
 /** Fill every [data-icon] button from the markup and label it with its title. */

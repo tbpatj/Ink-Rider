@@ -1,11 +1,17 @@
 // Drawing the objects on the track (track/objects.ts) at time τ, and the
-// ghost of one being placed.
+// ghost of one being placed. One drawing per hazard kind (DRAW, typed so a
+// new kind must have one); pickups all share one look, a bobbing badge with
+// their emoji: round for collectables, a box for items.
 import { ctx } from '../dom';
-import { eachBall, muzzle, poppedOn } from '../game/hazards';
+import { eachBall, eachMissile, poppedOn } from '../game/hazards';
+import { pickupThere } from '../game/pickups';
 import type { Ride } from '../physics/body';
+import { objOn } from '../track/content';
 import {
-  BALL_R, GATE_H, gateBar, launchDir, objs, PEND_AMP, pendAt, pendLen, PEND_R, PLAT_LEN, PLAT_TH, platAt, type Obj,
+  BALL_R, FERRIS_N, GATE_H, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, PEND_AMP, pendAt,
+  pendLen, PEND_R, PLAT_LEN, PLAT_TH, platAt, SLOT_N, SLOT_NOTCH, SLOT_SPIN, SWING_AMP, SWING_W, swingAt, wheelAngle, wheelR, type HazardKind, type Obj,
 } from '../track/objects';
+import { COLLECTS, ITEMS, type CollectId, type ItemId } from '../track/pickups';
 import { cam, viewBounds } from './camera';
 
 const TAU = Math.PI * 2;
@@ -41,20 +47,25 @@ function spikes(o: Obj): void {
   ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x2, o.y2); ctx.stroke();
 }
 
-function platform(o: Obj, t: number): void {
-  ctx.strokeStyle = 'rgba(15,118,110,0.35)';
+function dashed(ax: number, ay: number, bx: number, by: number, color: string): void {
+  ctx.strokeStyle = color;
   ctx.lineWidth = 2 / cam.zoom;
   ctx.setLineDash([6 / cam.zoom, 5 / cam.zoom]);
-  ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x2, o.y2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
   ctx.setLineDash([]);
-  platBody(platAt(o, t));
 }
 
-function platBody(c: { x: number; y: number }): void {
-  ctx.fillStyle = '#0f766e';
-  ctx.beginPath(); ctx.roundRect(c.x - PLAT_LEN / 2, c.y - PLAT_TH, PLAT_LEN, PLAT_TH * 2, PLAT_TH); ctx.fill();
-  ctx.fillStyle = '#5eead4';
-  for (let x = -PLAT_LEN / 2 + 12; x < PLAT_LEN / 2 - 8; x += 22) ctx.fillRect(c.x + x, c.y - 1.5, 8, 3);
+function platform(o: Obj, t: number): void {
+  dashed(o.x1, o.y1, o.x2, o.y2, 'rgba(15,118,110,0.35)');
+  slab(platAt(o, t), PLAT_LEN);
+}
+
+/** A level platform of width w centred at c, teal with light studs. */
+function slab(c: { x: number; y: number }, w: number, fill = '#0f766e', studs = '#5eead4'): void {
+  ctx.fillStyle = fill;
+  ctx.beginPath(); ctx.roundRect(c.x - w / 2, c.y - PLAT_TH, w, PLAT_TH * 2, PLAT_TH); ctx.fill();
+  ctx.fillStyle = studs;
+  for (let x = -w / 2 + 12; x < w / 2 - 8; x += 22) ctx.fillRect(c.x + x, c.y - 1.5, 8, 3);
 }
 
 function gate(o: Obj, t: number): void {
@@ -74,28 +85,47 @@ function gate(o: Obj, t: number): void {
   ctx.lineCap = 'round';
 }
 
+const pivot = (x: number, y: number): void => { ctx.fillStyle = '#3f3f46'; ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill(); };
+
 function pendulum(o: Obj, t: number): void {
   const c = pendAt(o, t);
   ctx.strokeStyle = '#52525b';
   ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(c.x, c.y); ctx.stroke();
-  ctx.fillStyle = '#3f3f46';
-  ctx.beginPath(); ctx.arc(o.x1, o.y1, 5, 0, TAU); ctx.fill();
+  pivot(o.x1, o.y1);
   ctx.fillStyle = '#1f2937';
   ctx.beginPath(); ctx.arc(c.x, c.y, PEND_R, 0, TAU); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.25)';
   ctx.beginPath(); ctx.arc(c.x - 5, c.y - 5, 5, 0, TAU); ctx.fill();
 }
 
-function launcher(o: Obj, t: number, ride: Ride | null): void {
+/** A swing: two ropes from the pivot to the platform's ends, which stays level. */
+function swing(o: Obj, t: number): void {
+  const c = swingAt(o, t);
+  ctx.strokeStyle = '#78716c';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(o.x1, o.y1); ctx.lineTo(c.x - SWING_W / 2 + 6, c.y);
+  ctx.moveTo(o.x1, o.y1); ctx.lineTo(c.x + SWING_W / 2 - 6, c.y);
+  ctx.stroke();
+  pivot(o.x1, o.y1);
+  slab(c, SWING_W, '#92400e', '#fbbf24');
+}
+
+/** A launcher's body: a round base and a barrel along its aim. */
+function barrel(o: Obj, color: string, width: number): void {
   const d = launchDir(o), m = muzzle(o);
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 11;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
   ctx.lineCap = 'butt';
   ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(m.x + d.x * 4, m.y + d.y * 4); ctx.stroke();
   ctx.lineCap = 'round';
   ctx.fillStyle = '#475569';
   ctx.beginPath(); ctx.arc(o.x1, o.y1, 12, 0, TAU); ctx.fill();
+}
+
+function launcher(o: Obj, t: number, ride: Ride | null): void {
+  barrel(o, '#334155', 11);
   const pops = poppedOn(ride);
   ctx.fillStyle = '#d9f99d';
   ctx.strokeStyle = '#65a30d';
@@ -107,42 +137,163 @@ function launcher(o: Obj, t: number, ride: Ride | null): void {
   });
 }
 
-function drawObj(o: Obj, t: number, ride: Ride | null): void {
-  switch (o.kind) {
-    case 'spike': spikes(o); break;
-    case 'plat': platform(o, t); break;
-    case 'gate': gate(o, t); break;
-    case 'pend': pendulum(o, t); break;
-    case 'launch': launcher(o, t, ride); break;
+function missiles(o: Obj, t: number, ride: Ride | null): void {
+  barrel(o, '#7f1d1d', 13);
+  eachMissile(o, t, ride, (x, y, a) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    ctx.fillStyle = 'rgba(251,146,60,0.8)'; // the flame
+    ctx.beginPath(); ctx.moveTo(-MISSILE_R * 1.4, -3); ctx.lineTo(-MISSILE_R * 3 - Math.random() * 5, 0); ctx.lineTo(-MISSILE_R * 1.4, 3); ctx.fill();
+    ctx.fillStyle = '#e5e7eb';
+    ctx.strokeStyle = '#374151';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.roundRect(-MISSILE_R * 1.6, -MISSILE_R * 0.6, MISSILE_R * 2.6, MISSILE_R * 1.2, MISSILE_R * 0.6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath(); ctx.moveTo(MISSILE_R * 1, -MISSILE_R * 0.6); ctx.lineTo(MISSILE_R * 1.9, 0); ctx.lineTo(MISSILE_R * 1, MISSILE_R * 0.6); ctx.fill();
+    ctx.restore();
+  });
+}
+
+/** The ferris wheel: rim and spokes (not solid), gondolas hanging level from the spoke ends. */
+function ferris(o: Obj, t: number): void {
+  const R = wheelR(o);
+  ctx.strokeStyle = '#a1a1aa';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(o.x1, o.y1, R, 0, TAU); ctx.stroke();
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 0; i < FERRIS_N; i++) { const h = gondolaHook(o, t, i); ctx.moveTo(o.x1, o.y1); ctx.lineTo(h.x, h.y); }
+  ctx.stroke();
+  ctx.fillStyle = '#52525b';
+  ctx.beginPath(); ctx.arc(o.x1, o.y1, 9, 0, TAU); ctx.fill();
+  for (let i = 0; i < FERRIS_N; i++) {
+    const h = gondolaHook(o, t, i), c = { x: h.x, y: h.y + GONDOLA_DROP };
+    ctx.strokeStyle = '#71717a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(c.x - GONDOLA_W / 2 + 5, c.y); ctx.moveTo(h.x, h.y); ctx.lineTo(c.x + GONDOLA_W / 2 - 5, c.y); ctx.stroke();
+    slab(c, GONDOLA_W, ['#dc2626', '#2563eb', '#16a34a'][i % 3], 'rgba(255,255,255,0.6)');
   }
 }
 
-/** Every object near the view, at τ. Balls our own ride popped are left out. */
+/** The slot wheel: a disc with round notches cut from its rim. */
+function slotWheel(o: Obj, t: number): void {
+  const R = wheelR(o), a0 = wheelAngle(o, t, SLOT_SPIN);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(o.x1, o.y1, R, 0, TAU);
+  for (let i = 0; i < SLOT_N; i++) {
+    const a = a0 + (i * TAU) / SLOT_N;
+    ctx.moveTo(o.x1 + Math.cos(a) * R + SLOT_NOTCH, o.y1 + Math.sin(a) * R);
+    ctx.arc(o.x1 + Math.cos(a) * R, o.y1 + Math.sin(a) * R, SLOT_NOTCH, 0, TAU);
+  }
+  ctx.fillStyle = '#334155';
+  ctx.fill('evenodd');
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+  // Spokes painted on, to see it turn.
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  for (let i = 0; i < SLOT_N; i++) {
+    const a = a0 + ((i + 0.5) * TAU) / SLOT_N;
+    ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x1 + Math.cos(a) * R * 0.7, o.y1 + Math.sin(a) * R * 0.7);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath(); ctx.arc(o.x1, o.y1, 8, 0, TAU); ctx.fill();
+}
+
+function mine(o: Obj): void {
+  const blink = Math.floor(performance.now() / 500) % 2 === 0;
+  ctx.fillStyle = '#374151';
+  ctx.beginPath(); ctx.ellipse(o.x1, o.y1 - 2, MINE_R + 3, MINE_R * 0.7, 0, Math.PI, TAU); ctx.fill();
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(o.x1 - MINE_R - 4, o.y1 - 3, MINE_R * 2 + 8, 5);
+  ctx.fillStyle = blink ? '#ef4444' : '#7f1d1d';
+  ctx.beginPath(); ctx.arc(o.x1, o.y1 - MINE_R * 0.7, 2.6, 0, TAU); ctx.fill();
+}
+
+interface Drawing {
+  draw: (o: Obj, t: number, ride: Ride | null) => void;
+  /** How far its parts reach from its two points, for culling (Infinity: always drawn, its shots fly far). */
+  r: (o: Obj) => number;
+}
+
+const DRAW: Record<HazardKind, Drawing> = {
+  spike: { draw: spikes, r: () => 20 },
+  plat: { draw: platform, r: () => PLAT_LEN / 2 + 10 },
+  gate: { draw: gate, r: () => GATE_H * 2 + 10 },
+  pend: { draw: pendulum, r: (o) => pendLen(o) + PEND_R },
+  launch: { draw: launcher, r: () => Infinity },
+  swing: { draw: swing, r: (o) => pendLen(o) + SWING_W / 2 },
+  missile: { draw: missiles, r: () => Infinity },
+  ferris: { draw: ferris, r: (o) => wheelR(o) + GONDOLA_DROP + GONDOLA_W },
+  slot: { draw: slotWheel, r: (o) => wheelR(o) + 10 },
+  mine: { draw: mine, r: () => 20 },
+};
+
+/** A pickup: a soft badge bobbing over the track, with its emoji upright on screen. */
+export function drawPickup(o: Obj, t: number): void {
+  const p = o.kind.slice(2), item = o.kind[0] === 'i';
+  const info = item ? ITEMS[p as ItemId] : COLLECTS[p as CollectId];
+  const y = o.y1 + Math.sin(t * 3 + o.x1 * 0.01) * 3, R = 13;
+  ctx.save();
+  ctx.translate(o.x1, y);
+  ctx.rotate(-cam.rot);
+  ctx.fillStyle = info.color + '33';
+  ctx.beginPath(); ctx.arc(0, 0, R + 5, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = info.color;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  if (item) ctx.roundRect(-R, -R, R * 2, R * 2, 5); else ctx.arc(0, 0, R, 0, TAU);
+  ctx.fill(); ctx.stroke();
+  ctx.font = '16px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(info.glyph, 0, 1);
+  ctx.restore();
+}
+
+function drawObj(o: Obj, t: number, ride: Ride | null): void {
+  if (OBJ_INFO[o.kind].cat === 'object') DRAW[o.kind as HazardKind].draw(o, t, ride);
+  else drawPickup(o, t);
+}
+
+/** Every object near the view, at τ, that's in play. Balls our own ride popped, and pickups we took, are left out. */
 export function drawObjects(t: number, ride: Ride | null): void {
   if (!objs.size) return;
-  for (const o of objs.values()) if (o.kind === 'launch' || visible(o, o.kind === 'pend' ? 260 : o.kind === 'gate' ? 200 : 60)) drawObj(o, t, ride);
+  for (const o of objs.values()) {
+    if (!objOn(o.kind)) continue;
+    if (OBJ_INFO[o.kind].cat !== 'object') { if (visible(o, 30) && pickupThere(o)) drawPickup(o, t); continue; }
+    const d = DRAW[o.kind as HazardKind], r = d.r(o);
+    if (r === Infinity || visible(o, r)) d.draw(o, t, ride);
+  }
 }
 
 /**
  * The object being placed, see-through and still: moving parts that change
  * speed with the drag (a pendulum's swing, a platform's trip) would jump about
- * at every pixel. The pendulum hangs at rest with its swing marked; the
- * platform shows at both ends of its trip. The rest are drawn as they are at τ.
+ * at every pixel. The pendulum and swing hang at rest with their swing marked;
+ * the platform shows at both ends of its trip. The rest are drawn as they are at τ.
  */
 export function drawObjGhost(o: Obj, t: number): void {
   ctx.globalAlpha = 0.5;
-  if (o.kind === 'pend') {
-    const L = pendLen(o);
+  if (o.kind === 'pend' || o.kind === 'swing') {
+    const L = pendLen(o), amp = o.kind === 'pend' ? PEND_AMP : SWING_AMP;
     ctx.strokeStyle = '#a1a1aa';
     ctx.lineWidth = 1.5 / cam.zoom;
     ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
-    ctx.beginPath(); ctx.arc(o.x1, o.y1, L, Math.PI / 2 - PEND_AMP, Math.PI / 2 + PEND_AMP); ctx.stroke();
+    ctx.beginPath(); ctx.arc(o.x1, o.y1, L, Math.PI / 2 - amp, Math.PI / 2 + amp); ctx.stroke();
     ctx.setLineDash([]);
-    pendulum(o, 0);
+    DRAW[o.kind].draw(o, 0, null);
   } else if (o.kind === 'plat') {
     platform(o, 0);
     ctx.globalAlpha = 0.25;
-    platBody({ x: o.x2, y: o.y2 });
+    slab({ x: o.x2, y: o.y2 }, PLAT_LEN);
   } else drawObj(o, t, null);
   ctx.globalAlpha = 1;
 }

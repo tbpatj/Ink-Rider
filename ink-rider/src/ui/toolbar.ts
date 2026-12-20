@@ -5,10 +5,11 @@ import { $, canvas } from '../dom';
 import { editor, type Tool } from '../editor/editor';
 import { ONION_COUNTS, ONION_GAPS, saveSettings, settings, type Settings } from '../settings';
 import type { FlagKind } from '../track/flags';
-import { OBJ_INFO, OBJ_KINDS, type ObjKind } from '../track/objects';
+import { OBJ_INFO, OBJ_KINDS, type ObjCat, type ObjKind } from '../track/objects';
+import { objOn } from '../track/content';
 import { LINE_TYPES, TYPE_ORDER, type LineTypeId } from '../track/lineTypes';
 import { openClearDialog } from './clearDialog';
-import { iconSvg, setIcon, type IconName } from './icons';
+import { iconSvg, objIconHtml, setIcon, type IconName } from './icons';
 import { openMapDialog } from './mapDialog';
 import { closeMenus, toggleMenu, updateRideUi } from './rideUi';
 
@@ -59,10 +60,10 @@ export function setObjKind(k: ObjKind): void {
   setTool('object');
 }
 
-/** A menu row: icon, name, an optional note under it. */
-function menuItem(icon: IconName | null, label: string, onclick: () => void, note?: string): HTMLButtonElement {
+/** A menu row: icon (a name, or ready markup), name, an optional note under it. */
+function menuItem(icon: IconName | { html: string } | null, label: string, onclick: () => void, note?: string): HTMLButtonElement {
   const el = document.createElement('button');
-  el.innerHTML = `${icon ? iconSvg(icon) : ''}<span></span>`;
+  el.innerHTML = `${!icon ? '' : typeof icon === 'string' ? iconSvg(icon) : icon.html}<span></span>`;
   const span = el.lastChild as HTMLElement;
   span.textContent = label;
   if (note) { const s = document.createElement('small'); s.textContent = note; span.append(s); }
@@ -123,6 +124,28 @@ function renderSettings(): void {
   );
 }
 
+const OBJ_SECTIONS: [ObjCat, string][] = [['object', 'Objects'], ['collectable', 'Collectables'], ['item', 'Usable items']];
+
+/** The object menu, by section, without what this match switched off. Again when the content filter changes. */
+export function renderObjMenu(): void {
+  const menu = $('objMenu');
+  menu.replaceChildren();
+  for (const [cat, title] of OBJ_SECTIONS) {
+    const kinds = OBJ_KINDS.filter((k) => OBJ_INFO[k].cat === cat && objOn(k));
+    if (!kinds.length) continue;
+    const h = document.createElement('div');
+    h.className = 'menuHead';
+    h.textContent = title;
+    menu.append(h);
+    for (const k of kinds) {
+      const el = menuItem({ html: objIconHtml(OBJ_INFO[k]) }, OBJ_INFO[k].name, () => { setObjKind(k); menu.hidden = true; }, OBJ_INFO[k].how);
+      el.dataset.obj = k;
+      el.classList.toggle('on', editor.objKind === k);
+      menu.append(el);
+    }
+  }
+}
+
 export function initToolbar(): void {
   for (const b of document.querySelectorAll<HTMLElement>('[data-tool]')) b.onclick = () => setTool(b.dataset.tool as Tool);
   // Line types: the picker under the toolbar, or T to step through them.
@@ -141,12 +164,8 @@ export function initToolbar(): void {
     $('flagMenu').append(el);
   }
   $('flagBtn').onclick = () => toggleMenu('flagMenu');
-  for (const k of OBJ_KINDS) {
-    const el = menuItem('hazard', OBJ_INFO[k].name, () => { setObjKind(k); $('objMenu').hidden = true; }, OBJ_INFO[k].how);
-    el.dataset.obj = k;
-    $('objMenu').append(el);
-  }
-  $('objBtn').onclick = () => toggleMenu('objMenu');
+  renderObjMenu();
+  $('objBtn').onclick = () => { if ($('objMenu').hidden) renderObjMenu(); toggleMenu('objMenu'); };
   $('more').onclick = () => { if ($('moreMenu').hidden) renderMore(); toggleMenu('moreMenu'); };
   $('settingsBtn').onclick = () => { if ($('settingsMenu').hidden) renderSettings(); toggleMenu('settingsMenu'); };
   setLineType('n');

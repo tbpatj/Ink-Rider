@@ -9,7 +9,17 @@ every checkpoint to the finish; finishers watch the rest, then the results),
 Draw a track together and ride it live on a bike, scooter, skateboard,
 wheelchair, truck, sled, hoverboard or hover bike, with everyone else in the
 room riding at the same time. Flags mark the start, checkpoints and a finish;
-pausing shows an onion skin of where you just were.
+pausing shows an onion skin of where you just were. Space (or the touch
+button above the lean buttons) hops; P pauses.
+
+Objects go on the track with the object tool: spikes, moving and swinging
+platforms, gates, pendulums, ball and homing-missile launchers, a ferris
+wheel, a notched slot wheel and mines. Collectables (taco: no crashing for a
+while; coin: a bonus point in versus; zero-G; reversed controls) work when
+ridden through. Usable items (bomb, laser, zero-G blast, freeze, boost, super
+jump) are picked up and used with E, a click or a tap. The host can switch
+off usable items, or any line type, object or pickup, for a race or versus
+match (Settings → Choose what's in play).
 
 The source is TypeScript in `src/`. [Vite](https://vite.dev) with
 [`vite-plugin-singlefile`](https://github.com/richardtallent/vite-plugin-singlefile)
@@ -78,14 +88,16 @@ src/loop.ts           the frame loop: gameplay tick (fixed physics steps), camer
 src/config.ts         game id, default start point, limits
 src/settings.ts       the player's preferences (grid, names, onion skin), kept if storage allows
 src/state.ts          the room: who we are, the host, the other players
-src/track/            segments + spatial grid, line types, flags, wire format, .wsgame maps
+src/track/            segments + spatial grid, line types, flags, objects and pickups (tables), content filters, wire format, .wsgame maps
 src/physics/          Verlet points and sticks, vehicles, crash ragdoll, rider joints
 src/mode/rules.ts     what the player may do now (free draw = everything); the rest of the code checks it
 src/mode/menu.ts      the room's screen ("main-menu:1", "versus:maps", ...), synced from the host
 src/mode/versus.ts    versus: rounds, phases, ink, points, spectating; the host drives the timers
 src/mode/race.ts      race: loading the map, the race, spectating, results; the host drives the timers
 src/maps/             the built-in versus map; library.ts lists and fetches map files from the resources
-src/game/ride.ts      the player's ride: spawn, play/pause/restart, checkpoints, onion trail, fixed-step loop
+src/game/ride.ts      the player's ride: spawn, play/pause/restart, jump, checkpoints, onion trail, fixed-step loop
+src/game/hazards.ts   objects' motion as physics movers, ball and missile paths
+src/game/pickups.ts   collectables, held items, mines; effects.ts the effects on our ride; items.ts shots and bombs
 src/net/              socket + reconnect, server/room messages, sending, other players
 src/editor/editor.ts  drawing, erasing, snapping, placing flags, clearing
 src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch buttons

@@ -53,4 +53,4 @@ export const mapSegs = (m: BuiltinMap): Seg[] =>
 
 /** As if it came from a file, for putMapOnTrack. */
 export const builtinAsMap = (m: BuiltinMap): ImportedMap =>
-  ({ segs: mapSegs(m), flags: { s: [m.start.x, m.start.y], c: [], f: [m.finish.x, m.finish.y] } });
+  ({ segs: mapSegs(m), objs: [], flags: { s: [m.start.x, m.start.y], c: [], f: [m.finish.x, m.finish.y] } });

@@ -2,7 +2,7 @@
 // place that decides it, so free draw looks exactly as before.
 import { $ } from '../dom';
 import { editor } from '../editor/editor';
-import { isMenuScreen, menu } from '../mode/menu';
+import { isMenuScreen, isRacePicker, isVersusPicker, menu } from '../mode/menu';
 import { rules } from '../mode/rules';
 import { race } from '../mode/race';
 import { inRound, myItem, vs } from '../mode/versus';
@@ -39,7 +39,7 @@ export function layout(): void {
     if (rules.place && editor.tool !== 'object') setTool('object');
     $('typeMenu').hidden = true;
     // The map card stays open where it was opened from a menu (load a map, or a custom race or versus map).
-    if (s !== 'load-map' && s !== 'race:maps' && s !== 'versus:maps' && s !== 'versus:settings') $('mapBox').hidden = true;
+    if (s !== 'load-map' && !isRacePicker(s) && !isVersusPicker(s)) $('mapBox').hidden = true;
   }
   if (!versus) for (const id of ['countdown', 'spectate', 'scores', 'ink', 'placeBar']) $(id).hidden = true;
   if (!racing) for (const id of ['raceCard', 'raceCount', 'raceWatch']) $(id).hidden = true;

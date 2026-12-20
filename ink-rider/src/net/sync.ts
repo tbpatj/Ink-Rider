@@ -1,6 +1,7 @@
 // Sending our side of the game: the track in paced chunks, new lines in
 // batches, our vehicle's pose and our cursor, all throttled.
 import { editor } from '../editor/editor';
+import { fxBits } from '../game/effects';
 import { game } from '../game/ride';
 import { room } from '../state';
 import { objs, objWire } from '../track/objects';
@@ -27,6 +28,8 @@ export interface PoseMessage extends GameMessage {
   z: number;
   /** The first point in world units, the rest relative to it. */
   q: number[];
+  /** Effects on us (game/effects.ts FX bits), left out when none. */
+  f?: number;
 }
 
 /**
@@ -41,10 +44,17 @@ export function paced(chunks: SegWire[][], make: (s: SegWire[], i: number) => Ga
 /** Send the whole track (or the lines `keep` lets through), to one player or everyone. */
 export function sendState(to?: string, keep?: (s: Seg) => boolean): void {
   paced(chunked(keep ? [...segs.values()].filter(keep) : segs.values()), (s) => ({ k: 'state', s }), to);
-  // Objects: few and small (at most MAX_OBJS), so one message after the lines. Each goes as its author's.
+  // Objects: after the lines (a `load` can clear the track), at most 50 a message, each as its author's.
+  // The map's own are left out the same way as its lines.
   const byAuthor = new Map<string, unknown[]>();
-  for (const o of objs.values()) (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
-  for (const [by, o] of byAuthor) gameMsg({ k: 'objs', by, o }, to);
+  for (const o of objs.values()) {
+    if (keep && !keep({ by: o.by } as Seg)) continue;
+    (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
+  }
+  const msgs: GameMessage[] = [];
+  for (const [by, o] of byAuthor) for (let i = 0; i < o.length; i += 50) msgs.push({ k: 'objs', by, o: o.slice(i, i + 50) });
+  const after = Math.max(0, sync.sendingUntil - performance.now()) + 100;
+  msgs.forEach((m, i) => setTimeout(() => gameMsg(m, to), after + i * 50));
 }
 
 /** Send the lines drawn since the last flush. */
@@ -65,7 +75,9 @@ export function flush(): void {
 function poseMsg(): PoseMessage | null {
   const ride = game.ride;
   if (!ride) return null;
+  const f = fxBits(ride);
   return {
+    ...(f ? { f } : {}),
     k: 'pose', v: ride.v, d: ride.dir, c: ride.crashed ? 1 : 0, z: ride.paused || ride.lost || game.finished ? 1 : 0,
     // The first point in world units, the rest relative to it: short numbers
     // however far out the track goes. No wheel angles: whoever draws us works
@@ -85,7 +97,7 @@ export function sendPose(to?: string): void {
  * after a crash, where the ragdoll keeps wobbling slightly for a few seconds.
  */
 function poseChanged(a: PoseMessage, b: PoseMessage | null): boolean {
-  if (!b || a.v !== b.v || a.d !== b.d || a.c !== b.c || a.z !== b.z || a.q.length !== b.q.length) return true;
+  if (!b || a.v !== b.v || a.d !== b.d || a.c !== b.c || a.z !== b.z || a.f !== b.f || a.q.length !== b.q.length) return true;
   const min = a.c ? 1 : 0.5;
   return a.q.some((v, i) => Math.abs(v - b.q[i]) >= min);
 }

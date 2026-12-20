@@ -1,7 +1,10 @@
 // The ride bar (play/pause, onion skin, restart, vehicle), the ride stats,
 // the crash and finish banner, and the on-screen ride buttons for touch screens.
 import { $, coarsePointer } from '../dom';
-import { cycleVehicle, game, isOver, restart, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay } from '../game/ride';
+import { cycleVehicle, game, isOver, restart, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay, useHeldItem } from '../game/ride';
+import { FX, fxLeft } from '../game/effects';
+import { hands } from '../game/pickups';
+import { ITEMS } from '../track/pickups';
 import { PX_PER_METRE, DT } from '../physics/constants';
 import { hasControls, VEHICLES } from '../physics/vehicles';
 import { rules } from '../mode/rules';
@@ -24,8 +27,8 @@ export function toggleMenu(id: string): boolean {
   return open;
 }
 
-const KEYS_HELP = '<kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> pause <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart';
-const SLED_HELP = 'No controls: hold on! <kbd>Space</kbd> pause <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart';
+const KEYS_HELP = '<kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart';
+const SLED_HELP = 'No steering: hold on! <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart';
 
 /** Bring every ride control in line with the ride's state. */
 export function updateRideUi(): void {
@@ -34,7 +37,7 @@ export function updateRideUi(): void {
   const over = isOver(); // the play button restarts instead
   const b = $('play');
   setIcon(b, over ? 'restart' : playing ? 'pause' : 'play');
-  b.title = over ? 'Restart (Space)' : (playing ? 'Pause' : !ride || ride.t === 0 && ride.paused ? 'Ride' : 'Resume') + ' (Space)';
+  b.title = over ? 'Restart (Space)' : playing ? 'Pause (P)' : (!ride || ride.t === 0 && ride.paused ? 'Ride' : 'Resume') + ' (Space)';
   b.className = over ? 'go' : playing ? 'pause' : 'go';
   const onion = $('onion');
   onion.hidden = !ride || !ride.paused || ride.t === 0 || over;
@@ -53,7 +56,8 @@ export function updateRideUi(): void {
   const ridingTouch = inRoom && !!playing && coarsePointer();
   // Out of the round or finished in a race: nothing left to steer, and the buttons would cover the watch list.
   const raceOver = rules.ride === 'off' || (rules.ride === 'race' && (game.finished || !!ride?.lost));
-  $('touch').hidden = !ridingTouch || !controls || raceOver;
+  $('touch').hidden = !ridingTouch || raceOver;
+  $('touch').classList.toggle('jumpOnly', !controls);
   document.body.classList.toggle('riding-touch', ridingTouch);
   if (ridingTouch) closeMenus();
   const banner = $('banner');
@@ -113,8 +117,34 @@ export function syncRideUi(): void {
   }
 }
 
+/** What the powers strip last showed, so it is only rebuilt when that changes. */
+let shownPowers = '';
+
+/** The held item (a button: tap to use it forward) and each effect's seconds left. */
+function updatePowers(): void {
+  const ride = game.ride;
+  const live = !!room.code && !!ride && !ride.paused && !ride.lost && !game.finished;
+  const held = live ? hands.held : null;
+  const fx = live ? fxLeft(ride) : [];
+  const key = `${held ?? ''}|${fx.map(([id, s]) => id + Math.ceil(s)).join(',')}`;
+  if (key === shownPowers) return;
+  shownPowers = key;
+  $('powers').hidden = !held && !fx.length;
+  const hb = $('heldItem');
+  hb.hidden = !held;
+  if (held) {
+    const it = ITEMS[held];
+    hb.textContent = `${it.glyph} ${it.name}`;
+    hb.title = `${it.tip} (${coarsePointer() ? 'tap here or on the screen' : 'E, or click'})`;
+    hb.style.setProperty('--item', it.color);
+  }
+  $('fxChips').innerHTML = fx.map(([id, s]) =>
+    `<span style="--fx:${FX[id].color}">${FX[id].glyph} ${FX[id].name} ${Math.ceil(s)}</span>`).join('');
+}
+
 /** Time, speed and crashes, each frame while the stats show. */
 export function updateRideStats(): void {
+  updatePowers();
   const ride = game.ride;
   if (!ride || $('rideInfo').hidden) return;
   $('rTime').textContent = ride.t.toFixed(1);
@@ -130,6 +160,8 @@ export function initRideButtons(): void {
   $('toCp').onclick = toCheckpoint;
   $('banner').onclick = () => { if (isOver()) togglePlay(); };
   $('vehicle').onclick = () => cycleVehicle();
+  $('heldItem').onclick = () => useHeldItem();
+  hands.changed = () => { shownPowers = '\u0000'; };
   // Keep focus off buttons so Space and Enter never "click" the last one pressed.
   document.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button')) e.preventDefault(); });
 }

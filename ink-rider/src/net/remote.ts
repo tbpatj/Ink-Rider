@@ -24,7 +24,7 @@ export function onPose(from: string, d: Record<string, unknown>): void {
   if (q.length < 6 || q.length > 32 || q.length % 2 || !q.every(Number.isFinite)) return;
   const p = (q as number[]).map((v, i) => i < 2 ? v : v + q[i % 2]); // back to world units
   const g = peer.ghost || (peer.ghost = { snaps: [], ang: [] });
-  g.snaps.push({ t: performance.now(), v: d.v, dir: d.d === -1 ? -1 : 1, crashed: !!d.c, paused: !!d.z, p });
+  g.snaps.push({ t: performance.now(), v: d.v, dir: d.d === -1 ? -1 : 1, crashed: !!d.c, paused: !!d.z, p, fx: Number.isInteger(d.f) ? (d.f as number) & 255 : 0 });
   if (g.snaps.length > 4) g.snaps.shift();
 }
 
@@ -68,5 +68,5 @@ export function ghostPose(g: Ghost): DrawPose {
     pts.push({ x: a.p[2 * i] + (b.p[2 * i] - a.p[2 * i]) * k, y: a.p[2 * i + 1] + (b.p[2 * i + 1] - a.p[2 * i + 1]) * k, kind, ang: 0 });
   }
   rollWheels(g, def, pts);
-  return { v: b.v, dir: b.dir, crashed: b.crashed, paused: b.paused, pts };
+  return { v: b.v, dir: b.dir, crashed: b.crashed, paused: b.paused, pts, fx: b.fx };
 }

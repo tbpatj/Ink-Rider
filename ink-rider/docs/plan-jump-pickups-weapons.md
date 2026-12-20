@@ -185,3 +185,17 @@ Two subagents reviewed this plan against the code: one for architecture and netc
 - **Help text:** P pause, Space jump, E item.
 
 Not adopted: restricting `erase` to the author (versus deliberately lets anyone erase an object for a full ink bar).
+
+## As built
+
+- Everything above is in, with these differences:
+  - The ferris wheel's lowest gondola is not kept clear of the ground: place
+    it with room under it (the placement tap offset lifts it 160 px).
+  - Filters never touch the map: what's off rides as plain track or sits
+    inert, and comes back when the filter does.
+  - The filter grid is its own screen (`versus:content`, `race:content`),
+    reached from versus Settings or the race map screen, so everyone sees the
+    host choose, like the other menus.
+  - The object menu is split into Objects, Collectables and Usable items and
+    hides what the match switched off.
+  - On a sled (no steering) the touch controls show just the jump button.

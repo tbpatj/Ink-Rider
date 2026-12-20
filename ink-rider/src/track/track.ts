@@ -102,3 +102,24 @@ export function trackBounds(): Bounds {
   }
   return B;
 }
+
+/**
+ * How far a ray from (x, y) along the unit vector (dx, dy) goes before it
+ * meets a solid line (scenery doesn't count): `max` if it meets none.
+ */
+export function rayToLine(x: number, y: number, dx: number, dy: number, max: number, solid: (s: Seg) => boolean): number {
+  let best = max;
+  const STEP = 48;
+  for (let d = 0; d < best; d += STEP) {
+    const ax = x + dx * d, ay = y + dy * d, l = Math.min(STEP, best - d);
+    near(ax + dx * l / 2, ay + dy * l / 2, l / 2 + 2, (s) => {
+      if (!solid(s)) return;
+      // Ray against segment: x + dx·u = s1 + (s2 − s1)·v.
+      const ex = s.x2 - s.x1, ey = s.y2 - s.y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) return;
+      const fx = s.x1 - x, fy = s.y1 - y, u = (fx * ey - fy * ex) / den, v = (fx * dy - fy * dx) / den;
+      if (u >= 0 && u < best && v >= 0 && v <= 1) best = u;
+    });
+  }
+  return best;
+}

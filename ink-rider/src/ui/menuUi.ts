@@ -8,9 +8,12 @@ import { sync } from '../net/sync';
 import { RACE_CHOICES } from '../mode/race';
 import { flags } from '../track/flags';
 import { segs } from '../track/track';
-import { iconSvg } from './icons';
+import { iconSvg, objIconHtml } from './icons';
+import { contentName, FILTER_LINE_TYPES, type ContentOpts } from '../track/content';
+import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
+import { OBJ_INFO, OBJ_KINDS, type ObjKind } from '../track/objects';
 import { chooseFreeDraw, chooseRaceStart, chooseVersusStart, go, menu, menuEvents, pickListedDefault, setHover, setOpt, setRaceOpt } from '../mode/menu';
-import { isHost, VS_CHOICES, vsEvents, type VsOpts } from '../mode/versus';
+import { isHost, VS_CHOICES, vsEvents } from '../mode/versus';
 import { nameOf, room } from '../state';
 import { layout } from './layout';
 import { openMapDialog } from './mapDialog';
@@ -35,7 +38,7 @@ function mainMenu(): string {
 }
 
 /** The settings behind the cog: label, a line on what it does, how a value reads. */
-const SETTINGS: [Exclude<keyof VsOpts, 'map' | 'rounds'>, string, string, (v: number) => string][] = [
+const SETTINGS: [Exclude<keyof typeof VS_CHOICES, 'rounds'>, string, string, (v: number) => string][] = [
   ['win', 'Points to win', 'First to this many wins, even before the last round', String],
   ['ink', 'Ink per round', 'How much line each player can draw or erase', (v) => `${v}`],
   ['drawS', 'Drawing time', 'How long everyone has to draw', (v) => `${v}s`],
@@ -43,13 +46,56 @@ const SETTINGS: [Exclude<keyof VsOpts, 'map' | 'rounds'>, string, string, (v: nu
 ];
 
 /** A row of choices, one picked: a segmented control. */
-const seg = (k: Exclude<keyof VsOpts, 'map'>, fmt: (v: number) => string): string =>
+const seg = (k: keyof typeof VS_CHOICES, fmt: (v: number) => string): string =>
   `<div class="seg">${(VS_CHOICES[k] as readonly number[]).map((v) =>
     `<button data-mid="opt:${k}:${v}" class="${menu.opts[k] === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>`;
 
+/**
+ * Usable items on or off, and the way into the grid: one row for versus
+ * (p '') and race (p 'r'), whose ids differ by that prefix.
+ */
+function contentRow(c: ContentOpts, p: '' | 'r', inGrid = false): string {
+  const n = c.off.length;
+  return `<div class="setRow${inGrid ? ' rounds' : ''}"><div class="setLabel"><b>Usable items</b><small>Bombs, lasers, boosts… Off removes them from the map too</small></div>
+      <div class="seg"><button data-mid="${p}citems:1" class="${c.items ? 'on' : ''}">On</button><button data-mid="${p}citems:0" class="${c.items ? '' : 'on'}">Off</button></div>
+      ${inGrid ? '' : `<button data-mid="${p}content" class="choose">${iconSvg('dots')}<span>Choose what's in play${n ? ` · ${n} off` : ''}</span></button>`}</div>`;
+}
+
+const CONTENT_SECTIONS: [string, string[]][] = [
+  ['Line types', FILTER_LINE_TYPES.map((t) => `l:${t}`)],
+  ['Objects', OBJ_KINDS.filter((k) => OBJ_INFO[k].cat === 'object')],
+  ['Collectables', OBJ_KINDS.filter((k) => OBJ_INFO[k].cat === 'collectable')],
+  ['Usable items', OBJ_KINDS.filter((k) => OBJ_INFO[k].cat === 'item')],
+];
+
+/** A grid tile's picture: a line type's colour, or the object's icon. */
+function contentPic(id: string): string {
+  if (id.startsWith('l:')) return `<i class="swatch" style="background:${LINE_TYPES[id.slice(2) as LineTypeId].color}"></i>`;
+  return objIconHtml(OBJ_INFO[id as ObjKind]);
+}
+
+/** The grid: tick off what this match leaves out. Maps are kept as they are; what's off just isn't in play. */
+function contentGrid(c: ContentOpts, p: '' | 'r'): string {
+  const what = p ? 'race' : 'match';
+  const sections = CONTENT_SECTIONS.map(([title, ids]) => {
+    const itemsOff = title === 'Usable items' && !c.items;
+    const tiles = ids.map((id) => {
+      const on = !c.off.includes(id) && !itemsOff;
+      return `<button data-mid="${p}cnt:${id}" class="${on ? 'on' : ''}"${itemsOff ? ' disabled' : ''} aria-pressed="${on}">${contentPic(id)}<span>${esc(contentName(id))}</span></button>`;
+    }).join('');
+    return `<h3>${title}${itemsOff ? ' <small>(usable items are off)</small>' : ''}</h3><div class="contentGrid">${tiles}</div>`;
+  }).join('');
+  const back = p ? 'rcontentdone' : 'contentdone';
+  return `<h2>What's in play</h2>
+    <p>${isHost() ? `Untick anything this ${what} should leave out. Lines of a type that's off ride as plain track; objects that are off sit still and do nothing.` : `${hostName()} is choosing what's in play…`}</p>
+    ${contentRow(c, p, true)}
+    ${sections}
+    <div class="row"><button data-mid="${p}call">Everything on</button><button data-mid="${back}" class="on">Done</button></div>`;
+}
+
 function settingsPanel(): string {
   const rows = SETTINGS.map(([k, label, note, fmt]) =>
-    `<div class="setRow"><div class="setLabel"><b>${label}</b><small>${note}</small></div>${seg(k, fmt)}</div>`).join('');
+    `<div class="setRow"><div class="setLabel"><b>${label}</b><small>${note}</small></div>${seg(k, fmt)}</div>`).join('') + contentRow(menu.opts, '');
   return `<div class="vsSettings panel" role="dialog" aria-label="Versus settings">
       <div class="setHead"><b>Settings</b><button data-mid="settings" class="setClose" aria-label="Close settings">✕</button></div>
       ${rows}
@@ -139,6 +185,7 @@ function raceMaps(): string {
     <div class="maps files">${tiles}${customTile('rcustom', o.map === CUSTOM_MAP)}</div>
     ${note}
     <div class="setRow rounds"><div class="setLabel"><b>Time limit</b><small>The race ends after this, finished or not</small></div>${segRace()}</div>
+    ${contentRow(o, 'r')}
     ${warn}
     <div class="row"><button data-mid="back">Back</button>${o.map === CUSTOM_MAP ? '<button data-mid="openmap">Load a map file</button>' : ''}<button data-mid="rstart" class="on"${canStart ? '' : ' disabled'}>Start</button></div>`;
 }
@@ -183,6 +230,8 @@ export function renderMenu(): void {
   card.classList.toggle('remote', !isHost());
   card.innerHTML = s === 'main-menu:1' ? mainMenu() : s === 'versus:maps' || s === 'versus:settings' ? versusMaps(s === 'versus:settings') : s === 'load-map' ? loadMap()
     : s === 'race:maps' ? raceMaps()
+    : s === 'versus:content' ? contentGrid(menu.opts, '')
+    : s === 'race:content' ? contentGrid(menu.race, 'r')
     : '<h2>Ink Rider</h2><p>Joining… waiting for the host.</p>';
   for (const c of card.querySelectorAll<HTMLCanvasElement>('canvas[data-thumb]')) {
     const m = MAPS.find((x) => x.id === c.dataset.thumb);
@@ -196,9 +245,23 @@ export function markHover(): void {
   for (const el of $('menuCard').querySelectorAll<HTMLElement>('[data-mid]')) el.classList.toggle('hl', !isHost() && el.dataset.mid === menu.hover);
 }
 
+/** Switch one content id on or off in a list of what's off. */
+const flip = (off: string[], id: string): string[] => (off.includes(id) ? off.filter((x) => x !== id) : [...off, id]);
+
 function act(mid: string): void {
   if (!isHost()) return;
   const [a, b, c] = mid.split(':');
+  const rest = mid.slice(a.length + 1); // a content id may have a colon of its own
+  if (a === 'citems') return setOpt('items', b === '1');
+  if (a === 'rcitems') return setRaceOpt('items', b === '1');
+  if (a === 'cnt') return setOpt('off', flip(menu.opts.off, rest));
+  if (a === 'rcnt') return setRaceOpt('off', flip(menu.race.off, rest));
+  if (a === 'call') { setOpt('items', true); return setOpt('off', []); }
+  if (a === 'rcall') { setRaceOpt('items', true); return setRaceOpt('off', []); }
+  if (a === 'content') return go('versus:content');
+  if (a === 'rcontent') return go('race:content');
+  if (a === 'contentdone') return go('versus:settings');
+  if (a === 'rcontentdone') return go('race:maps');
   if (a === 'versus') go('versus:maps');
   else if (a === 'free') chooseFreeDraw();
   else if (a === 'race') go('race:maps');

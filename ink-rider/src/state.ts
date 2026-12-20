@@ -16,6 +16,8 @@ export interface GhostSnap {
   paused: boolean;
   /** Point positions, flat: x0, y0, x1, y1, ... */
   p: number[];
+  /** Effects on them (game/effects.ts FX bits). */
+  fx: number;
 }
 
 /** Another player's vehicle as last received. */

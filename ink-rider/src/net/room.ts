@@ -21,11 +21,18 @@
 //   race   {ph, n, left, go, pl, o, cn, dn, cp, j}  from the host: the race (mode/race.ts)
 //   rload  {n}                              race: my map is loaded
 //   rcp    {n, c}                           race: I've passed c checkpoints
+//   boom   {id}                             a mine went off (it's removed for good)
+//   coin   {r, id}                          versus: I picked up coin id this round
+//   fire / hit / bomb / bboom               shots and bombs (game/items.ts)
+//   blast  {x, y, r}                        an explosion to show (a missile on me)
 import { editor } from '../editor/editor';
 import { arrive, becameHost, menu, onMenuMsg, sendMenu } from '../mode/menu';
 import { applyRace, onRaceLeave, onRacePlayerMsg, raceOwnsTrack, sendRaceTo } from '../mode/race';
 import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack } from '../mode/versus';
 import { MAP_OWNER } from '../config';
+import { onBlastMsg } from '../game/blasts';
+import { onWeaponMsg } from '../game/items';
+import { onBoomMsg } from '../game/pickups';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
 import { applyFlags, flagsMsg } from '../track/flags';
@@ -143,7 +150,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       break;
     case 'objs':
       // The host passing on the track's objects (to a joiner): each as its author's.
-      if (from === room.host && typeof d.by === 'string' && Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, d.by); if (o) addObj(o); }
+      if (from === room.host && typeof d.by === 'string' && Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, d.by); if (o) addObj(o, false); }
       break;
     case 'obj':
       // Objects someone put down: each checked, and only their own.
@@ -203,6 +210,23 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'load':
       if (d.first) { clearSegs(); toast(`${nameOf(from)} loaded a map`); }
       addWireSegs(d.s, from);
+      // A whole map's objects: its loader's, without the per-player cap.
+      if (Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, from); if (o) addObj(o, false); }
+      break;
+    case 'boom':
+      onBoomMsg(d);
+      break;
+    case 'blast':
+      onBlastMsg(d);
+      break;
+    case 'fire':
+    case 'hit':
+    case 'bomb':
+    case 'bboom':
+      onWeaponMsg(from, d);
+      break;
+    case 'coin':
+      onVsPlayerMsg(from, d);
       break;
     case 'cur':
       onCursor(from, d);

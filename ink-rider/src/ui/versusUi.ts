@@ -14,7 +14,7 @@ import { nameOf, room } from '../state';
 import { colorOf } from '../util/color';
 import { LINE_TYPES } from '../track/lineTypes';
 import { OBJ_INFO } from '../track/objects';
-import { iconSvg } from './icons';
+import { objIconHtml } from './icons';
 import { initActs, setInfo, syncActs } from './hudActs';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -160,7 +160,7 @@ function syncItem(): void {
   }
   if (it?.obj) {
     const info = OBJ_INFO[it.obj];
-    $('placeIcon').innerHTML = iconSvg('hazard');
+    $('placeIcon').innerHTML = objIconHtml(info);
     $('placeName').textContent = info.name;
     const waiting = [...vs.players].filter((id) => !vs.ready.has(id)).length;
     $('placeHow').textContent = it.placed ? `Down! Waiting for ${waiting} more…` : `${info.how}. Not near the start or the finish.`;

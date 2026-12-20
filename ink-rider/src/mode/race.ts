@@ -31,12 +31,14 @@ import { cam } from '../render/camera';
 import { nameOf, room } from '../state';
 import { flags, resetFlags } from '../track/flags';
 import { clearSegs, segs } from '../track/track';
+import { sanitizeContent, setContent, type ContentOpts } from '../track/content';
+import { goneObjs, removeObj } from '../track/objects';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 import { setRules, type BannerKind } from './rules';
 import { GO_DELAY, isHost } from './versus';
 
-export interface RaceOpts {
+export interface RaceOpts extends ContentOpts {
   /** A map in resources maps/races (its file name), CUSTOM_MAP for the track the host loaded, or '' for none yet. */
   map: string;
   /** Time limit, s. */
@@ -44,7 +46,7 @@ export interface RaceOpts {
 }
 
 export const RACE_CHOICES = { limitS: [300, 600, 900, 1200] } as const;
-export const DEFAULT_RACE_OPTS: RaceOpts = { map: '', limitS: 600 };
+export const DEFAULT_RACE_OPTS: RaceOpts = { map: '', limitS: 600, items: true, off: [] };
 
 export type RacePhase = 'load' | 'race' | 'results';
 const PHASES: RacePhase[] = ['load', 'race', 'results'];
@@ -125,7 +127,7 @@ export function sanitizeRaceOpts(o: unknown): RaceOpts {
   const x = (o && typeof o === 'object' ? o : {}) as Partial<RaceOpts>;
   const map = x.map === CUSTOM_MAP || isMapId(x.map) ? x.map : DEFAULT_RACE_OPTS.map;
   const limitS = (RACE_CHOICES.limitS as readonly number[]).includes(x.limitS as number) ? (x.limitS as number) : DEFAULT_RACE_OPTS.limitS;
-  return { map, limitS };
+  return { map, limitS, ...sanitizeContent(x) };
 }
 
 // ---- The wire -------------------------------------------------------------
@@ -141,6 +143,8 @@ interface RaceWire {
   cn: number;
   dn: [string, number | null][];
   cp: [string, number][];
+  /** Mines that went off this race. */
+  g: string[];
   j?: 1;
   [field: string]: unknown;
 }
@@ -149,7 +153,7 @@ function wire(): RaceWire {
   const now = performance.now();
   const w: RaceWire = {
     k: 'race', ph: race.phase, n: race.n, left: Math.max(0, Math.round(race.deadline - now)),
-    pl: [...race.players], o: race.opts, cn: race.customLines, dn: [...race.done], cp: [...race.cps],
+    pl: [...race.players], o: race.opts, cn: race.customLines, dn: [...race.done], cp: [...race.cps], g: [...goneObjs],
   };
   if (race.phase === 'race') w.go = Math.max(0, Math.round(race.go - now));
   return w;
@@ -178,6 +182,8 @@ export function applyRace(d: Record<string, unknown>): void {
   if (!race.on || n !== race.n) resetRace(n, sanitizeRaceOpts(d.o), Number(d.cn) || 0, !(d.j && ph === 'results'));
   race.on = true;
   race.phase = ph;
+  setContent(race.opts);
+  if (Array.isArray(d.g)) for (const id of d.g.slice(0, 1000)) if (typeof id === 'string') { goneObjs.add(id); removeObj(id); }
   race.deadline = now + (Number(d.left) || 0);
   if (ph === 'race') race.go = now + (Number(d.go) || 0);
   race.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
@@ -218,6 +224,7 @@ function resetRace(n: number, opts: RaceOpts, customLines: number, load = true):
   race.started = 0;
   race.load = load ? 'loading' : 'idle';
   race.loadErr = '';
+  goneObjs.clear();
   game.saved = null; // a checkpoint from free draw is no use here
   if (load) loadMap(n);
 }
@@ -322,7 +329,7 @@ export const clock = (s: number): string => {
 /** The rules for where the race is now, for us. */
 function applyPhaseRules(): void {
   // The race's banner either way: once you're done, "ride again" would be wrong.
-  const base = { draw: false, flags: false, lineTypes: false, objects: false, banner } as const;
+  const base = { draw: false, flags: false, lineTypes: false, objects: false, banner, coins: 'hide' } as const;
   const riding = race.phase === 'race' && inRace() && race.load === 'ok' && !amDone();
   if (riding) setRules({ ...base, ride: 'race', raceStart: race.go, canFinish, onCheckpoint, onFinish, onLost });
   else setRules({ ...base, ride: 'off' });
@@ -461,6 +468,7 @@ export function stopRace(): void {
   race.entered = '';
   race.follow = null;
   race.load = 'idle';
+  setContent(null);
 }
 
 // ---- Spectating -----------------------------------------------------------

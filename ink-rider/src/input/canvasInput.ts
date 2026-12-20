@@ -6,6 +6,8 @@
 import { canvas } from '../dom';
 import { cancelStroke, editor, eraseAt, hasInk, newSeg, placeFlag, placeObj, replaceAt, snap } from '../editor/editor';
 import { toast } from '../ui/toast';
+import { hands } from '../game/pickups';
+import { riding, useHeldItem } from '../game/ride';
 import { onRulesChange, rules } from '../mode/rules';
 import { flush } from '../net/sync';
 import { cam, clampZoom, screenToWorldDelta, toWorld, view } from '../render/camera';
@@ -25,6 +27,13 @@ let eraseHeld = false;
 let replacing: Set<string> | null = null;
 const touches = new Map<number, Vec>(); // pointerId -> screen position
 let pinch: { d0: number; zoom0: number; world: Vec } | null = null; // while two fingers are (or were) down
+/**
+ * A press that may be a tap to use the item in our hands (free draw, where
+ * pressing also draws): it is one if it lets go soon, where it began.
+ */
+let itemTap: { id: number; x: number; y: number; t: number; follow: boolean } | null = null;
+const ITEM_TAP_MS = 250;
+const ITEM_TAP_PX = 8;
 
 function touchMid(): Vec & { d: number } {
   const [a, b] = [...touches.values()];
@@ -36,6 +45,7 @@ function startPinch(): void {
   panning = null;
   eraseHeld = false;
   replacing = null;
+  itemTap = null;
   editor.objDrag = null; // a second finger cancels placing
   editor.pointer.snap = null;
   const m = touchMid();
@@ -61,6 +71,13 @@ function onPointerDown(e: PointerEvent): void {
     if (pinch) return;
   }
   const w = toWorld(e.clientX, e.clientY);
+  // Holding an item while riding: a press uses it, aimed there. Racing (no
+  // drawing) at once; in free draw only a tap, so strokes still draw.
+  itemTap = null;
+  if (hands.held && riding() && e.button === 0 && room.code) {
+    if (!rules.draw) { useHeldItem(w); return; }
+    if (editor.tool === 'draw' || editor.tool === 'line' || editor.tool === 'pan') itemTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), follow: cam.follow };
+  }
   if (editor.tool === 'pan' || e.button === 1 || e.button === 2) {
     panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
     cam.follow = false;
@@ -110,6 +127,16 @@ function onPointerEnd(e: PointerEvent): void {
     return; // fingers lifting after a pinch never draw
   }
   if (pinch) return;
+  const tap = itemTap;
+  itemTap = null;
+  if (tap && tap.id === e.pointerId && performance.now() - tap.t < ITEM_TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < ITEM_TAP_PX) {
+    // A tap: no stroke from it, the camera keeps following, and the item goes.
+    panning = null;
+    cancelStroke();
+    cam.follow = tap.follow;
+    useHeldItem(toWorld(e.clientX, e.clientY));
+    return;
+  }
   panning = null;
   eraseHeld = false;
   if (replacing) { replacing = null; flush(); }

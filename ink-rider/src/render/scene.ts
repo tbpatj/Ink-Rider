@@ -12,6 +12,8 @@ import { cam, resize, view } from './camera';
 import { drawCursors } from './cursors';
 import { drawTau, prunePaths } from '../game/hazards';
 import { drawObjects } from './objects';
+import { drawAura, drawWeapons } from './weapons';
+import { fxBits } from '../game/effects';
 import { drawFlags, drawGrid, drawPreview, drawTrack } from './trackLayer';
 import { drawVehicle, type DrawPose } from './vehicles';
 
@@ -41,12 +43,16 @@ export function render(pose: DrawPose | null, alpha = 1): void {
   drawPreview(t);
   for (const [id, p] of room.peers) {
     if (!p.ghost?.snaps.length || p.away || vsHidden(id) || raceHidden(id)) continue;
-    drawVehicle(ghostPose(p.ghost), colorOf(id), 0.55, settings.names ? p.name || 'Rider' : null);
+    const g = ghostPose(p.ghost);
+    drawAura(g.pts, g.fx ?? 0, 0.55);
+    drawVehicle(g, colorOf(id), 0.55, settings.names ? p.name || 'Rider' : null);
   }
   if (pose && room.code && !vsHidden(room.me) && !raceHidden(room.me)) {
     if (game.ride?.paused && settings.onion) drawOnion(colorOf(room.me));
+    drawAura(pose.pts, fxBits(game.ride), 1);
     drawVehicle(pose, colorOf(room.me), 1, null);
   }
+  drawWeapons();
   drawCursors();
   ctx.restore();
 }

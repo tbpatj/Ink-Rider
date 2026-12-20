@@ -7,7 +7,8 @@ import { cam } from '../render/camera';
 import { room } from '../state';
 import { flags, flagsMsg, MAX_CPS, poleDist2, type FlagKind } from '../track/flags';
 import type { LineTypeId } from '../track/lineTypes';
-import { addObj, clampDrag, GATE_H, OBJ_INFO, objs, objWire, PEND_AMP, pendLen, PLAT_LEN, removeObj, type Obj, type ObjKind } from '../track/objects';
+import { objOn } from '../track/content';
+import { addObj, clampDrag, OBJ_INFO, objs, objWire, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { addSeg, clearSegs, closestOnSeg, near, removeSeg, segs, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -294,18 +295,8 @@ export function replaceAt(x: number, y: number, done: Set<string>, all: boolean)
   if (short) toast('Not enough ink left to replace that');
 }
 
-/** Squared distance from (x, y) to an object: along its strip, trip, rope or bar, or to its spot. */
-function objDist2(o: Obj, x: number, y: number): number {
-  const along = (x1: number, y1: number, x2: number, y2: number): number => {
-    const [qx, qy] = closestOnSeg(x, y, { x1, y1, x2, y2 } as Seg);
-    return (qx - x) ** 2 + (qy - y) ** 2;
-  };
-  switch (o.kind) {
-    case 'spike': case 'plat': case 'pend': return along(o.x1, o.y1, o.x2, o.y2); // the strip, the trip, the rope at rest
-    case 'gate': return along(o.x1, o.y1, o.x1, o.y1 - GATE_H); // its bar, shut
-    default: return (o.x1 - x) ** 2 + (o.y1 - y) ** 2;
-  }
-}
+/** Squared distance from (x, y) to an object: along its strip, trip, rope or bar, inside its wheel, or to its spot. */
+const objDist2 = (o: Obj, x: number, y: number): number => OBJ_INFO[o.kind].dist2(o, x, y);
 
 /** The object kind to put down now. */
 export const objKindNow = (): ObjKind => rules.place ?? editor.objKind;
@@ -326,12 +317,9 @@ export function objFrom(a: Vec, b: Vec): Obj {
 
 /** Why an object can't go here, or null. */
 export function objBlocked(o: Obj): string | null {
-  // Where it reaches: its two points, the pendulum's whole swing, the gate's bar.
-  const reach: Vec[] = [{ x: o.x2, y: o.y2 }];
-  if (o.kind === 'pend') for (let i = 0; i <= 8; i++) { const th = PEND_AMP * (i / 4 - 1), L = pendLen(o); reach.push({ x: o.x1 + Math.sin(th) * L, y: o.y1 + Math.cos(th) * L }); }
-  if (o.kind === 'gate') reach.push({ x: o.x1, y: o.y1 - GATE_H * 2 });
-  // The platform sticks out half its length past both ends of its trip.
-  if (o.kind === 'plat') for (const [x, y] of [[o.x1, o.y1], [o.x2, o.y2]]) reach.push({ x: x - PLAT_LEN / 2, y }, { x: x + PLAT_LEN / 2, y });
+  if (!objOn(o.kind)) return `${OBJ_INFO[o.kind].name} is switched off for this match`;
+  // Where it reaches: its two points, and whatever its kind says its parts sweep (a swing, a raised bar, a wheel's rim).
+  const reach: Vec[] = [{ x: o.x2, y: o.y2 }, ...OBJ_INFO[o.kind].reach(o)];
   const near = (f: Vec): boolean => objDist2(o, f.x, f.y) < FLAG_CLEAR ** 2 || reach.some((p) => (p.x - f.x) ** 2 + (p.y - f.y) ** 2 < FLAG_CLEAR ** 2);
   if ([flags.start, ...flags.cps, ...(flags.finish ? [flags.finish] : [])].some(near)) return 'Too close to a flag';
   // The keep-clear zones reach further than that.

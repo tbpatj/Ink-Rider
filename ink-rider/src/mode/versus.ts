@@ -24,6 +24,7 @@ import { builtinAsMap, builtinById } from '../maps';
 import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
 import { flags, resetFlags } from '../track/flags';
 import { addSeg, removeSeg, segs } from '../track/track';
+import { lineOn, objOn, sanitizeContent, setContent, type ContentOpts } from '../track/content';
 import { allVoted, offerSkip } from '../net/skipVote';
 import { gameMsg } from '../net/socket';
 import type { Ride } from '../physics/body';
@@ -32,7 +33,7 @@ import { nameOf, room } from '../state';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
-import { OBJ_INFO, type Obj, type ObjKind } from '../track/objects';
+import { addObj, goneObjs, OBJ_INFO, OBJ_KINDS, objs, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { INK_EPS, setRules, type BannerKind, type InkBudget, type Rules } from './rules';
 
 /**
@@ -54,13 +55,19 @@ export interface VsItem {
  */
 const LINE_ITEM_INK: Partial<Record<LineTypeId, number>> = { b: 0.25, o: 0.25, g: 0.25, k: 0.5, h: 0.5, t: 0.5 };
 
-/** What the item button can give, and how likely each is (weights). */
-const ITEM_TABLE: [LineTypeId | ObjKind, 'line' | 'obj', number][] = [
-  ['b', 'line', 1], ['k', 'line', 1], ['g', 'line', 0.7], ['o', 'line', 1], ['h', 'line', 1], ['t', 'line', 1],
-  ['spike', 'obj', 1.1], ['plat', 'obj', 1.1], ['gate', 'obj', 1.1], ['pend', 'obj', 1.1], ['launch', 'obj', 1.1],
-];
+/** How likely the item button gives each line type (objects and pickups have theirs in OBJ_INFO). */
+const LINE_WEIGHTS: Partial<Record<LineTypeId, number>> = { b: 1, k: 1, g: 0.7, o: 1, h: 1, t: 1 };
 
-export interface VsOpts {
+/** What the item button can give now, and how likely each is: whatever the match hasn't switched off. */
+function itemTable(): [LineTypeId | ObjKind, 'line' | 'obj', number][] {
+  const c = vs.opts;
+  return [
+    ...(Object.entries(LINE_WEIGHTS) as [LineTypeId, number][]).filter(([t]) => lineOn(t, c)).map(([t, w]): [LineTypeId, 'line', number] => [t, 'line', w]),
+    ...OBJ_KINDS.filter((k) => OBJ_INFO[k].weight > 0 && objOn(k, c)).map((k): [ObjKind, 'obj', number] => [k, 'obj', OBJ_INFO[k].weight]),
+  ];
+}
+
+export interface VsOpts extends ContentOpts {
   /** A built-in map's id, a file in resources maps/versus (its name), or CUSTOM_MAP. */
   map: string;
   rounds: number;
@@ -80,9 +87,9 @@ export const VS_CHOICES = {
   drawS: [20, 30, 45, 60, 90],
   raceS: [60, 120, 180, 240, 300],
   win: [20, 30, 50, 75, 100],
-} as const satisfies Record<Exclude<keyof VsOpts, 'map'>, readonly number[]>;
+} as const satisfies Record<Exclude<keyof VsOpts, 'map' | keyof ContentOpts>, readonly number[]>;
 
-export const DEFAULT_OPTS: VsOpts = { map: 'platforms', rounds: 10, ink: 800, drawS: 45, raceS: 240, win: 50 };
+export const DEFAULT_OPTS: VsOpts = { map: 'platforms', rounds: 10, ink: 800, drawS: 45, raceS: 240, win: 50, items: true, off: [] };
 
 export type Phase = 'draw' | 'race' | 'results' | 'final';
 const PHASES: Phase[] = ['draw', 'race', 'results', 'final'];
@@ -127,6 +134,8 @@ export const vs = {
   item: null as VsItem | null,
   /** The match's map on our track: being fetched, there, or it failed. */
   mapLoad: 'ok' as 'loading' | 'ok' | 'failed',
+  /** Coins picked up this round, by player (object ids). */
+  coins: new Map<string, Set<string>>(),
 };
 
 /** Which map load is current: a newer match (or leaving) drops an older one. */
@@ -173,6 +182,10 @@ interface VsWire {
   rp: [string, number][];
   pl: string[];
   o: VsOpts;
+  /** Mines that went off this match (they don't come back with the map). */
+  g: string[];
+  /** Coins picked up this round: [player, object ids]. */
+  cn: [string, string[]][];
   /** Sent to a late joiner: the track comes separately, so don't rebuild the map. */
   j?: 1;
   [field: string]: unknown;
@@ -183,6 +196,7 @@ function wire(): VsWire {
   const w: VsWire = {
     k: 'vs', ph: vs.phase, r: vs.round, left: Math.max(0, Math.round(vs.deadline - now)),
     sc: [...vs.scores], rp: [...vs.roundPts], pl: [...vs.players], o: vs.opts,
+    g: [...goneObjs], cn: [...vs.coins].map(([id, set]) => [id, [...set]]),
   };
   if (vs.phase === 'race') w.go = Math.max(0, Math.round(vs.go - now));
   return w;
@@ -204,6 +218,7 @@ export function sanitizeOpts(o: unknown): VsOpts {
     drawS: num(x.drawS, VS_CHOICES.drawS, DEFAULT_OPTS.drawS),
     raceS: num(x.raceS, VS_CHOICES.raceS, DEFAULT_OPTS.raceS),
     win: num(x.win, VS_CHOICES.win, DEFAULT_OPTS.win),
+    ...sanitizeContent(x),
   };
 }
 
@@ -231,6 +246,14 @@ export function applyVs(d: Record<string, unknown>): void {
   vs.scores = new Map(pairs(d.sc));
   vs.roundPts = new Map(pairs(d.rp));
   vs.players = new Set(Array.isArray(d.pl) ? d.pl.filter((x): x is string => typeof x === 'string') : []);
+  setContent(vs.opts);
+  // Mines gone this match: ours to forget too (a new match starts with none, below).
+  if (r === 1 && ph === 'draw' && !wasOn) goneObjs.clear();
+  if (Array.isArray(d.g)) for (const id of d.g.slice(0, 1000)) if (typeof id === 'string') { goneObjs.add(id); removeObj(id); }
+  // Coins: what the host knows, for a late joiner and a new host.
+  if (Array.isArray(d.cn)) for (const e of d.cn) {
+    if (Array.isArray(e) && typeof e[0] === 'string' && Array.isArray(e[1])) for (const id of e[1].slice(0, 200)) if (typeof id === 'string') coinSet(e[0]).add(id);
+  }
   vsEvents.enterVersus();
   if (joining) setUpMap(false);
   const key = `${r}:${ph}`;
@@ -280,7 +303,11 @@ function setUpMap(fresh: boolean): void {
   const id = vs.opts.map, token = ++mapToken;
   if (id === CUSTOM_MAP) {
     // The room's track is the map: its lines become map lines (a late joiner gets them so from the host).
-    if (fresh) for (const s of [...segs.values()]) if (s.by !== MAP_OWNER) addSeg({ ...s, by: MAP_OWNER });
+    if (fresh) {
+      for (const s of [...segs.values()]) if (s.by !== MAP_OWNER) addSeg({ ...s, by: MAP_OWNER });
+      // Its objects too, so nobody's "clear my lines" takes them off the map.
+      for (const o of [...objs.values()]) if (o.by !== MAP_OWNER) { removeObj(o.id); addObj({ ...o, by: MAP_OWNER }); }
+    }
     vs.mapLoad = 'ok';
     return;
   }
@@ -291,7 +318,7 @@ function setUpMap(fresh: boolean): void {
     return;
   }
   // A file: clear now, so lines the others draw while it loads are kept; then add it.
-  if (fresh) putMapOnTrack({ segs: [] }, { clear: true, flags: false });
+  if (fresh) putMapOnTrack({ segs: [], objs: [] }, { clear: true, flags: false });
   if (fresh) resetFlags();
   vs.mapLoad = 'loading';
   fetchMap('versus', id).then(
@@ -359,8 +386,10 @@ export const canRoll = (): boolean =>
 /** The item button: pick something at random (weighted) for this round. */
 export function rollItem(): void {
   if (!canRoll()) return;
-  let w = Math.random() * ITEM_TABLE.reduce((a, e) => a + e[2], 0);
-  const [pick, kind] = ITEM_TABLE.find((e) => (w -= e[2]) < 0) ?? ITEM_TABLE[0];
+  const table = itemTable();
+  if (!table.length) { toast('Every item is switched off for this match'); return; }
+  let w = Math.random() * table.reduce((a, e) => a + e[2], 0);
+  const [pick, kind] = table.find((e) => (w -= e[2]) < 0) ?? table[0];
   vs.item = { round: vs.round, line: kind === 'line' ? (pick as LineTypeId) : null, obj: kind === 'obj' ? (pick as ObjKind) : null, placed: false };
   if (kind === 'line') {
     // Special lines come with less ink: the bar shrinks to its share (it was untouched, so it is full).
@@ -438,6 +467,7 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
     if (rebuild && vs.round === 1) { setUpMap(true); game.saved = null; }
     vs.done.clear();
     vs.ready.clear();
+    vs.coins.clear();
     vs.follow = null;
     vs.ink = { max: vs.opts.ink, left: vs.opts.ink };
     if (vs.item && vs.item.round !== vs.round) vs.item = null;
@@ -454,7 +484,7 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
     // A checkpoint from an earlier round is no place to respawn in this one.
     game.saved = null;
     const riding = me && mapReady();
-    setRules({ ...baseRules(), draw: false, ride: riding ? 'race' : 'off', raceStart: vs.go, onFinish, onLost });
+    setRules({ ...baseRules(), draw: false, ride: riding ? 'race' : 'off', raceStart: vs.go, onFinish, onLost, coins: 'collect', onCoin });
     spawn(game.vehicle, true);
     cam.follow = true;
     // No map, no race: out for the round, watching.
@@ -490,6 +520,17 @@ function onFinish(ride: Ride): void {
   vsEvents.changed();
 }
 
+/** We picked up a coin: a point for us this round, as everyone keeps count. */
+function onCoin(id: string): void {
+  if (!raceLive() || !inRound() || amDone() || coinSet(room.me as string).has(id)) return;
+  coinSet(room.me as string).add(id);
+  gameMsg({ k: 'coin', r: vs.round, id });
+  toast(`🪙 +1 point (${coinSet(room.me as string).size} this round)`);
+  vsEvents.changed();
+}
+
+const coinSet = (id: string): Set<string> => vs.coins.get(id) ?? vs.coins.set(id, new Set()).get(id)!;
+
 function onLost(): void {
   if (amDone()) return;
   vs.done.set(room.me as string, null);
@@ -504,6 +545,11 @@ export function onVsPlayerMsg(from: string, d: Record<string, unknown>): boolean
   if (!vs.on) return false;
   if (d.r !== vs.round || !vs.players.has(from)) return true; // another round's, or a spectator's
   if (d.k === 'ready' && vs.phase === 'draw') vs.ready.add(from);
+  else if (d.k === 'coin') {
+    // Only a real coin, during the race, once each.
+    const o = typeof d.id === 'string' ? objs.get(d.id) : undefined;
+    if (o?.kind === 'c-coin' && raceLive() && !vs.done.has(from)) coinSet(from).add(o.id);
+  }
   else if (d.k === 'finish' && vs.phase === 'race' && !vs.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
     vs.done.set(from, Math.max(0, d.t));
     const place = finishers().findIndex(([id]) => id === from);
@@ -554,6 +600,8 @@ export function startMatch(opts: VsOpts): void {
 function scoreRound(): void {
   vs.roundPts = new Map(active().map((id) => [id, 0]));
   finishers().forEach(([id], i) => vs.roundPts.set(id, placePoints(i)));
+  // A point for every coin picked up, finished or not.
+  for (const [id, set] of vs.coins) if (vs.roundPts.has(id)) vs.roundPts.set(id, (vs.roundPts.get(id) || 0) + set.size);
   for (const [id, p] of vs.roundPts) vs.scores.set(id, (vs.scores.get(id) || 0) + p);
 }
 
@@ -608,8 +656,11 @@ export function stopVersus(): void {
   // A map versus put down comes off the track (it would otherwise go to every newcomer); drawn lines stay.
   if (versusOwnsTrack()) {
     for (const [id, s] of [...segs]) if (s.by === MAP_OWNER) removeSeg(id);
+    for (const [id, o] of [...objs]) if (o.by === MAP_OWNER) removeObj(id);
     resetFlags();
   }
+  setContent(null);
+  vs.coins.clear();
   mapToken++;
   vs.mapLoad = 'ok';
   fly = null;

@@ -26,11 +26,19 @@ export type Screen =
   | 'load-map'
   | 'freedraw'
   | 'versus'
+  /** The grid of line types, objects, collectables and items a versus match leaves out. */
+  | 'versus:content'
   /** Race: the host picks a map (or loads a custom one). */
   | 'race:maps'
+  /** The same grid for a race. */
+  | 'race:content'
   | 'race';
 
-const SCREENS: Screen[] = ['join', 'main-menu:1', 'versus:maps', 'versus:settings', 'load-map', 'freedraw', 'versus', 'race:maps', 'race'];
+const SCREENS: Screen[] = ['join', 'main-menu:1', 'versus:maps', 'versus:settings', 'versus:content', 'load-map', 'freedraw', 'versus', 'race:maps', 'race:content', 'race'];
+
+/** The versus and race pickers' screens (a sub-screen keeps the picker's listing). */
+export const isVersusPicker = (s: Screen): boolean => s === 'versus:maps' || s === 'versus:settings' || s === 'versus:content';
+export const isRacePicker = (s: Screen): boolean => s === 'race:maps' || s === 'race:content';
 
 /** Screens where a game is on (everything else is a menu card). */
 const GAME_SCREENS: Screen[] = ['freedraw', 'versus', 'race'];
@@ -65,8 +73,8 @@ export function applyScreen(s: Screen): void {
   if (s !== 'versus' && vs.on) stopVersus();
   if (s !== 'race' && race.on) stopRace();
   // The map pickers list the maps afresh each time they open, and start on the chosen one.
-  if (s === 'race:maps' && prev !== 'race:maps') { refreshListing('races'); prefetchMap('races', menu.race.map); }
-  if ((s === 'versus:maps' || s === 'versus:settings') && prev !== 'versus:maps' && prev !== 'versus:settings') {
+  if (isRacePicker(s) && !isRacePicker(prev)) { refreshListing('races'); prefetchMap('races', menu.race.map); }
+  if (isVersusPicker(s) && !isVersusPicker(prev)) {
     refreshListing('versus');
     prefetchMap('versus', menu.opts.map);
   }

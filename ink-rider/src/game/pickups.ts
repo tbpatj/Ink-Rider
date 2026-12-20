@@ -1,0 +1,104 @@
+// Riding through things: pickups (collectables act at once, items go in your
+// hands) and mines. Checked every physics step against our own ride only,
+// like everything else that touches a rider.
+//
+// Pickups are per rider: one you take is gone for you (and comes back for you
+// after a while), still there for everyone else, so nothing is sent. Coins
+// count in versus only (rules.coins), once each per round. A mine goes off
+// for everyone (`boom {id}`) and is gone for good.
+import { rules } from '../mode/rules';
+import { gameMsg } from '../net/socket';
+import { type Ride } from '../physics/body';
+import { objOn } from '../track/content';
+import { goneObjs, MINE_R, OBJ_INFO, objs, pickupOf, removeObj, type Obj } from '../track/objects';
+import { COLLECTS, ITEMS, PICKUP_R, type CollectId, type ItemId } from '../track/pickups';
+import { toast } from '../ui/toast';
+import { addBlast } from './blasts';
+import { addFx, hurt } from './effects';
+
+/** A pickup comes back for you this long after you took it (a coin doesn't, until the next round). */
+const RESPAWN_MS = 8000;
+const MINE_POWER = 1100;
+
+/** Pickups we took: id → performance.now() then. */
+const taken = new Map<string, number>();
+
+/** What's in our hands. */
+export const hands = { held: null as ItemId | null, changed: (): void => {} };
+
+/** Is this pickup there for us now? (For drawing too.) */
+export function pickupThere(o: Obj): boolean {
+  if (!objOn(o.kind)) return false;
+  if (o.kind === 'c-coin' && rules.coins === 'hide') return false;
+  const t = taken.get(o.id);
+  return t === undefined || (o.kind !== 'c-coin' && performance.now() - t > RESPAWN_MS);
+}
+
+/** Back to nothing taken and empty hands (a new round, race or screen). */
+export function resetPickups(): void {
+  taken.clear();
+  setHeld(null);
+}
+
+export function setHeld(id: ItemId | null): void {
+  if (hands.held === id) return;
+  hands.held = id;
+  hands.changed();
+}
+
+/** What each collectable does to us. */
+const COLLECT: Record<CollectId, (b: Ride, o: Obj) => boolean> = {
+  taco: (b) => { addFx(b, 'invincible'); return true; },
+  zerog: (b) => { addFx(b, 'zerog'); return true; },
+  reverse: (b) => { addFx(b, 'reverse'); return true; },
+  coin: (_b, o) => { if (rules.coins !== 'collect') return false; rules.onCoin?.(o.id); return true; },
+};
+
+function take(b: Ride, o: Obj): void {
+  const p = pickupOf(o.kind);
+  if (!p) return;
+  if ('c' in p) {
+    if (!COLLECT[p.c](b, o)) return;
+    if (p.c !== 'coin') toast(`${COLLECTS[p.c].glyph} ${COLLECTS[p.c].name}!`);
+  } else {
+    if (hands.held) return; // hands full: leave it
+    setHeld(p.i);
+    toast(`${ITEMS[p.i].glyph} ${ITEMS[p.i].name}: ${ITEMS[p.i].aim ? 'tap where to shoot' : 'tap to use'} (E)`);
+  }
+  taken.set(o.id, performance.now());
+}
+
+/** A mine went off: gone for everyone, for good. `onUs`: we touched it. */
+export function mineGoesOff(o: Obj, b: Ride | null, onUs: boolean): void {
+  removeObj(o.id);
+  goneObjs.add(o.id);
+  addBlast(o.x1, o.y1, 70);
+  if (onUs && b) hurt(b, { crash: true, from: { x: o.x1, y: o.y1 }, power: MINE_POWER });
+}
+
+/** Each physics step, after the physics: what our ride touched. */
+export function checkTouches(b: Ride): void {
+  if (!objs.size || b.crashed) return;
+  const [p0] = b.pts;
+  for (const o of objs.values()) {
+    const cat = OBJ_INFO[o.kind].cat;
+    if (cat === 'object' && o.kind !== 'mine') continue;
+    // Nothing on a ride can reach further than this from its first point.
+    if ((o.x1 - p0.x) ** 2 + (o.y1 - p0.y) ** 2 > 150 * 150) continue;
+    const r = o.kind === 'mine' ? MINE_R : PICKUP_R;
+    if (!b.pts.some((p) => (p.x - o.x1) ** 2 + (p.y - o.y1) ** 2 < (p.r + r) ** 2)) continue;
+    if (o.kind === 'mine') {
+      if (!objOn('mine')) continue;
+      gameMsg({ k: 'boom', id: o.id });
+      mineGoesOff(o, b, true);
+      return; // the objects changed under us
+    }
+    if (pickupThere(o)) take(b, o);
+  }
+}
+
+/** `boom {id}` from someone: only a mine we have goes off. */
+export function onBoomMsg(d: Record<string, unknown>): void {
+  const o = typeof d.id === 'string' ? objs.get(d.id) : undefined;
+  if (o?.kind === 'mine') mineGoesOff(o, null, false);
+}

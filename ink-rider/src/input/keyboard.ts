@@ -1,7 +1,7 @@
 // Keyboard shortcuts, the on-screen ride buttons, and guards that stop the
 // page itself from zooming, selecting or scrolling.
 import { $ } from '../dom';
-import { cycleVehicle, game, isOver, restart, resumeFollow, toCheckpoint, toggleOnion, togglePlay, turn } from '../game/ride';
+import { cycleVehicle, game, isOver, queueJump, restart, resumeFollow, spacePressed, toCheckpoint, toggleOnion, togglePlay, turn, useHeldItem } from '../game/ride';
 import type { Controls } from '../physics/body';
 import { cycleFollow, raceSpectating } from '../mode/race';
 import { rules } from '../mode/rules';
@@ -36,7 +36,9 @@ function onKeyDown(e: KeyboardEvent): void {
   if (key) { game.keys[key] = true; resumeFollow(); e.preventDefault(); return; }
   if (e.repeat) return;
   switch (e.code) {
-    case 'Space': e.preventDefault(); togglePlay(); break;
+    case 'Space': e.preventDefault(); resumeFollow(); spacePressed(); break;
+    case 'KeyP': togglePlay(); break;
+    case 'KeyE': case 'KeyF': resumeFollow(); useHeldItem(); break;
     case 'Enter': case 'NumpadEnter': e.preventDefault(); toCheckpoint(); break;
     case 'KeyR': restart(); break;
     case 'KeyZ': resumeFollow(); turn(); break;
@@ -63,12 +65,16 @@ export function initKeyboard(): void {
   addEventListener('blur', () => { for (const k in game.keys) game.keys[k as keyof Controls] = false; });
 }
 
-/** The on-screen ride buttons: hold for gas, brake and lean; tap to turn. */
+/** The on-screen ride buttons: hold for gas, brake and lean; tap to turn or jump. */
 export function initTouchButtons(): void {
   for (const b of document.querySelectorAll<HTMLElement>('#touch button')) {
-    const k = b.dataset.key as keyof Controls | 'turn';
-    const down = (e: Event): void => { e.preventDefault(); b.classList.add('held'); resumeFollow(); if (k === 'turn') turn(); else game.keys[k] = true; };
-    const up = (): void => { b.classList.remove('held'); if (k !== 'turn') game.keys[k] = false; };
+    const k = b.dataset.key as keyof Controls | 'turn' | 'jump';
+    const tap = k === 'turn' || k === 'jump';
+    const down = (e: Event): void => {
+      e.preventDefault(); b.classList.add('held'); resumeFollow();
+      if (k === 'turn') turn(); else if (k === 'jump') queueJump(); else game.keys[k] = true;
+    };
+    const up = (): void => { b.classList.remove('held'); if (!tap) game.keys[k] = false; };
     b.addEventListener('pointerdown', down);
     b.addEventListener('pointerup', up);
     b.addEventListener('pointercancel', up);

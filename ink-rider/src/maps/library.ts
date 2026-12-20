@@ -15,6 +15,7 @@ import { editor } from '../editor/editor';
 import { listResources, loadResource, resourceText } from '../net/resources';
 import { applyFlags, resetFlags } from '../track/flags';
 import { importMap, type ImportedMap } from '../track/mapFormat';
+import { addObj } from '../track/objects';
 import { addSeg, clearSegs } from '../track/track';
 
 export type MapKind = 'races' | 'versus';
@@ -198,6 +199,7 @@ export function putMapOnTrack(map: ImportedMap, opts: { clear: boolean; flags: b
     editor.stroke = null;
   }
   for (const s of map.segs) addSeg(s);
+  for (const o of map.objs) addObj(o); // a mine that went off this match stays gone (addObj skips it)
   if (opts.flags && !applyFlags(map.flags)) resetFlags();
 }
 

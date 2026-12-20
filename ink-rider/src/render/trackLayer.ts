@@ -6,6 +6,7 @@ import { drawObjGhost } from './objects';
 import { rules } from '../mode/rules';
 import { game } from '../game/ride';
 import { crumbleK } from '../physics/body';
+import { rideType } from '../track/content';
 import { flags, POLE } from '../track/flags';
 import type { Vec } from '../util/math';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
@@ -83,12 +84,13 @@ export function drawTrack(): void {
   for (const s of segs.values()) {
     if (Math.max(s.x1, s.x2) < tl.x - pad || Math.min(s.x1, s.x2) > br.x + pad ||
         Math.max(s.y1, s.y2) < tl.y - pad || Math.min(s.y1, s.y2) > br.y + pad) continue;
-    if (s.type === 't' && ride) { // traps fade out under our ride, then are gone for it
+    const type = rideType(s.type); // a type switched off for this match is plain track
+    if (type === 't' && ride) { // traps fade out under our ride, then are gone for it
       const k = crumbleK(ride, s);
       if (k >= 1) continue;
       if (k > 0) { fading.push([s, k]); continue; }
     }
-    (byType[s.type] ||= []).push(s);
+    (byType[type] ||= []).push(s);
   }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';

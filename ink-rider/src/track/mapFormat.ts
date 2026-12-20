@@ -1,9 +1,10 @@
 // Maps import and export in the old .wsgame format:
 // {chunks: {0: {id: {id, from: {x, y}, to: {x, y}, type?}}}}, with a "type" on
-// lines that are not plain track, plus "flags" in the room's wire format
-// (old maps have none).
+// lines that are not plain track, plus "flags" in the room's wire format and
+// "objs": [[id, kind, x1, y1, x2, y2], ...] (old maps have neither).
 import { MAX_SEGS } from '../config';
 import { flagsWire } from './flags';
+import { MAX_MAP_OBJS, parseObj, type Obj } from './objects';
 import type { Seg } from './track';
 import { parseSeg } from './wire';
 
@@ -14,17 +15,20 @@ interface MapLine {
   type?: string;
 }
 
-export function exportMap(list: Iterable<Seg>): string {
+export function exportMap(list: Iterable<Seg>, objects: Iterable<Obj> = []): string {
   const lines: Record<string, MapLine> = {};
   for (const s of list) {
     lines[s.id] = { id: s.id, from: { x: s.x1, y: s.y1 }, to: { x: s.x2, y: s.y2 } };
     if (s.type !== 'n') lines[s.id].type = s.type;
   }
-  return JSON.stringify({ chunks: { 0: lines }, flags: flagsWire() });
+  const objs = [...objects].map((o) => [o.id, o.kind, o.x1, o.y1, o.x2, o.y2]);
+  return JSON.stringify({ chunks: { 0: lines }, flags: flagsWire(), ...(objs.length ? { objs } : {}) });
 }
 
 export interface ImportedMap {
   segs: Seg[];
+  /** Objects, by `me` like the lines. */
+  objs: Obj[];
   /** Unchecked: applyFlags() checks it. */
   flags?: unknown;
 }
@@ -43,5 +47,11 @@ export function importMap(text: string, me: string): ImportedMap {
   }
   if (!out.length) throw new Error('That map has no lines.');
   if (out.length > MAX_SEGS) throw new Error(`That map has too many lines (${out.length}).`);
-  return { segs: out, flags: data.flags };
+  const objs: Obj[] = [];
+  for (const a of Array.isArray(data.objs) ? data.objs : []) {
+    const o = Array.isArray(a) ? parseObj([String(a[0]).slice(0, 80), me, ...a.slice(1)], me) : null;
+    if (o) objs.push(o);
+  }
+  if (objs.length > MAX_MAP_OBJS) throw new Error(`That map has too many objects (${objs.length}).`);
+  return { segs: out, objs, flags: data.flags };
 }

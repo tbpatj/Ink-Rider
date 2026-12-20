@@ -23,6 +23,8 @@ export interface DrawPose {
   crashed: boolean;
   paused?: boolean;
   pts: PosePoint[];
+  /** Effects on the rider (game/effects.ts FX bits), drawn as an aura. */
+  fx?: number;
 }
 
 interface WheelStyle {

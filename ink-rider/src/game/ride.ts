@@ -4,7 +4,7 @@
 import { rules } from '../mode/rules';
 import { gameMsg } from '../net/socket';
 import { sendPose } from '../net/sync';
-import { centre, createRide, settle, step, type Controls, type Ride } from '../physics/body';
+import { centre, createRide, jump, onGround, settle, step, type Controls, type HitWhy, type Ride } from '../physics/body';
 import { DT } from '../physics/constants';
 import { crash, turnAround } from '../physics/crash';
 import { hasControls, VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
@@ -13,7 +13,10 @@ import type { DrawPose } from '../render/vehicles';
 import { ONION_COUNTS, saveSettings, settings } from '../settings';
 import { flags, poleDist2, type Checkpoint } from '../track/flags';
 import { trackBounds, type Bounds } from '../track/track';
+import { applyFx, clearFx, controlsFor, hasFx, mayJump } from './effects';
 import { prepareStep } from './hazards';
+import { clearWeapons, tickWeapons, useItem } from './items';
+import { checkTouches, resetPickups } from './pickups';
 import { updateRideUi } from '../ui/rideUi';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -34,7 +37,18 @@ export const game = {
   finished: false,
   /** Onion skins: the ride as it was, oldest first. Only ever our own. */
   trail: [] as DrawPose[],
+  /** performance.now() of a jump press not yet used (0: none). */
+  jumpAt: 0,
 };
+
+/** A jump pressed this long before landing still happens... */
+const JUMP_BUFFER_MS = 120;
+/** ...and one pressed this long after leaving the ground (a ramp's lip) still counts. */
+const COYOTE = 0.08;
+/** A hop's speed off the ground, px/s: about 45 px up. */
+const HOP = 300;
+/** Space after a crash respawns, but not this soon (a jump mashed as you crash). */
+export const RESPAWN_GUARD = 0.5;
 
 export interface SavedCheckpoint {
   id: string;
@@ -80,6 +94,10 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false): void
     game.ride = createRide(v, flags.start, !!paused, crashes);
     game.reached.clear();
   }
+  // A parked spawn is a new start (a round, a phase, a screen): empty hands, every pickup back, nothing in flight.
+  clearFx();
+  game.jumpAt = 0;
+  if (paused) { resetPickups(); clearWeapons(); }
   // Racing: the clock is the race's, from the moment it went, respawns or not.
   if (rules.raceStart !== null) game.ride.t = Math.max(0, (performance.now() - rules.raceStart) / 1000);
   game.finished = false;
@@ -157,10 +175,43 @@ export function toggleOnion(): void {
   updateRideUi();
 }
 
-function onHeadHit(b: Ride): void {
+/** The ride is running: not parked, out or done. */
+export const riding = (): boolean => !!game.ride && !game.ride.paused && !isOver() && rules.ride !== 'off';
+
+/** Jump (Space, the touch button): kept a moment, so a press just before landing still hops. */
+export function queueJump(): void {
+  if (riding() && !game.ride!.crashed) game.jumpAt = performance.now();
+}
+
+/** Use what's in our hands, aimed at `aim` (a world point) or the way we face. */
+export const useHeldItem = (aim?: Vec): boolean => useItem(game.ride, game.finished, aim);
+
+/**
+ * Space: a jump while riding; otherwise play, resume or respawn as before,
+ * but not in the moment right after a crash (a jump mashed as you came off).
+ */
+export function spacePressed(): void {
+  const b = game.ride;
+  if (riding()) queueJump();
+  else if (!(b?.crashed && b.t - b.crashT < RESPAWN_GUARD)) togglePlay();
+}
+
+/** Our head hit a line, we touched something deadly, or got crushed. A taco saves us from all but a crush. */
+function onHit(b: Ride, why: HitWhy): void {
+  if (why !== 'crush' && hasFx(b, 'invincible')) return;
   crash(b);
+  b.crashT = b.t;
   updateRideUi();
   sendPose();
+}
+
+/** A jump waiting to happen, this step, if we're (nearly) on the ground. */
+function tryJump(b: Ride): void {
+  if (!game.jumpAt) return;
+  if (performance.now() - game.jumpAt > JUMP_BUFFER_MS || b.crashed) { game.jumpAt = 0; return; }
+  if (!mayJump(b) || !onGround(b, COYOTE)) return;
+  jump(b, HOP, true);
+  game.jumpAt = 0;
 }
 
 let skinSteps = 0;
@@ -212,11 +263,15 @@ const running = (b: Ride): boolean => !b.paused && !b.lost && !game.finished;
  */
 export function simulate(dt: number): number {
   const ride = game.ride;
+  tickWeapons(ride, game.finished); // shots and bombs fly whether or not we ride
   if (!ride || !running(ride)) { acc = 0; if (ride) settle(ride); return 1; }
   acc += dt;
   while (acc >= DT && running(ride)) {
     prepareStep(ride); // the objects' moving parts, where they are this step
-    step(ride, game.keys, onHeadHit);
+    applyFx(ride); // zero-G, frozen
+    tryJump(ride);
+    step(ride, controlsFor(ride, game.keys), onHit);
+    checkTouches(ride); // pickups, mines
     recordSkin(ride);
     checkFlags(ride);
     acc -= DT;

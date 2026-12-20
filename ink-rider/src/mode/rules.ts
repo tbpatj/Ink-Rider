@@ -68,11 +68,15 @@ export interface Rules {
   onInkOut: (() => void) | null;
   /** The crash/lost/finish banner text, instead of the usual. */
   banner: ((kind: BannerKind) => string) | null;
+  /** Coins: hidden (a race), shown but worth nothing (free draw: to place them), or worth points (versus). */
+  coins: 'hide' | 'show' | 'collect';
+  /** We picked up a coin (its object id). */
+  onCoin: ((id: string) => void) | null;
 }
 
 const FREE: Rules = {
   draw: true, flags: true, lineTypes: true, forceType: null, objects: true, keepClear: null, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
-  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null,
+  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null,
 };
 
 export const rules: Rules = { ...FREE };
