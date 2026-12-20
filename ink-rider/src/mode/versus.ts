@@ -35,6 +35,7 @@ import { nameOf, room } from '../state';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
+import { riderAt } from '../net/remote';
 import { addObj, goneObjs, setGone, OBJ_INFO, OBJ_KINDS, objs, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { INK_EPS, setRules, type BannerKind, type InkBudget, type Rules } from './rules';
 
@@ -555,6 +556,9 @@ function onCoin(id: string): void {
   vsEvents.changed();
 }
 
+/** How far (px) from a player's last pose a coin they say they took may be (poses lag a little). */
+const COIN_NEAR = 400;
+
 const coinSet = (id: string): Set<string> => vs.coins.get(id) ?? vs.coins.set(id, new Set()).get(id)!;
 
 function onLost(): void {
@@ -572,9 +576,10 @@ export function onVsPlayerMsg(from: string, d: Record<string, unknown>): boolean
   if (d.r !== vs.round || !vs.players.has(from)) return true; // another round's, or a spectator's
   if (d.k === 'ready' && vs.phase === 'draw') vs.ready.add(from);
   else if (d.k === 'coin') {
-    // Only a real coin, during the race, once each.
+    // Only a real coin, during the race, once each, near where their rider was last seen.
     const o = typeof d.id === 'string' ? objs.get(d.id) : undefined;
-    if (o?.kind === 'c-coin' && objOn('c-coin', vs.opts) && raceLive() && !vs.done.has(from)) coinSet(from).add(o.id);
+    const at = riderAt(from), near = !at || (at.x - (o?.x1 ?? 0)) ** 2 + (at.y - (o?.y1 ?? 0)) ** 2 < COIN_NEAR ** 2;
+    if (o?.kind === 'c-coin' && objOn('c-coin', vs.opts) && raceLive() && !vs.done.has(from) && near) coinSet(from).add(o.id);
   }
   else if (d.k === 'finish' && vs.phase === 'race' && !vs.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
     vs.done.set(from, Math.max(0, d.t));
