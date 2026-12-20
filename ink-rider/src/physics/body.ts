@@ -453,9 +453,10 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
     if (!best) continue;
     const s = best as Seg, type = rideType(s.type);
     held = true;
-    p.touchT = b.t;
     if (type === 'n') p.foot = { x: bx, y: by, nx: p.x - bx, ny: p.y - by };
     const d = Math.sqrt(bd) || 1e-6, nx = (p.x - bx) / d, ny = (p.y - by) / d;
+    // For hill power, only ground underneath counts (within 60 degrees of up), not a wall ahead.
+    if (-(nx * b.gx + ny * b.gy) > 0.5 * Math.hypot(b.gx, b.gy)) p.touchT = b.t;
     sx += nx; sy += ny;
     const vn = (p.vx * nx + p.vy * ny) / DT;
     const f = Math.max(0, load * (h.lift * (1 - d / h.height) - (h.damp * vn) / G));
@@ -476,7 +477,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
   let dv = 0;
   if (keys.gas && v < b.def.topSpeed * DT) {
     // Hill power, as for wheels: push against part of the slope's pull the way it faces,
-    // only with every pad over something (pitched up on one pad, it would push up a wall).
+    // only with every pad over ground (nosed into a wall, it would push up it).
     const allHeld = pads.every((p) => b.t - p.touchT <= HILL_TOUCH_T);
     const pull = !allHeld ? 0 : slopePull(b.gx * b.gScale * dt2, b.gy * b.gScale * dt2, fx, fy) * (b.def.hillAssist ?? HILL_ASSIST);
     dv = Math.min(b.def.topSpeed * DT - v, b.def.accel * dt2 + pull);
