@@ -535,8 +535,10 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
       if (vin < 0) vn = Math.max(vn, -vin * BOUNCY, vin < -80 * DT ? POP * DT : 0);
     } else if (vn < 0) vn = -vn * BOUNCE;
     if (c.bx || c.by) vt += (c.bx * tx + c.by * ty) / (Math.hypot(c.bx, c.by) || 1) * BOOST * dt2;
-    if (c.mx || c.my) { // a moving platform takes you along at rest; your own momentum mostly carries on
-      const pull = GRIP_PULL * dt2;
+    if (c.mx || c.my) {
+      // A moving platform takes you along at rest; your own momentum mostly
+      // carries on. Not on the gas: then the pull would fight you driving on or off.
+      const pull = keys.gas && !b.crashed ? 0 : GRIP_PULL * dt2;
       vt = Math.abs(vt) <= pull ? 0 : (vt - Math.sign(vt) * pull) * (1 - GRIP);
     }
     if (wheel) {

@@ -61,8 +61,8 @@ export const HONEY_TOP = 160;
 export const GRIP = 0.0015;
 /**
  * ...plus a steady pull to its speed, px/s²: crossing one fast hardly feels
- * it, but at rest on one (not driving) it takes you along within half a
- * second instead of sliding out from under you. Under every motor's accel.
+ * it, but at rest on one it takes you along within half a second instead
+ * of sliding out from under you. Off while you hold the gas.
  */
 export const GRIP_PULL = 220;
 /** Trap lines give way this long after a ride first touches them, seconds. */
