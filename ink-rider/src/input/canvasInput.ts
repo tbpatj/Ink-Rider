@@ -28,10 +28,11 @@ let replacing: Set<string> | null = null;
 const touches = new Map<number, Vec>(); // pointerId -> screen position
 let pinch: { d0: number; zoom0: number; world: Vec } | null = null; // while two fingers are (or were) down
 /**
- * A press that may be a tap to use the item in our hands (free draw, where
- * pressing also draws): it is one if it lets go soon, where it began.
+ * A press that may be a tap to use the item in our hands (a touch, or free
+ * draw, where pressing also draws, erases or places): it is one if it lets
+ * go soon, where it began. `flag`: a flag it would place if it isn't.
  */
-let itemTap: { id: number; x: number; y: number; t: number; follow: boolean } | null = null;
+let itemTap: { id: number; x: number; y: number; t: number; follow: boolean; flag: Vec | null } | null = null;
 const ITEM_TAP_MS = 250;
 const ITEM_TAP_PX = 8;
 
@@ -77,7 +78,8 @@ function onPointerDown(e: PointerEvent): void {
   itemTap = null;
   if (hands.held && riding() && e.button === 0 && room.code) {
     if (!rules.draw && e.pointerType === 'mouse') { useHeldItem(w); return; }
-    if (!rules.draw || editor.tool === 'draw' || editor.tool === 'line' || editor.tool === 'pan') itemTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), follow: cam.follow };
+    // Whatever the tool: a quick, still tap is the item, never a dot, an erase, a flag or an object.
+    itemTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), follow: cam.follow, flag: null };
   }
   if (editor.tool === 'pan' || e.button === 1 || e.button === 2) {
     panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
@@ -88,10 +90,12 @@ function onPointerDown(e: PointerEvent): void {
   // Placing an object: press, drag to shape or aim it, let go to put it down.
   if (rules.place || (editor.tool === 'object' && rules.draw && rules.objects)) { editor.objDrag = { a: w, b: w }; return; }
   if (!rules.draw) return;
-  if (editor.tool === 'erase') { eraseHeld = true; eraseAt(w.x, w.y); return; }
-  if (editor.tool === 'replace') { replacing = new Set(); replaceAt(w.x, w.y, replacing, false); return; }
+  // Maybe an item tap: erase and replace start once the pointer moves, a flag goes down on letting go.
+  const maybeTap = itemTap?.id === e.pointerId;
+  if (editor.tool === 'erase') { eraseHeld = true; if (!maybeTap) eraseAt(w.x, w.y); return; }
+  if (editor.tool === 'replace') { replacing = new Set(); if (!maybeTap) replaceAt(w.x, w.y, replacing, false); return; }
   const p = snap(w);
-  if (editor.tool === 'flag') { placeFlag(p); return; }
+  if (editor.tool === 'flag') { if (maybeTap) itemTap!.flag = p; else placeFlag(p); return; }
   if (!hasInk()) { toast('Out of ink'); return; }
   editor.stroke = { start: { x: p.x, y: p.y }, last: { x: p.x, y: p.y }, straight: editor.tool === 'line', ids: [] };
 }
@@ -134,10 +138,14 @@ function onPointerEnd(e: PointerEvent): void {
     // A tap: no stroke from it, the camera keeps following, and the item goes.
     panning = null;
     cancelStroke();
+    eraseHeld = false;
+    replacing = null;
+    editor.objDrag = null;
     cam.follow = tap.follow;
     useHeldItem(toWorld(e.clientX, e.clientY));
     return;
   }
+  if (tap?.flag) placeFlag(tap.flag); // not a tap after all: the flag it pressed for
   panning = null;
   eraseHeld = false;
   if (replacing) { replacing = null; flush(); }

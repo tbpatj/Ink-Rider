@@ -150,7 +150,7 @@ const HAZARDS: Record<HazardKind, ObjInfo> = {
     name: 'Slot wheel', how: 'Tap its hub; drag out to size it. Notches in its rim open and close gaps as it spins', cat: 'object', icon: 'slot', weight: 0.9, maxDrag: 240, minDrag: 150, tap: { x: 0, y: -170 },
     reach: (o) => ring({ x: o.x1, y: o.y1 }, len(o), 12), dist2: inWheel,
   },
-  mine: { name: 'Mine', how: 'Tap the track where it sits. Once it goes off it\'s gone for good', cat: 'object', icon: 'mine', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA },
+  mine: { name: 'Mine', how: 'Tap the track where it sits. Once it goes off it\'s gone for the rest of the race or match (in free draw it\'s back a little later)', cat: 'object', icon: 'mine', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA },
 };
 
 const pickupInfo = (p: { name: string; tip: string; glyph: string; weight: number }, cat: ObjCat): ObjInfo =>
@@ -180,21 +180,21 @@ export const objs = new Map<string, Obj>();
 export let objVersion = 0;
 
 /**
- * Mines that went off this match or race: a map put down again (a late
- * joiner's, a fetched one) leaves them out. Reset with each new match or race.
+ * Mines that went off this match or race. They stay on the track, hidden
+ * and harmless (game/pickups.ts), so a new match, or the track after it, has
+ * them back once this is cleared: with each new match or race, and on leaving one.
  */
 export const goneObjs = new Set<string>();
 
-/** The host's whole list of objects gone (from the wire, unchecked): just those, and off the track. */
+/** The host's whole list of objects gone (from the wire, unchecked): just those. */
 export function setGone(g: unknown): void {
   if (!Array.isArray(g)) return;
   goneObjs.clear();
-  for (const id of g.slice(0, 1000)) if (typeof id === 'string') { goneObjs.add(id); removeObj(id); }
+  for (const id of g.slice(0, 1000)) if (typeof id === 'string') goneObjs.add(id);
 }
 
 /** Add (or replace) an object. `capEach`: hold its author to their share (not for a whole map being loaded). */
 export function addObj(o: Obj, capEach = true): boolean {
-  if (goneObjs.has(o.id)) return false;
   if (!objs.has(o.id)) {
     if (objs.size >= MAX_OBJS) return false;
     let mine = 0;

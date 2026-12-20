@@ -139,10 +139,13 @@ function rangeOf(o: Obj): number {
 interface Homing { x: number; y: number; vx: number; vy: number; age: number; dead: boolean; born: number }
 const homing = new Map<string, Homing>();
 
-/** Forget missiles long over (each step), or all of them (a new ride from the start). */
-export function pruneMissiles(t = Infinity): void {
-  if (t === Infinity) { homing.clear(); return; }
-  for (const [key, h] of homing) if (t - h.born > MISSILE_LIFE + 1) homing.delete(key);
+/**
+ * Forget missiles long over, or not launched yet on this clock (τ starts
+ * again with each race and round): each step. With no τ, all of them.
+ */
+export function pruneMissiles(t?: number): void {
+  if (t === undefined) { homing.clear(); return; }
+  for (const [key, h] of homing) if (t - h.born > MISSILE_LIFE + 1 || h.born > t + 1) homing.delete(key);
 }
 
 /**

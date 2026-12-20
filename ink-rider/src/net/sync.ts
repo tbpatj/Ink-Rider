@@ -5,7 +5,7 @@ import { fxBits } from '../game/effects';
 import { game } from '../game/ride';
 import { room } from '../state';
 import { objs, objWire } from '../track/objects';
-import { segs, type Seg } from '../track/track';
+import { segs } from '../track/track';
 import { chunked, type SegWire } from '../track/wire';
 import { r1 } from '../util/math';
 import type { VehicleId } from '../physics/vehicles';
@@ -41,20 +41,22 @@ export function paced(chunks: SegWire[][], make: (s: SegWire[], i: number) => Ga
   if (!to) sync.sendingUntil = Math.max(sync.sendingUntil, performance.now() + chunks.length * 100);
 }
 
-/** Send the whole track (or the lines `keep` lets through), to one player or everyone. */
-export function sendState(to?: string, keep?: (s: Seg) => boolean): void {
+/** Send the whole track (or the lines and objects `keep` lets through, by author), to one player or everyone. */
+export function sendState(to?: string, keep?: (s: { by: string }) => boolean): void {
   paced(chunked(keep ? [...segs.values()].filter(keep) : segs.values()), (s) => ({ k: 'state', s }), to);
   // Objects: after the lines (a `load` can clear the track), at most 50 a message, each as its author's.
-  // The map's own are left out the same way as its lines.
-  const byAuthor = new Map<string, unknown[]>();
-  for (const o of objs.values()) {
-    if (keep && !keep({ by: o.by } as Seg)) continue;
-    (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
-  }
-  const msgs: GameMessage[] = [];
-  for (const [by, o] of byAuthor) for (let i = 0; i < o.length; i += 50) msgs.push({ k: 'objs', by, o: o.slice(i, i + 50) });
+  // Read when they go, not now: the track may have been wiped or loaded anew in between.
   const after = Math.max(0, sync.sendingUntil - performance.now()) + 100;
-  msgs.forEach((m, i) => setTimeout(() => gameMsg(m, to), after + i * 50));
+  setTimeout(() => {
+    const byAuthor = new Map<string, unknown[]>();
+    for (const o of objs.values()) {
+      if (keep && !keep(o)) continue;
+      (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
+    }
+    const msgs: GameMessage[] = [];
+    for (const [by, o] of byAuthor) for (let i = 0; i < o.length; i += 50) msgs.push({ k: 'objs', by, o: o.slice(i, i + 50) });
+    msgs.forEach((m, i) => setTimeout(() => gameMsg(m, to), i * 50));
+  }, after);
 }
 
 /** Send the lines drawn since the last flush. */

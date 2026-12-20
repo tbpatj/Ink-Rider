@@ -5,13 +5,16 @@
 // Pickups are per rider: one you take is gone for you (and comes back for you
 // after a while), still there for everyone else, so nothing is sent. Coins
 // count in versus only (rules.coins), once each per round. A mine goes off
-// for everyone (`boom {id}`) and is gone for good.
+// for everyone (`boom {id}`). In a race or versus round it's gone for the
+// rest of it (goneObjs, kept by the host); in free draw it's back for
+// everyone after RESPAWN_MS. Either way it stays on the track, hidden, so
+// nothing a player put down is lost.
 import { rules } from '../mode/rules';
-import { room } from '../state';
+import { riderAt } from '../net/remote';
 import { gameMsg } from '../net/socket';
 import { type Ride } from '../physics/body';
 import { objOn } from '../track/content';
-import { goneObjs, MINE_R, OBJ_INFO, objs, pickupOf, removeObj, type Obj } from '../track/objects';
+import { goneObjs, MINE_R, OBJ_INFO, objs, pickupOf, type Obj } from '../track/objects';
 import { COLLECTS, ITEMS, PICKUP_R, type CollectId, type ItemId } from '../track/pickups';
 import { toast } from '../ui/toast';
 import { addBlast } from './blasts';
@@ -27,9 +30,9 @@ const taken = new Map<string, number>();
 /** What's in our hands. */
 export const hands = { held: null as ItemId | null, changed: (): void => {} };
 
-/** Is this pickup there for us now? (For drawing too.) */
+/** Is this pickup (or mine) there for us now? (For drawing too.) */
 export function pickupThere(o: Obj): boolean {
-  if (!objOn(o.kind)) return false;
+  if (!objOn(o.kind) || goneObjs.has(o.id)) return false;
   if (o.kind === 'c-coin' && rules.coins === 'hide') return false;
   const t = taken.get(o.id);
   return t === undefined || (o.kind !== 'c-coin' && performance.now() - t > RESPAWN_MS);
@@ -69,10 +72,12 @@ function take(b: Ride, o: Obj): void {
   taken.set(o.id, performance.now());
 }
 
-/** A mine went off: gone for everyone, for good. `onUs`: we touched it. */
+/** A mine went off, for everyone. `onUs`: we touched it. */
 export function mineGoesOff(o: Obj, b: Ride | null, onUs: boolean): void {
-  removeObj(o.id);
-  goneObjs.add(o.id);
+  if (!pickupThere(o)) return; // already gone here
+  // Racing (a race, a versus round), for the rest of it; in free draw, for a while.
+  if (rules.raceStart !== null) goneObjs.add(o.id);
+  else taken.set(o.id, performance.now());
   addBlast(o.x1, o.y1, 70);
   if (onUs && b) hurt(b, { crash: true, from: { x: o.x1, y: o.y1 }, power: MINE_POWER });
 }
@@ -89,10 +94,10 @@ export function checkTouches(b: Ride): void {
     const r = o.kind === 'mine' ? MINE_R : PICKUP_R;
     if (!b.pts.some((p) => (p.x - o.x1) ** 2 + (p.y - o.y1) ** 2 < (p.r + r) ** 2)) continue;
     if (o.kind === 'mine') {
-      if (!objOn('mine')) continue;
+      if (!pickupThere(o)) continue;
       gameMsg({ k: 'boom', id: o.id });
       mineGoesOff(o, b, true);
-      return; // the objects changed under us
+      return; // one bang a step is plenty
     }
     if (pickupThere(o)) take(b, o);
   }
@@ -100,12 +105,6 @@ export function checkTouches(b: Ride): void {
 
 /** How far from a sender's last pose a mine they set off may be (poses lag a little). */
 const BOOM_NEAR = 500;
-
-/** Where a player's rider last was, if we've had a pose. */
-function riderAt(from: string): { x: number; y: number } | null {
-  const p = room.peers.get(from)?.ghost?.snaps.at(-1)?.p;
-  return p ? { x: p[0], y: p[1] } : null;
-}
 
 /** `boom {id}` from someone: only a mine we have, in play, goes off, and only near the sender's rider. */
 export function onBoomMsg(from: string, d: Record<string, unknown>): void {

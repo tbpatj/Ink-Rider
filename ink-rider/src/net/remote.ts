@@ -53,6 +53,12 @@ function rollWheels(g: Ghost, def: VehicleDef, pts: PosePoint[]): void {
   }
 }
 
+/** Where a player's rider last was (its first point), if we've had a pose: to check what they say happened near them. */
+export function riderAt(from: string): { x: number; y: number } | null {
+  const p = room.peers.get(from)?.ghost?.snaps.at(-1)?.p;
+  return p ? { x: p[0], y: p[1] } : null;
+}
+
 /** Another rider DELAY_MS in the past, between the two poses around then. */
 export function ghostPose(g: Ghost): DrawPose {
   const snaps = g.snaps, t = performance.now() - DELAY_MS;

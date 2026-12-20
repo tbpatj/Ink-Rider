@@ -199,3 +199,11 @@ Not adopted: restricting `erase` to the author (versus deliberately lets anyone 
   - The object menu is split into Objects, Collectables and Usable items and
     hides what the match switched off.
   - On a sled (no steering) the touch controls show just the jump button.
+  - A mine that goes off is hidden, not removed: for the rest of a race or
+    versus match (`goneObjs`, carried as `g`), or for RESPAWN_MS in free
+    draw. So a custom versus map, or a free-draw track, has its mines back
+    afterwards.
+  - Claims about others are checked against the sender's last pose: `boom`
+    (a mine near them), `hit` (a bolt's path near them) and `bboom` (a bomb
+    near them). A `load`'s objects count against a budget of a map's worth
+    from its `first` chunk.

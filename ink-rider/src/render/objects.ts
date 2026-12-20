@@ -270,7 +270,7 @@ function drawObj(o: Obj, t: number, ride: Ride | null): void {
 export function drawObjects(t: number, ride: Ride | null): void {
   if (!objs.size) return;
   for (const o of objs.values()) {
-    if (!objOn(o.kind)) continue;
+    if (!objOn(o.kind) || (o.kind === 'mine' && !pickupThere(o))) continue;
     if (OBJ_INFO[o.kind].cat !== 'object') { if (visible(o, 30) && pickupThere(o)) drawPickup(o, t); continue; }
     const d = DRAW[o.kind as HazardKind], r = d.r(o);
     if (r === Infinity || visible(o, r)) d.draw(o, t, ride);

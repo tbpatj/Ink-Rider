@@ -21,7 +21,7 @@
 //   race   {ph, n, left, go, pl, o, cn, dn, cp, j}  from the host: the race (mode/race.ts)
 //   rload  {n}                              race: my map is loaded
 //   rcp    {n, c}                           race: I've passed c checkpoints
-//   boom   {id}                             a mine went off (it's removed for good)
+//   boom   {id}                             a mine went off (hidden for the race or round)
 //   coin   {r, id}                          versus: I picked up coin id this round
 //   fire / hit / bomb / bboom               shots and bombs (game/items.ts)
 //   blast  {x, y, r}                        an explosion to show (a missile on me)
@@ -38,8 +38,11 @@ import { VEHICLES, isVehicleId } from '../physics/vehicles';
 import { applyFlags, flagsMsg } from '../track/flags';
 import { room, nameOf } from '../state';
 import { isLineType } from '../track/lineTypes';
-import { addObj, objs, parseObj, removeObj, removeObjsBy } from '../track/objects';
-import { addSeg, clearSegs, removeSeg, segs, type Seg } from '../track/track';
+import { addObj, MAX_MAP_OBJS, objs, parseObj, removeObj, removeObjsBy } from '../track/objects';
+
+/** Objects each player's map load may still add (set when its first chunk arrives). */
+const mapLoads = new Map<string, number>();
+import { addSeg, clearSegs, removeSeg, segs } from '../track/track';
 import { parseSeg } from '../track/wire';
 import { renderHud } from '../ui/hud';
 import { hideLobby } from '../ui/lobby';
@@ -67,7 +70,7 @@ export type ServerMessage =
   | { t: 'throttled'; dropped?: number };
 
 /** In versus on a built-in or file map, everyone puts the map down themselves: send only what was drawn. */
-const drawnOnly = (): ((s: Seg) => boolean) | undefined => (versusOwnsTrack() ? (s) => s.by !== MAP_OWNER : undefined);
+const drawnOnly = (): ((s: { by: string }) => boolean) | undefined => (versusOwnsTrack() ? (s) => s.by !== MAP_OWNER : undefined);
 
 export function onMessage(m: ServerMessage): void {
   switch (m.t) {
@@ -208,10 +211,15 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       addWireSegs(d.s, from);
       break;
     case 'load':
-      if (d.first) { clearSegs(); toast(`${nameOf(from)} loaded a map`); }
+      if (d.first) { clearSegs(); toast(`${nameOf(from)} loaded a map`); mapLoads.set(from, MAX_MAP_OBJS); }
       addWireSegs(d.s, from);
-      // A whole map's objects: its loader's, without the per-player cap.
-      if (Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, from); if (o) addObj(o, false); }
+      // A whole map's objects: its loader's, without the per-player cap, but
+      // only as part of a load that started (first) and no more than a map holds.
+      if (Array.isArray(d.o)) {
+        let left = mapLoads.get(from) ?? 0;
+        for (const a of d.o.slice(0, Math.min(50, left))) { const o = parseObj(a, from); if (o && addObj(o, false)) left--; }
+        mapLoads.set(from, left);
+      }
       break;
     case 'boom':
       onBoomMsg(from, d);

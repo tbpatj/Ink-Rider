@@ -22,8 +22,10 @@ import { segDist2 } from '../track/objects';
 import { ITEMS, type ItemId } from '../track/pickups';
 import { closestOnSeg, near, rayToLine, type Seg } from '../track/track';
 import { room } from '../state';
+import { riderAt } from '../net/remote';
 import { r1, type Vec } from '../util/math';
 import { addBlast } from './blasts';
+import { pruneMissiles } from './hazards';
 import { addFx, hurt, mayJump } from './effects';
 import { toast } from '../ui/toast';
 import { hands, setHeld } from './pickups';
@@ -180,8 +182,9 @@ export function onWeaponMsg(from: string, d: Record<string, unknown>): boolean {
       return true;
     }
     case 'hit': {
+      // Only the one hit says so: their rider must be near the bolt's path.
       const b = bolts.find((x) => x.id === id);
-      if (b) b.hit = true;
+      if (b && nearSender(from, (x, y) => segDist2(x, y, b.x, b.y, b.x + b.dx * b.len, b.y + b.dy * b.len))) b.hit = true;
       return true;
     }
     case 'bomb': {
@@ -191,12 +194,22 @@ export function onWeaponMsg(from: string, d: Record<string, unknown>): boolean {
       return true;
     }
     case 'bboom': {
+      // Only whoever rode into it: their rider must be near the bomb.
       const i = bombs.findIndex((x) => x.id === id);
-      if (i >= 0) explode(i, false);
+      if (i >= 0 && nearSender(from, (x, y) => (x - bombs[i].x) ** 2 + (y - bombs[i].y) ** 2)) explode(i, false);
       return true;
     }
   }
   return false;
+}
+
+/** How far (px) a sender's last pose may be from what they say hit them: poses lag, bombs roll. */
+const CLAIM_NEAR = 400;
+
+/** Was the sender's rider (as last seen) within CLAIM_NEAR, by `dist2` from their position? No pose yet: trust them. */
+function nearSender(from: string, dist2: (x: number, y: number) => number): boolean {
+  const at = riderAt(from);
+  return !at || dist2(at.x, at.y) < CLAIM_NEAR ** 2;
 }
 
 /** Our own bolts and bombs are kept by their id; others' as "maker|id", so nobody can reuse another's. */
@@ -284,6 +297,7 @@ function boltHits(b: Ride, bolt: Bolt): void {
 export function clearWeapons(): void {
   bolts.length = 0;
   bombs.length = 0;
+  pruneMissiles();
 }
 
 /** How near a bomb is to its bang (0 → 1), for the flashing. */
