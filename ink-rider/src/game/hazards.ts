@@ -26,7 +26,7 @@ import {
 } from '../track/objects';
 import { closestOnSeg, near, rayToLine, segVersion, trackBounds, type Seg } from '../track/track';
 import type { Vec } from '../util/math';
-import { addBlast } from './blasts';
+import { addBlast, missileBlasts } from './blasts';
 import { hurt } from './effects';
 
 /** τ from the scene's clock: the race's time since go, or the wall clock. */
@@ -287,7 +287,13 @@ const homing = new Map<string, Homing>();
  * this clock (τ starts again with each race and round): each step. With no τ, all of them.
  */
 export function pruneMissiles(t?: number): void {
-  if (t === undefined) { homing.clear(); flights.clear(); ballEnds.clear(); shown.clear(); return; }
+  if (t === undefined) {
+    homing.clear(); flights.clear(); ballEnds.clear(); shown.clear();
+    // Bursts that just went off were shown already: don't show them again.
+    const now = sceneTau();
+    for (const o of objs.values()) if (o.kind === 'missile') eachBurst(o, now, (key, born) => markShown(key, born));
+    return;
+  }
   for (const [key, h] of homing) if (t - h.born > MISSILE_LIFE + 1 || h.born > t + 1) homing.delete(key);
   for (const [key, f] of flights) if (t - f.born > MISSILE_LIFE + 1 || f.born > t + MISSILE_EVERY + 1) flights.delete(key);
   for (const [key, b] of shown) if (t - b > MISSILE_LIFE + 1 || b > t + MISSILE_EVERY + 1) shown.delete(key);
@@ -304,14 +310,30 @@ export function eachMissile(o: Obj, t: number, b: Ride | null, fn: (x: number, y
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const h = mine?.get(`${o.id}:${k}:${j}`);
     if (h) { if (!h.dead) fn(h.x, h.y, Math.atan2(h.vy, h.vx)); continue; }
+    if (shown.has(`${o.id}:${k}:${j}`)) continue; // burst already (on someone else)
     const age = t - missileTime(k, j);
     if (age < 0 || age > flightOf(o, k, j)) continue;
     fn(m.x + d.x * MISSILE_SPEED * age, m.y + d.y * MISSILE_SPEED * age, Math.atan2(d.y, d.x));
   }
 }
 
-/** Straight missiles whose burst has been shown: "launcher:k:j" → launch time. */
+/**
+ * Missiles whose burst has been shown: "launcher:k:j" → launch time. Ours
+ * where their straight flight ended, and ones someone else said hit them
+ * (those stop flying for us then and there).
+ */
 const shown = new Map<string, number>();
+const MAX_SHOWN = 2000;
+function markShown(key: string, born: number): void {
+  if (shown.size >= MAX_SHOWN) shown.delete(shown.keys().next().value!); // the oldest
+  shown.set(key, born);
+}
+missileBlasts.on = (key) => {
+  const j = key.lastIndexOf(':'), i = key.lastIndexOf(':', j - 1);
+  const k = Number(key.slice(i + 1, j)), jj = Number(key.slice(j + 1));
+  if (i < 0 || !Number.isInteger(k) || k < 0 || (jj !== 0 && jj !== 1)) return;
+  markShown(key, missileTime(k, jj));
+};
 /** A burst older than this, s, is not shown (it went off before we looked). */
 const SHOW_LATE = 0.25;
 
@@ -324,15 +346,20 @@ const SHOW_LATE = 0.25;
 export function showMissileBursts(o: Obj, t: number): void {
   if (objs.get(o.id) !== o) return; // the one being placed
   const m = muzzle(o), d = launchDir(o);
+  eachBurst(o, t, (key, born, life) => {
+    markShown(key, born);
+    addBlast(m.x + d.x * MISSILE_SPEED * life, m.y + d.y * MISSILE_SPEED * life, 40);
+  });
+}
+
+/** Each of launcher o's straight missiles that ended its flight in the last SHOW_LATE before τ, not shown yet. */
+function eachBurst(o: Obj, t: number, fn: (key: string, born: number, life: number) => void): void {
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - SHOW_LATE - missileTime(0, 1)) / MISSILE_EVERY));
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const key = `${o.id}:${k}:${j}`;
     if (homing.has(key) || shown.has(key)) continue;
     const born = missileTime(k, j), age = t - born, life = flightOf(o, k, j);
-    if (age <= life || age > life + SHOW_LATE) continue;
-    if (shown.size > 2000) shown.clear();
-    shown.set(key, born);
-    addBlast(m.x + d.x * MISSILE_SPEED * life, m.y + d.y * MISSILE_SPEED * life, 40);
+    if (age > life && age <= life + SHOW_LATE) fn(key, born, life);
   }
 }
 
@@ -342,15 +369,16 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
   const m = muzzle(o), d = launchDir(o), c = centre(b.pts);
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
   const hits = (x: number, y: number): boolean => b.pts.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < (p.r + MISSILE_R) ** 2);
-  const boom = (h: Homing | null, x: number, y: number, onUs: boolean): void => {
+  const boom = (h: Homing | null, x: number, y: number, onUs: boolean, key?: string): void => {
     if (h) h.dead = true;
-    addBlast(x, y, 50, onUs);
+    addBlast(x, y, 50, onUs, key); // on us: everyone is told which missile, so it stops flying for them
     if (onUs) hurt(b, { crash: true, from: { x, y }, power: MISSILE_POWER });
   };
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const key = `${o.id}:${k}:${j}`;
     let h = mine.get(key);
     if (!h) {
+      if (shown.has(key)) continue;
       const age = t - missileTime(k, j), life = flightOf(o, k, j);
       if (age < 0 || age > life) continue;
       const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
@@ -370,7 +398,7 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
       h.vx = Math.cos(a) * sp; h.vy = Math.sin(a) * sp;
     }
     h.x += h.vx; h.y += h.vy;
-    if (hits(h.x, h.y)) { boom(h, h.x, h.y, true); continue; }
+    if (hits(h.x, h.y)) { boom(h, h.x, h.y, true, key); continue; }
     let onLine = false;
     near(h.x, h.y, MISSILE_R, (s) => {
       if (onLine || !solid(s)) return;
@@ -381,14 +409,15 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
   }
   // Straight missiles that fly into us before locking on (point blank).
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
-    if (mine.has(`${o.id}:${k}:${j}`)) continue;
+    const key = `${o.id}:${k}:${j}`;
+    if (mine.has(key) || shown.has(key)) continue;
     const age = t - missileTime(k, j);
     if (age < 0 || age > flightOf(o, k, j)) continue;
     const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
     if (!hits(x, y)) continue;
     const h: Homing = { x, y, vx: 0, vy: 0, age, dead: false, born: missileTime(k, j) };
-    mine.set(`${o.id}:${k}:${j}`, h);
-    boom(h, x, y, true);
+    mine.set(key, h);
+    boom(h, x, y, true, key);
   }
 }
 
