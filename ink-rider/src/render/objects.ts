@@ -3,7 +3,7 @@
 // new kind must have one); pickups all share one look, a bobbing outlined badge
 // with their picture (render/pickupArt.ts): round for collectables, a box for items.
 import { ctx } from '../dom';
-import { eachBall, eachMissile, poppedOn, showMissileBursts } from '../game/hazards';
+import { ballPopped, eachBall, eachMissile, showMissileBursts } from '../game/hazards';
 import { pickupThere } from '../game/pickups';
 import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
@@ -128,14 +128,13 @@ function barrel(o: Obj, color: string, width: number): void {
   ctx.beginPath(); ctx.arc(o.x1, o.y1, 12, 0, TAU); ctx.fill();
 }
 
-function launcher(o: Obj, t: number, ride: Ride | null): void {
+function launcher(o: Obj, t: number): void {
   barrel(o, '#334155', 11);
-  const pops = poppedOn(ride);
   ctx.fillStyle = '#d9f99d';
   ctx.strokeStyle = '#65a30d';
   ctx.lineWidth = 1.5;
   eachBall(o, t, (k, x, y) => {
-    if (pops?.has(`${o.id}:${k}`)) return;
+    if (ballPopped(o.id, k)) return;
     ctx.beginPath(); ctx.arc(x, y, BALL_R, 0, TAU); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.arc(x, y, BALL_R * 0.55, -0.6, 0.9); ctx.stroke();
   });

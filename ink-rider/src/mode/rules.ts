@@ -70,8 +70,8 @@ export interface Rules {
   banner: ((kind: BannerKind) => string) | null;
   /** Coins: hidden (a race), shown but worth nothing (free draw: to place them), or worth points (versus). */
   coins: 'hide' | 'show' | 'collect';
-  /** We picked up a coin (its object id). */
-  onCoin: ((id: string) => void) | null;
+  /** We picked up a coin (its object id): null if it doesn't count, else how to take it back. */
+  onCoin: ((id: string) => (() => void) | null) | null;
   /**
    * Seconds until a pickup taken (or a mine gone off) is back, null for
    * never: the mode's say over the map's (flags.opts.respawn). Undefined: the map's.

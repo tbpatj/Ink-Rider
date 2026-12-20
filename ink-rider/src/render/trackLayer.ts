@@ -6,6 +6,7 @@ import { drawObjGhost } from './objects';
 import { rules } from '../mode/rules';
 import { game } from '../game/ride';
 import { crumbleK } from '../physics/body';
+import { sharedNow } from '../net/claims';
 import { rideType } from '../track/content';
 import { flags, POLE } from '../track/flags';
 import type { Vec } from '../util/math';
@@ -80,13 +81,13 @@ export function drawFlags(): void {
 export function drawTrack(): void {
   const b = viewBounds(), pad = 10, tl = { x: b.x0, y: b.y0 }, br = { x: b.x1, y: b.y1 };
   const byType: Partial<Record<LineTypeId, Seg[]>> = {};
-  const ride = game.ride, fading: [Seg, number][] = [];
+  const fading: [Seg, number][] = [], now = sharedNow();
   for (const s of segs.values()) {
     if (Math.max(s.x1, s.x2) < tl.x - pad || Math.min(s.x1, s.x2) > br.x + pad ||
         Math.max(s.y1, s.y2) < tl.y - pad || Math.min(s.y1, s.y2) > br.y + pad) continue;
     const type = rideType(s.type); // a type switched off for this match is plain track
-    if (type === 't' && ride) { // traps fade out under our ride, then are gone for it
-      const k = crumbleK(ride, s);
+    if (type === 't') { // traps fade out under whoever rode them first, then are gone for a while
+      const k = crumbleK(s, now);
       if (k >= 1) continue;
       if (k > 0) { fading.push([s, k]); continue; }
     }

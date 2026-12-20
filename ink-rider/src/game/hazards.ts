@@ -9,12 +9,13 @@
 // Tennis balls: with the launcher and the lines fixed, every ball flies the
 // same path, just later. The path is worked out once (in physics steps, until
 // it hits a line or flies too long) and redone when the lines change; ball k
-// is then path[(τ − fireTime(k)) / DT]. A ball that hits our rider pops, for
-// us only (each client is in charge of its own rider).
+// is then path[(τ − fireTime(k)) / DT]. A ball that hits our rider pops for
+// everyone (a claim, net/claims.ts): it was ours, so it can't hit anyone else.
 //
 // Missiles fly straight (a closed form, like the balls) until one passes
 // close to our rider; from then on it is ours: it homes in, stepped with our
-// ride, and only we see it turn. So in effect every rider has their own.
+// ride, and only we see it turn. When it hits someone it stops for everyone
+// (`blast {m}`), homing on them or not.
 import { rules } from '../mode/rules';
 import { BALL, centre, DISC, movers, SEG, type Mover, type Ride } from '../physics/body';
 import { DT, G } from '../physics/constants';
@@ -27,13 +28,15 @@ import {
 import { closestOnSeg, near, rayToLine, segVersion, trackBounds, type Seg } from '../track/track';
 import type { Vec } from '../util/math';
 import { addBlast, missileBlasts } from './blasts';
+import { claim, isFree, sharedNow } from '../net/claims';
+import { ballKey } from './claims';
 import { hurt } from './effects';
 
 /** τ from the scene's clock: the race's time since go, or the wall clock. */
 export function sceneTau(): number {
   const t0 = rules.raceStart ?? rules.clock;
   if (t0 !== null) return (performance.now() - t0) / 1000;
-  return (Date.now() / 1000) % 100000;
+  return (sharedNow() / 1000) % 100000; // the server's clock: every device numbers the balls and missiles the same
 }
 
 // Our ride's τ is ride.t + offset. Racing, the offset is 0 (ride.t is the
@@ -387,6 +390,7 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
       mine.set(key, h);
     }
     if (h.dead) continue;
+    if (shown.has(key)) { h.dead = true; continue; } // it hit someone else first
     h.age += DT;
     // Turn towards us while we're in range, no faster than TURN.
     const tx = c.x - h.x, ty = c.y - h.y;
@@ -423,18 +427,12 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
 
 // ---- Movers for the physics, before each step
 
-/** Tennis balls that popped on each ride: "id:k". */
-const popped = new WeakMap<Ride, Set<string>>();
-export const poppedOn = (b: Ride | null): Set<string> | null => (b && popped.get(b)) || null;
+/** Has this ball popped (on anyone)? */
+export const ballPopped = (launcher: string, k: number): boolean => !isFree(ballKey(launcher, k));
 
+/** The balls this step, by mover tag: their claim keys. */
 let popKeys: string[] = [];
-let ride: Ride | null = null;
-movers.onPop = (tag) => {
-  if (!ride) return;
-  let set = popped.get(ride);
-  if (!set) popped.set(ride, (set = new Set()));
-  set.add(popKeys[tag]);
-};
+movers.onPop = (tag) => { if (popKeys[tag]) claim(popKeys[tag]); };
 
 function mover(): Mover {
   const m = (movers.list[movers.n++] ??= {
@@ -480,12 +478,11 @@ const MOVERS: Record<HazardKind, (o: Obj, t0: number, t1: number, b: Ride) => vo
   plat: (o, t0, t1) => level(platAt(o, t1), platAt(o, t0), PLAT_LEN),
   gate: (o, t0, t1) => { const g = gateBar(o, t1), p = gateBar(o, t0); seg(g[0], g[1], g[2], g[3], 4, p[0], p[1]); },
   pend: (o, t0, t1) => { const c = pendAt(o, t1), p = pendAt(o, t0); ball(c.x, c.y, PEND_R, c.x - p.x, c.y - p.y); },
-  launch: (o, _t0, t1, b) => {
+  launch: (o, _t0, t1) => {
     ball(o.x1, o.y1, 12, 0, 0);
-    const pops = popped.get(b);
     eachBall(o, t1, (k, x, y, vx, vy) => {
-      const key = `${o.id}:${k}`;
-      if (pops?.has(key) || !nearBox(x, y, x, y, BALL_R)) return;
+      const key = ballKey(o.id, k);
+      if (!nearBox(x, y, x, y, BALL_R) || !isFree(key)) return;
       popKeys.push(key);
       ball(x, y, BALL_R, vx, vy, popKeys.length - 1);
     });
@@ -515,7 +512,6 @@ const MOVERS: Record<HazardKind, (o: Obj, t0: number, t1: number, b: Ride) => vo
  */
 export function prepareStep(b: Ride): void {
   syncClock(b);
-  ride = b;
   movers.n = 0;
   if (!objs.size) return;
   const t1 = b.t + offset + DT, t0 = t1 - DT;

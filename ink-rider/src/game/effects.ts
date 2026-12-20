@@ -40,11 +40,21 @@ const FREEZE_DAMP = 0.02;
 const active = new Map<FxId, number>();
 let fxRide: Ride | null = null;
 
-/** Give our ride an effect for its usual time (a second one of the same kind starts it again). */
-export function addFx(b: Ride, id: FxId, dur = FX[id].dur): void {
+/**
+ * Give our ride an effect for its usual time (a second one of the same kind
+ * starts it again). Returns how to take it back: the effect as it was before.
+ */
+export function addFx(b: Ride, id: FxId, dur = FX[id].dur): () => void {
   if (fxRide !== b) { active.clear(); fxRide = b; }
-  active.set(id, b.t + dur);
+  const had = active.get(id), end = b.t + dur;
+  active.set(id, end);
   sendPose();
+  return () => {
+    // A new ride (it's gone anyway), or a newer one of the same kind since: leave it.
+    if (fxRide !== b || active.get(id) !== end) return;
+    if (had === undefined) active.delete(id); else active.set(id, had);
+    sendPose();
+  };
 }
 
 export const hasFx = (b: Ride | null, id: FxId): boolean => !!b && b === fxRide && (active.get(id) ?? -1) > b.t;

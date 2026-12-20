@@ -21,8 +21,7 @@
 //   race   {ph, n, left, go, pl, o, cn, dn, cp, j}  from the host: the race (mode/race.ts)
 //   rload  {n}                              race: my map is loaded
 //   rcp    {n, c}                           race: I've passed c checkpoints
-//   boom   {id}                             a mine went off (hidden for the race or round)
-//   coin   {r, id}                          versus: I picked up coin id this round
+//   took   {e, l:[key, at, ...]}            pickups, mines, trap lines, balls used up (net/claims.ts)
 //   fire / hit / bomb / bboom               shots and bombs (game/items.ts)
 //   blast  {x, y, r}                        an explosion to show (a missile on me)
 import { editor } from '../editor/editor';
@@ -32,7 +31,6 @@ import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack, vs } from
 import { MAP_OWNER } from '../config';
 import { onBlastMsg } from '../game/blasts';
 import { onWeaponMsg } from '../game/items';
-import { onBoomMsg } from '../game/pickups';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
 import { applyFlags, flags, flagsMsg } from '../track/flags';
@@ -48,6 +46,7 @@ import { renderHud } from '../ui/hud';
 import { hideLobby } from '../ui/lobby';
 import { toast } from '../ui/toast';
 import { announceRoom } from './embed';
+import { clearClaims, onTookMsg, resendClaims, sendClaimsTo, shiftOwnClaims } from './claims';
 import { onCursor, onPose } from './remote';
 import { onSkipMsg } from './skipVote';
 import { gameMsg, net, startPinging } from './socket';
@@ -87,7 +86,7 @@ export function onMessage(m: ServerMessage): void {
       if (!game.ride) spawn(game.vehicle, true);
       // A new room for us: the host opens the menu, others wait to hear where the room is.
       // A resumed seat keeps its screen.
-      if (!sameRoom) arrive();
+      if (!sameRoom) { clearClaims(); arrive(); } // nothing taken before we came counts here
       if (room.host !== room.me) gameMsg({ k: 'need' }, room.host);
       else if (!sameRoom && m.peers.length) { sendMenu(); if ((segs.size || objs.size) && !raceOwnsTrack()) sendState(undefined, drawnOnly()); gameMsg(flagsMsg()); }
       sendPose();
@@ -121,11 +120,18 @@ export function onMessage(m: ServerMessage): void {
     case 'pong': {
       const now = Date.now();
       net.rtt = now - m.n;
-      net.clockOffset = m.now - (m.n + now) / 2;
+      // The offset from the quickest round trip so far: the least room for error.
+      if (net.rtt <= net.bestRtt) {
+        const offset = m.now - (m.n + now) / 2;
+        if (net.bestRtt === Infinity) shiftOwnClaims(offset - net.clockOffset);
+        net.bestRtt = net.rtt;
+        net.clockOffset = offset;
+      }
       break;
     }
     case 'throttled':
       sync.sendMs = Math.min(400, sync.sendMs * 2);
+      if (m.dropped) resendClaims(); // a claim may have been one of them
       break;
   }
   renderHud();
@@ -170,7 +176,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'need':
       // The screen and match first: a `vs` for a new round rebuilds the track, so it must not land after it.
       // A built-in race map is fetched by each player, never sent (it is megabytes of lines).
-      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from, drawnOnly()); gameMsg(flagsMsg(), from); }
+      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from, drawnOnly()); gameMsg(flagsMsg(), from); sendClaimsTo(from); }
       break;
     case 'flags':
       applyFlags(d);
@@ -223,8 +229,8 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
         mapLoads.set(from, left);
       }
       break;
-    case 'boom':
-      onBoomMsg(from, d);
+    case 'took':
+      onTookMsg(from, d);
       break;
     case 'blast':
       onBlastMsg(d);
@@ -234,9 +240,6 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'bomb':
     case 'bboom':
       onWeaponMsg(from, d);
-      break;
-    case 'coin':
-      onVsPlayerMsg(from, d);
       break;
     case 'cur':
       onCursor(from, d);

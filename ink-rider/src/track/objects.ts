@@ -9,7 +9,8 @@
 //   obj {o: [[id, by, kind, x1, y1, x2, y2], ...]}   objects added
 //
 // Removing one is an ordinary `erase {ids}`, and `clear` / `wipe` take them
-// with the lines. A mine that went off is removed with `boom {id}`.
+// with the lines. A mine that went off, or a pickup taken, stays on the track,
+// hidden, while its claim holds (net/claims.ts).
 //
 // Each kind is described here once (OBJ_INFO: name, how to place it, its
 // category, its reach for the editor); the physics movers (game/hazards.ts)
@@ -179,20 +180,6 @@ export const objs = new Map<string, Obj>();
 
 /** Bumped on every change, so anything worked out from the objects knows to redo it. */
 export let objVersion = 0;
-
-/**
- * Mines that went off this match or race. They stay on the track, hidden
- * and harmless (game/pickups.ts), so a new match, or the track after it, has
- * them back once this is cleared: with each new match or race, and on leaving one.
- */
-export const goneObjs = new Set<string>();
-
-/** The host's whole list of objects gone (from the wire, unchecked): just those. */
-export function setGone(g: unknown): void {
-  if (!Array.isArray(g)) return;
-  goneObjs.clear();
-  for (const id of g.slice(0, 1000)) if (typeof id === 'string') goneObjs.add(id);
-}
 
 /** Add (or replace) an object. `capEach`: hold its author to their share (not for a whole map being loaded). */
 export function addObj(o: Obj, capEach = true): boolean {

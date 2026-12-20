@@ -19,8 +19,10 @@ export const net = {
   retries: 0,
   /** The code we are joining (or rejoining); '' to create a room. */
   wantCode: '',
+  /** Server clock − ours, ms, from the quickest ping (net/claims.ts sharedNow). */
   clockOffset: 0,
   rtt: 0,
+  bestRtt: Infinity,
   pingTimer: undefined as ReturnType<typeof setInterval> | undefined,
 };
 

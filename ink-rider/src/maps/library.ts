@@ -199,7 +199,7 @@ export function putMapOnTrack(map: ImportedMap, opts: { clear: boolean; flags: b
     editor.stroke = null;
   }
   for (const s of map.segs) addSeg(s);
-  for (const o of map.objs) addObj(o); // a mine that went off this match stays gone (addObj skips it)
+  for (const o of map.objs) addObj(o); // a mine that went off this match stays gone (its claim holds)
   if (opts.flags && !applyFlags(map.flags)) resetFlags();
 }
 

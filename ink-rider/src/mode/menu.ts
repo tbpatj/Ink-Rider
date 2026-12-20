@@ -7,7 +7,8 @@
 //                       hovered button id (or null)
 import { clearAll } from '../editor/editor';
 import { game, spawn } from '../game/ride';
-import { resetPickups, setHeld } from '../game/pickups';
+import { setHeld } from '../game/pickups';
+import { clearClaims } from '../net/claims';
 import { gameMsg } from '../net/socket';
 import { room } from '../state';
 import { flagsMsg, resetFlags } from '../track/flags';
@@ -70,7 +71,7 @@ export function sendMenu(to?: string): void {
 export function applyScreen(s: Screen): void {
   const prev = menu.screen;
   menu.screen = s;
-  if (s !== prev) { menu.hover = null; setHeld(null); resetPickups(true); } // a new screen: empty hands, everything back
+  if (s !== prev) { menu.hover = null; setHeld(null); clearClaims(); } // a new screen: empty hands, everything back
   if (s !== 'versus' && vs.on) stopVersus();
   if (s !== 'race' && race.on) stopRace();
   // The map pickers list the maps afresh each time they open, and start on the chosen one.
