@@ -25,6 +25,7 @@
 //   out    {n}       I gave up
 import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
 import { game, spawn } from '../game/ride';
+import { setHeld } from '../game/pickups';
 import { gameMsg } from '../net/socket';
 import type { Ride } from '../physics/body';
 import { cam } from '../render/camera';
@@ -225,6 +226,7 @@ function resetRace(n: number, opts: RaceOpts, customLines: number, load = true):
   race.load = load ? 'loading' : 'idle';
   race.loadErr = '';
   goneObjs.clear();
+  setHeld(null); // a new race starts empty-handed
   game.saved = null; // a checkpoint from free draw is no use here
   if (load) loadMap(n);
 }

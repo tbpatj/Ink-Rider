@@ -88,7 +88,7 @@ export const GONDOLA_W = 74;
 /** How far a gondola's floor hangs under its spoke. */
 export const GONDOLA_DROP = 30;
 export const SLOT_N = 4;
-export const SLOT_NOTCH = 50;
+export const SLOT_NOTCH = 72;
 export const SLOT_SPIN = 0.6;
 export const MISSILE_EVERY = 4;
 /** The second missile of a pair leaves this much later. */
@@ -143,11 +143,11 @@ const HAZARDS: Record<HazardKind, ObjInfo> = {
   },
   missile: { name: 'Missile launcher', how: 'Tap where it sits; drag to aim. Its missiles home in on riders who come close', cat: 'object', icon: 'missile', weight: 0.9, maxDrag: 400, minDrag: 30, tap: { x: 30, y: 0 }, reach: none, dist2: toA },
   ferris: {
-    name: 'Ferris wheel', how: 'Tap its hub; drag out to size the wheel', cat: 'object', icon: 'ferris', weight: 0.9, maxDrag: 260, minDrag: 120, tap: { x: 0, y: -160 },
+    name: 'Ferris wheel', how: 'Tap its hub; drag out to size it. Drag to the right and it turns clockwise, to the left the other way', cat: 'object', icon: 'ferris', weight: 0.9, maxDrag: 260, minDrag: 120, tap: { x: 0, y: -160 },
     reach: (o) => ring({ x: o.x1, y: o.y1 }, len(o) + GONDOLA_DROP + GONDOLA_W / 2, 12), dist2: inWheel,
   },
   slot: {
-    name: 'Slot wheel', how: 'Tap its hub; drag out to size it. Notches in its rim open and close gaps as it spins', cat: 'object', icon: 'slot', weight: 0.9, maxDrag: 240, minDrag: 150, tap: { x: 0, y: -170 },
+    name: 'Slot wheel', how: 'Tap its hub; drag out to size it, right for clockwise, left for the other way. Notches in its rim carry you round as it spins', cat: 'object', icon: 'slot', weight: 0.9, maxDrag: 240, minDrag: 150, tap: { x: 0, y: -170 },
     reach: (o) => ring({ x: o.x1, y: o.y1 }, len(o), 12), dist2: inWheel,
   },
   mine: { name: 'Mine', how: 'Tap the track where it sits. Once it goes off it\'s gone for the rest of the race or match (in free draw it\'s back a little later)', cat: 'object', icon: 'mine', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA },
@@ -298,12 +298,25 @@ export const swingAt = (o: Obj, t: number): Vec => hang(o, SWING_AMP * Math.sin(
 /** A wheel's radius (ferris, slot). */
 export const wheelR = (o: Obj): number => Math.max(OBJ_INFO[o.kind].minDrag, len(o));
 
+/** How far (px) a drag must go left of the hub to turn a wheel the other way. */
+const SPIN_LEFT = 4;
+
+/**
+ * A wheel's turn rate, radians a second: dragged out to the right (or a tap,
+ * straight up) it turns clockwise on screen; dragged to the left, anticlockwise.
+ */
+export const wheelSpin = (o: Obj): number =>
+  (o.kind === 'slot' ? SLOT_SPIN : FERRIS_SPIN) * (o.x2 < o.x1 - SPIN_LEFT ? -1 : 1);
+
 /** A wheel's turn at τ, radians. Starts where it was dragged to. */
-export const wheelAngle = (o: Obj, t: number, spin: number): number => Math.atan2(o.y2 - o.y1, o.x2 - o.x1) + spin * t;
+export const wheelAngle = (o: Obj, t: number): number => Math.atan2(o.y2 - o.y1, o.x2 - o.x1) + wheelSpin(o) * t;
+
+/** The radius of the notches cut in a slot wheel's rim: wide enough to drop a vehicle in, more on a big wheel. */
+export const slotNotch = (o: Obj): number => Math.max(SLOT_NOTCH, wheelR(o) * 0.32);
 
 /** Where gondola i hangs from (the end of its spoke) at τ. */
 export function gondolaHook(o: Obj, t: number, i: number): Vec {
-  const a = wheelAngle(o, t, FERRIS_SPIN) + (i * TAU) / FERRIS_N, R = wheelR(o);
+  const a = wheelAngle(o, t) + (i * TAU) / FERRIS_N, R = wheelR(o);
   return { x: o.x1 + Math.cos(a) * R, y: o.y1 + Math.sin(a) * R };
 }
 

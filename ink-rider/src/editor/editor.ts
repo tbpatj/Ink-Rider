@@ -362,6 +362,7 @@ export function cancelStroke(): void {
 export function clearAll(): void {
   if (room.host !== room.me) return;
   clearSegs();
+  flags.opts = {}; // a blank canvas: the last map's settings go with it
   editor.pending = [];
   gameMsg({ k: 'wipe' });
 }

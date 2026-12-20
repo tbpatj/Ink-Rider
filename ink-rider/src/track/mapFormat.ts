@@ -1,7 +1,9 @@
 // Maps import and export in the old .wsgame format:
 // {chunks: {0: {id: {id, from: {x, y}, to: {x, y}, type?}}}}, with a "type" on
 // lines that are not plain track, plus "flags" in the room's wire format and
-// "objs": [[id, kind, x1, y1, x2, y2], ...] (old maps have neither).
+// "objs": [[id, kind, x1, y1, x2, y2], ...] (old maps have neither). The
+// track's settings ride in flags.o, e.g. "flags": {..., "o": {"respawn": 20}}
+// (seconds until a taken pickup is back; null for never).
 import { MAX_SEGS } from '../config';
 import { flagsWire } from './flags';
 import { MAX_MAP_OBJS, parseObj, type Obj } from './objects';

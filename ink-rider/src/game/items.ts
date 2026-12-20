@@ -26,7 +26,7 @@ import { riderAt } from '../net/remote';
 import { r1, type Vec } from '../util/math';
 import { addBlast } from './blasts';
 import { pruneMissiles } from './hazards';
-import { addFx, hurt, mayJump } from './effects';
+import { addFx, hurt, mayJump, TOUCH_LIFT } from './effects';
 import { toast } from '../ui/toast';
 import { hands, setHeld } from './pickups';
 
@@ -227,7 +227,8 @@ function explode(i: number, touched: boolean): void {
   addBlast(bomb.x, bomb.y, BOMB_REACH * 0.6);
   const b = target;
   if (!b) return;
-  if (touched) { hurt(b, { crash: true, from: bomb, power: BOMB_TOUCH }); return; }
+  // Ridden into: up and off, mostly against gravity (away from it alone would mostly just stop you).
+  if (touched) { hurt(b, { crash: true, from: bomb, power: BOMB_TOUCH, lift: TOUCH_LIFT }); return; }
   const c = centre(b.pts), d = Math.hypot(c.x - bomb.x, c.y - bomb.y);
   if (d < BOMB_REACH) hurt(b, { crash: false, from: bomb, power: BOMB_FAR + (BOMB_NEAR - BOMB_FAR) * (1 - d / BOMB_REACH) });
 }
@@ -271,19 +272,30 @@ export function tickWeapons(b: Ride | null, finished: boolean): void {
     bolt.done = d1;
     if (now - bolt.t0 > (bolt.len / bolt.v) * 1000 + 250) bolts.splice(i, 1);
   }
-  // Bombs: roll to their age in fixed steps; bang at the fuse.
+  // Bombs: roll to their age in fixed steps; bang at the fuse. (Riding into one is checked each physics step: touchBombs.)
   const fuse = Math.round(BOMB_FUSE / DT);
   for (let i = bombs.length - 1; i >= 0; i--) {
     const m = bombs[i], want = Math.min(fuse, Math.floor((now - m.t0) / 1000 / DT));
-    let touched = false;
-    while (m.steps < want && !touched) {
-      rollBomb(m);
-      m.steps++;
-      const armed = m.by !== room.me || m.steps * DT > BOMB_ARM;
-      if (target && armed) touched = target.pts.some((p) => (p.x - m.x) ** 2 + (p.y - m.y) ** 2 < (p.r + BOMB_R) ** 2);
-    }
-    if (touched) { gameMsg({ k: 'bboom', id: sentId(m.id), by: m.by }); explode(i, true); }
-    else if (m.steps >= fuse) explode(i, false);
+    while (m.steps < want) { rollBomb(m); m.steps++; }
+    if (m.steps >= fuse) explode(i, false);
+  }
+}
+
+/**
+ * Each physics step, after the ride moved: did it run into a bomb? Bombs
+ * roll slowly, so where they were this frame is near enough; the ride moves
+ * at most a few px a step, so nothing slips through.
+ */
+export function touchBombs(b: Ride, finished: boolean): void {
+  if (!bombs.length || !riding(b) || finished) return;
+  for (let i = bombs.length - 1; i >= 0; i--) {
+    const m = bombs[i];
+    if (m.by === room.me && m.steps * DT <= BOMB_ARM) continue; // just dropped: not yet
+    if (!b.pts.some((p) => (p.x - m.x) ** 2 + (p.y - m.y) ** 2 < (p.r + BOMB_R) ** 2)) continue;
+    gameMsg({ k: 'bboom', id: sentId(m.id), by: m.by });
+    target = b;
+    explode(i, true);
+    return; // one bang a step
   }
 }
 

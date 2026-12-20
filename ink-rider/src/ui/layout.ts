@@ -5,7 +5,7 @@ import { editor } from '../editor/editor';
 import { isMenuScreen, isRacePicker, isVersusPicker, menu } from '../mode/menu';
 import { rules } from '../mode/rules';
 import { race } from '../mode/race';
-import { inRound, myItem, vs } from '../mode/versus';
+import { grantObj, grantUse, inRound, myItem, vs } from '../mode/versus';
 import { room } from '../state';
 import { closeMenus, updateRideUi } from './rideUi';
 import { setTool } from './toolbar';
@@ -18,7 +18,7 @@ export function layout(): void {
   $('menu').hidden = !menuUp;
   $('hud').hidden = false;
   // An object item: no drawing tools or ink, just the object to put down.
-  const placing = drawing && !!myItem()?.obj;
+  const it = myItem(), placing = drawing && !!(grantObj(it) || grantUse(it));
   $('tools').hidden = !(free || drawing) || placing;
   // Versus keeps only what drawing needs: no line types, flags, menus or settings.
   for (const id of ['flagBtn', 'objBtn', 'more', 'typeBtn', 'settingsBtn']) $(id).hidden = !free;

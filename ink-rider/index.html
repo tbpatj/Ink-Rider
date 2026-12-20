@@ -35,8 +35,10 @@
                                             point in world units, the rest relative to it;
                                             f the effects on you (bits: 1 taco, 2 zero-G,
                                             4 reversed, 8 frozen), left out when none
-    flags  {s:[x,y], c:[[id,x,y],...], f}   every flag: the start, checkpoints, and the
-                                            finish (or null); sent whole on any change
+    flags  {s:[x,y], c:[[id,x,y],...], f, o?}  every flag: the start, checkpoints, and the
+                                            finish (or null), and o the track's settings
+                                            ({respawn: seconds, or null for never}); sent
+                                            whole on any change
     wipe   {}                               from the host only: every line removed
     finish {t, v, r?, n?}                   the sender crossed the finish in t seconds;
                                             in versus r is the round and t the race time;

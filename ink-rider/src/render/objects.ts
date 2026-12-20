@@ -9,7 +9,7 @@ import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import {
   BALL_R, FERRIS_N, GATE_H, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, PEND_AMP, pendAt,
-  pendLen, PEND_R, PLAT_LEN, PLAT_TH, platAt, SLOT_N, SLOT_NOTCH, SLOT_SPIN, SWING_AMP, SWING_W, swingAt, wheelAngle, wheelR, type HazardKind, type Obj,
+  pendLen, PEND_R, PLAT_LEN, PLAT_TH, platAt, SLOT_N, slotNotch, SWING_AMP, SWING_W, swingAt, wheelAngle, wheelR, type HazardKind, type Obj,
 } from '../track/objects';
 import { COLLECTS, ITEMS, type CollectId, type ItemId } from '../track/pickups';
 import { cam, viewBounds } from './camera';
@@ -178,10 +178,10 @@ function ferris(o: Obj, t: number): void {
 
 /** The slot wheel: a disc with round notches cut from its rim. */
 function slotWheel(o: Obj, t: number): void {
-  const R = wheelR(o), a0 = wheelAngle(o, t, SLOT_SPIN);
+  const R = wheelR(o), a0 = wheelAngle(o, t);
   // The outline: the rim between notches, and each notch bitten in. b is
   // half the rim angle a notch takes; e where its edge meets the rim, seen from its centre.
-  const r = Math.min(SLOT_NOTCH, R * 1.9), b = 2 * Math.asin(r / (2 * R)), e = Math.PI / 2 + b / 2;
+  const r = Math.min(slotNotch(o), R * 1.9), b = 2 * Math.asin(r / (2 * R)), e = Math.PI / 2 + b / 2;
   ctx.save();
   ctx.beginPath();
   for (let i = 0; i < SLOT_N; i++) {

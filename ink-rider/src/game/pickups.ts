@@ -7,9 +7,10 @@
 // count in versus only (rules.coins), once each per round. A mine goes off
 // for everyone (`boom {id}`). In a race or versus round it's gone for the
 // rest of it (goneObjs, kept by the host); in free draw it's back for
-// everyone after RESPAWN_MS. Either way it stays on the track, hidden, so
+// everyone after respawnMs(). Either way it stays on the track, hidden, so
 // nothing a player put down is lost.
 import { rules } from '../mode/rules';
+import { flags } from '../track/flags';
 import { riderAt } from '../net/remote';
 import { gameMsg } from '../net/socket';
 import { type Ride } from '../physics/body';
@@ -18,10 +19,20 @@ import { goneObjs, MINE_R, OBJ_INFO, objs, pickupOf, type Obj } from '../track/o
 import { COLLECTS, ITEMS, PICKUP_R, type CollectId, type ItemId } from '../track/pickups';
 import { toast } from '../ui/toast';
 import { addBlast } from './blasts';
-import { addFx, hurt } from './effects';
+import { addFx, hurt, TOUCH_LIFT } from './effects';
 
-/** A pickup comes back for you this long after you took it (a coin doesn't, until the next round). */
-const RESPAWN_MS = 8000;
+/** Seconds until a pickup is back, unless the map or the mode says otherwise. */
+const DEFAULT_RESPAWN = 8;
+
+/**
+ * Milliseconds until a pickup taken (or a free-draw mine gone off) is back,
+ * or Infinity for never: the mode's rule, else the map's, else the default.
+ * Coins never come back within a round.
+ */
+export function respawnMs(): number {
+  const s = rules.respawn !== undefined ? rules.respawn : flags.opts.respawn !== undefined ? flags.opts.respawn : DEFAULT_RESPAWN;
+  return s === null ? Infinity : s * 1000;
+}
 const MINE_POWER = 1100;
 
 /** Pickups we took: id → performance.now() then. */
@@ -35,13 +46,16 @@ export function pickupThere(o: Obj): boolean {
   if (!objOn(o.kind) || goneObjs.has(o.id)) return false;
   if (o.kind === 'c-coin' && rules.coins === 'hide') return false;
   const t = taken.get(o.id);
-  return t === undefined || (o.kind !== 'c-coin' && performance.now() - t > RESPAWN_MS);
+  return t === undefined || (o.kind !== 'c-coin' && performance.now() - t > respawnMs());
 }
 
-/** Back to nothing taken and empty hands (a new round, race or screen). */
+/**
+ * Every pickup back (a new round, race or screen). What's in our hands
+ * stays: versus carries a held item from round to round. Empty them with
+ * setHeld(null) when a game ends or starts anew.
+ */
 export function resetPickups(): void {
   taken.clear();
-  setHeld(null);
 }
 
 export function setHeld(id: ItemId | null): void {
@@ -79,7 +93,7 @@ export function mineGoesOff(o: Obj, b: Ride | null, onUs: boolean): void {
   if (rules.raceStart !== null) goneObjs.add(o.id);
   else taken.set(o.id, performance.now());
   addBlast(o.x1, o.y1, 70);
-  if (onUs && b) hurt(b, { crash: true, from: { x: o.x1, y: o.y1 }, power: MINE_POWER });
+  if (onUs && b) hurt(b, { crash: true, from: { x: o.x1, y: o.y1 }, power: MINE_POWER, lift: TOUCH_LIFT });
 }
 
 /** Each physics step, after the physics: what our ride touched. */

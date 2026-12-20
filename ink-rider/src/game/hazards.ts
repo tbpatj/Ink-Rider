@@ -22,7 +22,7 @@ import { objOn, rideType } from '../track/content';
 import {
   BALL_LIFE, BALL_R, FERRIS_N, fireTime, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, LAUNCH_EVERY, LAUNCH_SPEED, launchDir, MISSILE_EVERY,
   MISSILE_R, MISSILE_RANGE, MISSILE_SPEED, missileTime, muzzle, OBJ_INFO, objs, objVersion, pendAt, PEND_R, PLAT_LEN, PLAT_TH, platAt,
-  SLOT_N, SLOT_NOTCH, SLOT_SPIN, SWING_W, swingAt, wheelAngle, wheelR, type HazardKind, type Obj,
+  SLOT_N, slotNotch, SWING_W, swingAt, wheelAngle, wheelR, wheelSpin, type HazardKind, type Obj,
 } from '../track/objects';
 import { closestOnSeg, near, rayToLine, segVersion, trackBounds, type Seg } from '../track/track';
 import type { Vec } from '../util/math';
@@ -302,7 +302,7 @@ const MOVERS: Record<HazardKind, (o: Obj, t0: number, t1: number, b: Ride) => vo
     if (!nearBox(o.x1, o.y1, o.x1, o.y1, R + 10)) return;
     const m = mover();
     m.shape = DISC; m.x1 = m.x2 = o.x1; m.y1 = m.y2 = o.y1; m.th = R;
-    m.ang = wheelAngle(o, t1, SLOT_SPIN); m.spin = SLOT_SPIN * DT; m.notches = SLOT_N; m.notchR = SLOT_NOTCH;
+    m.ang = wheelAngle(o, t1); m.spin = wheelSpin(o) * DT; m.notches = SLOT_N; m.notchR = slotNotch(o);
   },
   mine: () => {},
 };

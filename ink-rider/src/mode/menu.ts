@@ -7,6 +7,7 @@
 //                       hovered button id (or null)
 import { clearAll } from '../editor/editor';
 import { game, spawn } from '../game/ride';
+import { setHeld } from '../game/pickups';
 import { gameMsg } from '../net/socket';
 import { room } from '../state';
 import { flagsMsg, resetFlags } from '../track/flags';
@@ -69,7 +70,7 @@ export function sendMenu(to?: string): void {
 export function applyScreen(s: Screen): void {
   const prev = menu.screen;
   menu.screen = s;
-  if (s !== prev) menu.hover = null;
+  if (s !== prev) { menu.hover = null; setHeld(null); } // a new screen: empty hands
   if (s !== 'versus' && vs.on) stopVersus();
   if (s !== 'race' && race.on) stopRace();
   // The map pickers list the maps afresh each time they open, and start on the chosen one.
@@ -136,10 +137,10 @@ export function setHover(id: string | null): void {
 export function onMenuMsg(from: string, d: Record<string, unknown>): void {
   if (from !== room.host || !SCREENS.includes(d.m as Screen)) return;
   const o = sanitizeOpts(d.o);
-  if (o.map !== menu.opts.map && (d.m === 'versus:maps' || d.m === 'versus:settings')) prefetchMap('versus', o.map);
+  if (o.map !== menu.opts.map && isVersusPicker(d.m as Screen)) prefetchMap('versus', o.map);
   menu.opts = o;
   const r = sanitizeRaceOpts(d.r);
-  if (r.map !== menu.race.map && d.m === 'race:maps') prefetchMap('races', r.map);
+  if (r.map !== menu.race.map && isRacePicker(d.m as Screen)) prefetchMap('races', r.map);
   menu.race = r;
   const h = typeof d.h === 'string' && d.h.length < 100 ? d.h : null;
   if (d.m !== menu.screen) { applyScreen(d.m as Screen); menu.hover = h; menuEvents.hover(); return; }

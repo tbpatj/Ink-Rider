@@ -35,7 +35,7 @@ import { onWeaponMsg } from '../game/items';
 import { onBoomMsg } from '../game/pickups';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
-import { applyFlags, flagsMsg } from '../track/flags';
+import { applyFlags, flags, flagsMsg } from '../track/flags';
 import { room, nameOf } from '../state';
 import { isLineType } from '../track/lineTypes';
 import { addObj, MAX_MAP_OBJS, objs, parseObj, removeObj, removeObjsBy } from '../track/objects';
@@ -177,6 +177,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'wipe':
       if (from !== room.host) break;
       clearSegs();
+      flags.opts = {};
       editor.pending = [];
       if (menu.screen === 'freedraw') toast(`${nameOf(from)} cleared every line`);
       break;

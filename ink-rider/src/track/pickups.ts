@@ -22,6 +22,8 @@ export interface PickupInfo {
 export interface ItemInfo extends PickupInfo {
   /** Aimed at where you tap; otherwise it just happens. */
   aim: boolean;
+  /** How likely a versus roll is to put this straight into your hands (0: never). */
+  give: number;
 }
 
 export const COLLECTS: Record<CollectId, PickupInfo> = {
@@ -32,12 +34,12 @@ export const COLLECTS: Record<CollectId, PickupInfo> = {
 };
 
 export const ITEMS: Record<ItemId, ItemInfo> = {
-  bomb: { name: 'Bomb', tip: 'Drop it: it rolls and blows up after 5 s, launching anyone near. Riding into it sets it off', glyph: '💣', weight: 0.5, color: '#1f2937', aim: false },
-  laser: { name: 'Laser', tip: 'Shoot where you tap: crashes whoever it hits', glyph: '🔫', weight: 0.5, color: '#ef4444', aim: true },
-  zgblast: { name: 'Zero-G blast', tip: 'Shoot where you tap: whoever it hits loses gravity', glyph: '🌀', weight: 0.5, color: '#8b5cf6', aim: true },
-  freeze: { name: 'Freeze', tip: 'Shoot where you tap: whoever it hits freezes in place', glyph: '❄️', weight: 0.5, color: '#0ea5e9', aim: true },
-  boost: { name: 'Boost', tip: 'A burst of speed the way you face', glyph: '🚀', weight: 0.5, color: '#e11d48', aim: false },
-  superjump: { name: 'Super jump', tip: 'A big jump, even in the air', glyph: '🦘', weight: 0.5, color: '#16a34a', aim: false },
+  bomb: { name: 'Bomb', tip: 'Drop it: it rolls and blows up after 5 s, launching anyone near. Riding into it sets it off', glyph: '💣', weight: 0.5, color: '#1f2937', aim: false, give: 0.35 },
+  laser: { name: 'Laser', tip: 'Shoot where you tap: crashes whoever it hits', glyph: '🔫', weight: 0.5, color: '#ef4444', aim: true, give: 0.35 },
+  zgblast: { name: 'Zero-G blast', tip: 'Shoot where you tap: whoever it hits loses gravity', glyph: '🌀', weight: 0.5, color: '#8b5cf6', aim: true, give: 0.3 },
+  freeze: { name: 'Freeze', tip: 'Shoot where you tap: whoever it hits freezes in place', glyph: '❄️', weight: 0.5, color: '#0ea5e9', aim: true, give: 0.3 },
+  boost: { name: 'Boost', tip: 'A burst of speed the way you face', glyph: '🚀', weight: 0.5, color: '#e11d48', aim: false, give: 0.35 },
+  superjump: { name: 'Super jump', tip: 'A big jump, even in the air', glyph: '🦘', weight: 0.5, color: '#16a34a', aim: false, give: 0.35 },
 };
 
 export const COLLECT_IDS = Object.keys(COLLECTS) as CollectId[];

@@ -72,11 +72,16 @@ export interface Rules {
   coins: 'hide' | 'show' | 'collect';
   /** We picked up a coin (its object id). */
   onCoin: ((id: string) => void) | null;
+  /**
+   * Seconds until a pickup taken (or a mine gone off) is back, null for
+   * never: the mode's say over the map's (flags.opts.respawn). Undefined: the map's.
+   */
+  respawn: number | null | undefined;
 }
 
 const FREE: Rules = {
   draw: true, flags: true, lineTypes: true, forceType: null, objects: true, keepClear: null, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
-  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null,
+  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null, respawn: undefined,
 };
 
 export const rules: Rules = { ...FREE };

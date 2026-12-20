@@ -515,17 +515,20 @@ function comVel(b: Ride): Vec {
 }
 
 /**
- * Add the same velocity (px/s) to every point, so the ride is thrown without
- * a twist. It never takes the centre of mass past 0.9 MAX_V, or past the
- * speed it had if that was more: a kick may slow you, never cap you.
+ * Add a velocity (px/s) to the ride: by default the same to every point, so
+ * it's thrown without a twist; `share` gives each point its part of it (a
+ * crashed rider thrown off the vehicle). It never takes the centre of mass
+ * past 0.9 MAX_V, or past the speed it had if that was more: a kick may slow
+ * you, never cap you.
  */
-export function addVelocity(b: Ride, vx: number, vy: number): void {
-  const v = comVel(b);
-  let nx = v.x + vx * DT, ny = v.y + vy * DT;
+export function addVelocity(b: Ride, vx: number, vy: number, share: (p: BodyPoint) => number = () => 1): void {
+  const v = comVel(b), most = Math.max(1, ...b.pts.map(share));
+  // Capped for the point given the most of it, so none goes past the cap.
+  let nx = v.x + vx * DT * most, ny = v.y + vy * DT * most;
   const sp = Math.hypot(nx, ny), cap = Math.max(MAX_V * DT * 0.9, Math.hypot(v.x, v.y));
   if (sp > cap) { nx *= cap / sp; ny *= cap / sp; }
-  const dx = nx - v.x, dy = ny - v.y;
-  for (const p of b.pts) { p.ox -= dx; p.oy -= dy; }
+  const dx = (nx - v.x) / most, dy = (ny - v.y) / most;
+  for (const p of b.pts) { const k = share(p); p.ox -= dx * k; p.oy -= dy * k; }
 }
 
 /** Stood on something within `coyote` seconds? */

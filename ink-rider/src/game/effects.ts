@@ -5,7 +5,7 @@
 // an aura: the pose carries them as a bitmask (fxBits).
 //
 // Also here: hurt, what happens when something blows up on or near us.
-import { addVelocity, centre, NO_KEYS, type Controls, type Ride } from '../physics/body';
+import { addVelocity, centre, NO_KEYS, type BodyPoint, type Controls, type Ride } from '../physics/body';
 import { crash } from '../physics/crash';
 import { sendPose } from '../net/sync';
 import { updateRideUi } from '../ui/rideUi';
@@ -83,17 +83,28 @@ export function controlsFor(b: Ride, keys: Readonly<Controls>): Readonly<Control
 /** Can a jump happen now? Not frozen. */
 export const mayJump = (b: Ride): boolean => !hasFx(b, 'frozen');
 
+/** When something throws a crashed ride: the rider's share of the kick, and the vehicle's (so they part). */
+const RIDER_THROW = 1.35;
+const VEHICLE_THROW = 0.45;
+
+/** How much a bomb or mine you ride into throws you upward, against away from it (1): up and off, not just stopped. */
+export const TOUCH_LIFT = 2.2;
+
 /**
  * Something went off on or near us. `crash`: we come off (unless a taco
  * says otherwise). `from` and `power` (px/s): thrown away from there.
  */
-export function hurt(b: Ride, opts: { crash: boolean; from?: { x: number; y: number }; power?: number }): void {
+export function hurt(b: Ride, opts: { crash: boolean; from?: { x: number; y: number }; power?: number; lift?: number }): void {
   if (opts.crash && !b.crashed && !hasFx(b, 'invincible')) { crash(b); b.crashT = b.t; }
   if (opts.from && opts.power) {
-    // After the crash, so the ragdoll flies too. A little upward, so it lifts rather than skids.
+    // After the crash, so the ragdoll flies too. Away from the blast, and
+    // upward by `lift` (against gravity), so it lifts rather than skids.
+    const lift = opts.lift ?? 0.35;
     const c = centre(b.pts), dx = c.x - opts.from.x, dy = c.y - opts.from.y, l = Math.hypot(dx, dy) || 1;
-    const gl = Math.hypot(b.gx, b.gy) || 1, ux = dx / l - (b.gx / gl) * 0.35, uy = dy / l - (b.gy / gl) * 0.35, ul = Math.hypot(ux, uy) || 1;
-    addVelocity(b, (ux / ul) * opts.power, (uy / ul) * opts.power);
+    const gl = Math.hypot(b.gx, b.gy) || 1, ux = dx / l - (b.gx / gl) * lift, uy = dy / l - (b.gy / gl) * lift, ul = Math.hypot(ux, uy) || 1;
+    // A rider who came off flies off; the vehicle tumbles less far. Otherwise (no rider, or still on) all of it goes together.
+    const share = b.pts.some((p) => p.kind === 'rag') ? (p: BodyPoint): number => (p.kind === 'rag' ? RIDER_THROW : VEHICLE_THROW) : undefined;
+    addVelocity(b, (ux / ul) * opts.power, (uy / ul) * opts.power, share);
   }
   updateRideUi();
   sendPose();

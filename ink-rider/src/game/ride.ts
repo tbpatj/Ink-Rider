@@ -15,8 +15,8 @@ import { flags, poleDist2, type Checkpoint } from '../track/flags';
 import { trackBounds, type Bounds } from '../track/track';
 import { applyFx, clearFx, controlsFor, hasFx, mayJump } from './effects';
 import { prepareStep } from './hazards';
-import { clearWeapons, tickWeapons, useItem } from './items';
-import { checkTouches, resetPickups } from './pickups';
+import { clearWeapons, tickWeapons, touchBombs, useItem } from './items';
+import { checkTouches, resetPickups, setHeld } from './pickups';
 import { updateRideUi } from '../ui/rideUi';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -94,10 +94,12 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false): void
     game.ride = createRide(v, flags.start, !!paused, crashes);
     game.reached.clear();
   }
-  // A parked spawn is a new start (a round, a phase, a screen): empty hands, every pickup back, nothing in flight.
+  // A parked spawn is a new start (a round, a phase, a screen): every pickup
+  // back, nothing in flight. Hands empty too in free draw; a versus item
+  // carries over from round to round (modes empty hands when a game ends).
   clearFx();
   game.jumpAt = 0;
-  if (paused) { resetPickups(); clearWeapons(); }
+  if (paused) { resetPickups(); clearWeapons(); if (rules.ride === 'free') setHeld(null); }
   // Racing: the clock is the race's, from the moment it went, respawns or not.
   if (rules.raceStart !== null) game.ride.t = Math.max(0, (performance.now() - rules.raceStart) / 1000);
   game.finished = false;
@@ -272,6 +274,7 @@ export function simulate(dt: number): number {
     tryJump(ride);
     step(ride, controlsFor(ride, game.keys), onHit);
     checkTouches(ride); // pickups, mines
+    touchBombs(ride, game.finished);
     recordSkin(ride);
     checkFlags(ride);
     acc -= DT;

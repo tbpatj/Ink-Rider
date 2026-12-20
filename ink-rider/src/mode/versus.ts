@@ -19,6 +19,8 @@
 // maps are put down by every player, never sent (a late joiner fetches it too);
 // a custom map's lines turn into map lines that nobody's ink can touch.
 import { game, spawn } from '../game/ride';
+import { hands, setHeld } from '../game/pickups';
+import { ITEM_IDS, ITEMS, type ItemId } from '../track/pickups';
 import { MAP_OWNER } from '../config';
 import { builtinAsMap, builtinById } from '../maps';
 import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
@@ -41,13 +43,24 @@ import { INK_EPS, setRules, type BannerKind, type InkBudget, type Rules } from '
  * a line type (everything you draw or replace this round is that type) or an
  * object (you put it down instead of drawing; that counts as Ready).
  */
+/**
+ * What the item button gave: lines of one type to draw with, an object to
+ * put down, or a usable item straight into your hands (you're then ready, and
+ * it's yours until you use it, round after round).
+ */
+export type VsGrant = { kind: 'line'; t: LineTypeId } | { kind: 'obj'; k: ObjKind } | { kind: 'use'; i: ItemId };
+
 export interface VsItem {
   round: number;
-  line: LineTypeId | null;
-  obj: ObjKind | null;
-  /** The object is down. */
+  grant: VsGrant;
+  /** Done with: the object is down, or the item is in your hands. */
   placed: boolean;
 }
+
+/** The grant's line type, object kind or usable item, if it is one. */
+export const grantLine = (it: VsItem | null): LineTypeId | null => (it?.grant.kind === 'line' ? it.grant.t : null);
+export const grantObj = (it: VsItem | null): ObjKind | null => (it?.grant.kind === 'obj' ? it.grant.k : null);
+export const grantUse = (it: VsItem | null): ItemId | null => (it?.grant.kind === 'use' ? it.grant.i : null);
 
 /**
  * A special line costs ink: with a line item the round's ink bar is this
@@ -58,12 +71,16 @@ const LINE_ITEM_INK: Partial<Record<LineTypeId, number>> = { b: 0.25, o: 0.25, g
 /** How likely the item button gives each line type (objects and pickups have theirs in OBJ_INFO). */
 const LINE_WEIGHTS: Partial<Record<LineTypeId, number>> = { b: 1, k: 1, g: 0.7, o: 1, h: 1, t: 1 };
 
-/** What the item button can give now, and how likely each is: whatever the match hasn't switched off. */
-function itemTable(): [LineTypeId | ObjKind, 'line' | 'obj', number][] {
+/**
+ * What the item button can give now, and how likely each is: whatever the
+ * match hasn't switched off, and a usable item only with empty hands.
+ */
+function itemTable(): [VsGrant, number][] {
   const c = vs.opts;
   return [
-    ...(Object.entries(LINE_WEIGHTS) as [LineTypeId, number][]).filter(([t]) => lineOn(t, c)).map(([t, w]): [LineTypeId, 'line', number] => [t, 'line', w]),
-    ...OBJ_KINDS.filter((k) => OBJ_INFO[k].weight > 0 && objOn(k, c)).map((k): [ObjKind, 'obj', number] => [k, 'obj', OBJ_INFO[k].weight]),
+    ...(Object.entries(LINE_WEIGHTS) as [LineTypeId, number][]).filter(([t]) => lineOn(t, c)).map(([t, w]): [VsGrant, number] => [{ kind: 'line', t }, w]),
+    ...OBJ_KINDS.filter((k) => OBJ_INFO[k].weight > 0 && objOn(k, c)).map((k): [VsGrant, number] => [{ kind: 'obj', k }, OBJ_INFO[k].weight]),
+    ...(hands.held ? [] : ITEM_IDS.filter((i) => ITEMS[i].give > 0 && objOn(`i-${i}`, c)).map((i): [VsGrant, number] => [{ kind: 'use', i }, ITEMS[i].give])),
   ];
 }
 
@@ -234,7 +251,8 @@ export function applyVs(d: Record<string, unknown>): void {
   if (!PHASES.includes(ph) || !Number.isInteger(r) || r < 1) return;
   const now = performance.now();
   const wasOn = vs.on;
-  if (!wasOn || r < vs.round) vs.item = null; // a new match: last match's item is no use
+  // A new match: last match's item is no use, and nothing carries over in your hands.
+  if (!wasOn || r < vs.round || (vs.phase === 'final' && ph !== 'final')) { vs.item = null; setHeld(null); }
   // Joining a match under way: the host sends the lines drawn so far, we put the map down ourselves.
   const joining = !wasOn && !!d.j;
   vs.on = true;
@@ -353,7 +371,8 @@ function mapArrived(fresh: boolean): void {
 
 const mapReady = (): boolean => vs.mapLoad === 'ok';
 
-const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, killY: killY(), banner });
+/** Every versus phase. Pickups never come back within a round: each is there once a round, for each rider. */
+const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, killY: killY(), banner, respawn: null });
 
 /** No drawing or objects this close to the start or the finish while drawing: a clear run-up, a clean finish. */
 const KEEP_CLEAR = 150;
@@ -371,8 +390,10 @@ function drawingRules(): Partial<Rules> {
   // The objects run from the round's start (worked out from the shared deadline), as they will from "go".
   const clock = vs.deadline - FLYOVER_MS - vs.opts.drawS * 1000;
   const r: Partial<Rules> = { ...baseRules(), draw: me && mapReady(), ride: 'off', ink: me ? vs.ink : null, onInkOut: sendReady, clock, keepClear: KEEP_CLEAR };
-  if (it?.line) r.forceType = it.line;
-  if (it?.obj) { r.draw = false; r.place = it.placed ? null : it.obj; r.onPlace = onPlaced; }
+  const g = it?.grant;
+  if (g?.kind === 'line') r.forceType = g.t;
+  if (g?.kind === 'obj') { r.draw = false; r.place = it!.placed ? null : g.k; r.onPlace = onPlaced; }
+  if (g?.kind === 'use') r.draw = false; // in your hands: nothing to draw, you're ready
   // While the camera flies over the course (or the map is still coming), nothing yet.
   if (fly || !mapReady()) { r.draw = false; r.place = null; }
   return r;
@@ -387,16 +408,22 @@ export function rollItem(): void {
   if (!canRoll()) return;
   const table = itemTable();
   if (!table.length) { toast('Every item is switched off for this match'); return; }
-  let w = Math.random() * table.reduce((a, e) => a + e[2], 0);
-  const [pick, kind] = table.find((e) => (w -= e[2]) < 0) ?? table[0];
-  vs.item = { round: vs.round, line: kind === 'line' ? (pick as LineTypeId) : null, obj: kind === 'obj' ? (pick as ObjKind) : null, placed: false };
-  if (kind === 'line') {
+  let w = Math.random() * table.reduce((a, e) => a + e[1], 0);
+  const [grant] = table.find((e) => (w -= e[1]) < 0) ?? table[0];
+  vs.item = { round: vs.round, grant, placed: grant.kind === 'use' };
+  if (grant.kind === 'line') {
     // Special lines come with less ink: the bar shrinks to its share (it was untouched, so it is full).
-    const max = Math.round(vs.opts.ink * (LINE_ITEM_INK[pick as LineTypeId] ?? 0.5));
+    const max = Math.round(vs.opts.ink * (LINE_ITEM_INK[grant.t] ?? 0.5));
     vs.ink = { max, left: max };
+    toast(`You got ${LINE_TYPES[grant.t].name} lines, with ${vs.ink.max} ink: everything you draw this round`);
+  } else if (grant.kind === 'obj') toast(`You got a ${OBJ_INFO[grant.k].name}! ${OBJ_INFO[grant.k].how}`);
+  else {
+    // Straight into your hands, to use when the race starts (or a later one): that's your turn this round.
+    setHeld(grant.i);
+    toast(`You got a ${ITEMS[grant.i].glyph} ${ITEMS[grant.i].name}! It's yours to use in the race (E, or tap)`);
   }
-  toast(kind === 'line' ? `You got ${LINE_TYPES[pick as LineTypeId].name} lines, with ${vs.ink.max} ink: everything you draw this round` : `You got a ${OBJ_INFO[pick as ObjKind].name}! ${OBJ_INFO[pick as ObjKind].how}`);
   setRules(drawingRules());
+  if (grant.kind === 'use') sendReady();
   vsEvents.changed();
 }
 

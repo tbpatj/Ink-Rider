@@ -5,7 +5,7 @@ import { $ } from '../dom';
 import { INK_EPS } from '../mode/rules';
 import { go } from '../mode/menu';
 import {
-  active, amDone, canRoll, endRound, everyonePresent, myItem, resultsSkipKey, rollItem, finishers, giveUp, inRound, isHost, phaseLeft, sendReady, spectating, startMatch, vs, watchable,
+  active, amDone, canRoll, endRound, everyonePresent, grantLine, grantObj, grantUse, myItem, resultsSkipKey, rollItem, finishers, giveUp, inRound, isHost, phaseLeft, sendReady, spectating, startMatch, vs, watchable,
 } from '../mode/versus';
 import { coarsePointer } from '../dom';
 import { skipVoters, voteSkip } from '../net/skipVote';
@@ -14,6 +14,7 @@ import { nameOf, room } from '../state';
 import { colorOf } from '../util/color';
 import { LINE_TYPES } from '../track/lineTypes';
 import { OBJ_INFO } from '../track/objects';
+import { ITEMS } from '../track/pickups';
 import { objIconHtml } from './icons';
 import { initActs, setInfo, syncActs } from './hudActs';
 
@@ -145,26 +146,32 @@ let itemKey = '';
 
 /** The mystery item button, the chip for a line item, the bar for an object item. */
 function syncItem(): void {
-  const it = myItem(), roll = canRoll();
-  const key = `${roll}|${it?.round}|${it?.line}|${it?.obj}|${it?.placed}|${vs.ready.size}|${vs.players.size}`;
+  const it = myItem(), roll = canRoll(), line = grantLine(it), obj = grantObj(it), use = grantUse(it);
+  const key = `${roll}|${it?.round}|${line}|${obj}|${use}|${it?.placed}|${vs.ready.size}|${vs.players.size}`;
   if (key === itemKey) return;
   itemKey = key;
   $('vsItem').hidden = !roll;
   const chip = $('vsItemChip');
-  chip.hidden = !it?.line;
-  if (it?.line) {
-    const T = LINE_TYPES[it.line];
+  chip.hidden = !line;
+  if (line) {
+    const T = LINE_TYPES[line];
     chip.style.setProperty('--lt', T.color);
     chip.textContent = `${T.name} lines`;
     chip.title = T.tip;
   }
-  if (it?.obj) {
-    const info = OBJ_INFO[it.obj];
+  const waiting = [...vs.players].filter((id) => !vs.ready.has(id)).length;
+  if (obj) {
+    const info = OBJ_INFO[obj];
     $('placeIcon').innerHTML = objIconHtml(info);
     $('placeName').textContent = info.name;
-    const waiting = [...vs.players].filter((id) => !vs.ready.has(id)).length;
-    $('placeHow').textContent = it.placed ? `Down! Waiting for ${waiting} more…` : `${info.how}. Not near the start or the finish.`;
-    $('placeBar').classList.toggle('done', it.placed);
+    $('placeHow').textContent = it!.placed ? `Down! Waiting for ${waiting} more…` : `${info.how}. Not near the start or the finish.`;
+    $('placeBar').classList.toggle('done', it!.placed);
+  } else if (use) {
+    // In your hands for the race: nothing to do now.
+    $('placeIcon').innerHTML = `<i class="glyph" aria-hidden="true">${ITEMS[use].glyph}</i>`;
+    $('placeName').textContent = `${ITEMS[use].name}: yours for the race`;
+    $('placeHow').textContent = `${ITEMS[use].tip}. Use it with E or a tap once you ride. Waiting for ${waiting} more…`;
+    $('placeBar').classList.add('done');
   }
 }
 

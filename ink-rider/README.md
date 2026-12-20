@@ -21,6 +21,12 @@ jump) are picked up and used with E, a click or a tap. The host can switch
 off usable items, or any line type, object or pickup, for a race or versus
 match (Settings → Choose what's in play).
 
+A map can say how long a taken pickup takes to come back: `"o": {"respawn": 20}`
+in its `flags` (seconds; `null` for never; left out, 8 s). A game mode can
+override it: in versus a pickup is there once per round. Versus's item button
+can also hand you a usable item outright: you're ready for the round, and it
+stays in your hands, round after round, until you use it.
+
 The source is TypeScript in `src/`. [Vite](https://vite.dev) with
 [`vite-plugin-singlefile`](https://github.com/richardtallent/vite-plugin-singlefile)
 builds it into one self-contained `dist/index.html` (all JS and CSS inlined),

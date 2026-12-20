@@ -200,10 +200,21 @@ Not adopted: restricting `erase` to the author (versus deliberately lets anyone 
     hides what the match switched off.
   - On a sled (no steering) the touch controls show just the jump button.
   - A mine that goes off is hidden, not removed: for the rest of a race or
-    versus match (`goneObjs`, carried as `g`), or for RESPAWN_MS in free
+    versus match (`goneObjs`, carried as `g`), or for respawnMs() in free
     draw. So a custom versus map, or a free-draw track, has its mines back
     afterwards.
   - Claims about others are checked against the sender's last pose: `boom`
     (a mine near them), `hit` (a bolt's path near them) and `bboom` (a bomb
     near them). A `load`'s objects count against a budget of a map's worth
     from its `first` chunk.
+  - Pickup respawn is a track setting (`flags.o.respawn`, seconds or null)
+    that a mode can override (`rules.respawn`); versus sets null, so each
+    pickup is there once a round. Mines in free draw follow it too.
+  - Versus's item button grants one of three things (`VsGrant`): lines, an
+    object to place, or a usable item straight into your hands (you're
+    ready). Held items carry over rounds; hands empty on a new screen, match
+    or race.
+  - Ferris and slot wheels turn clockwise when dragged out to the right (or
+    tapped), anticlockwise when dragged left. Slot notches are 72 px or a
+    third of the radius.
+  - A crash from a blast throws the rider harder than the vehicle, so they part.

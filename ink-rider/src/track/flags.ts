@@ -1,6 +1,7 @@
 // Flags on the track: one start, any number of checkpoints, one finish (or
-// none). Everyone in the room shares them; any change sends the whole set,
-// which is small. A flag's position is the foot of its pole.
+// none), and the track's own settings (TrackOpts) that go with them. Everyone
+// in the room shares them; any change sends the whole set, which is small, and
+// a map file keeps them in its "flags". A flag's position is the foot of its pole.
 import { START } from '../config';
 import { r1, type Vec } from '../util/math';
 
@@ -10,10 +11,24 @@ export interface Checkpoint extends Vec {
   id: string;
 }
 
+/**
+ * A track's settings, set by its map file. Left out: the game's default.
+ * A game mode may override them (mode/rules.ts).
+ */
+export interface TrackOpts {
+  /** Seconds until a pickup someone took (or a mine that went off) is back; null: never. */
+  respawn?: number | null;
+}
+
+/** Shortest and longest respawn a map may ask for, in seconds (sooner, and one you sit on would be taken every step). */
+const MIN_RESPAWN = 1;
+const MAX_RESPAWN = 600;
+
 export const flags = {
   start: { x: START.x, y: START.y } as Vec,
   cps: [] as Checkpoint[],
   finish: null as Vec | null,
+  opts: {} as TrackOpts,
 };
 
 /** Most checkpoints a track may hold. */
@@ -22,18 +37,29 @@ export const MAX_CPS = 200;
 /** Height of a flag's pole, for drawing and for riding through it. */
 export const POLE = 40;
 
-/** On the wire: {s:[x,y], c:[[id,x,y],...], f:[x,y] or null}. */
+/** On the wire: {s:[x,y], c:[[id,x,y],...], f:[x,y] or null, o?: TrackOpts}. */
 export type FlagsWire = {
   s: [number, number];
   c: [string, number, number][];
   f: [number, number] | null;
+  o?: TrackOpts;
 };
 
 export const flagsWire = (): FlagsWire => ({
   s: [flags.start.x, flags.start.y],
   c: flags.cps.map((c) => [c.id, c.x, c.y]),
   f: flags.finish ? [flags.finish.x, flags.finish.y] : null,
+  ...(Object.keys(flags.opts).length ? { o: flags.opts } : {}),
 });
+
+/** Track settings from the wire or a map file, checked: anything odd is left out (the default). */
+export function sanitizeTrackOpts(x: unknown): TrackOpts {
+  const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+  const out: TrackOpts = {};
+  if (o.respawn === null || o.respawn === false) out.respawn = null;
+  else if (typeof o.respawn === 'number' && Number.isFinite(o.respawn)) out.respawn = Math.max(MIN_RESPAWN, Math.min(MAX_RESPAWN, o.respawn));
+  return out;
+}
 
 /** The room message carrying every flag. */
 export const flagsMsg = (): { k: 'flags' } & FlagsWire => ({ k: 'flags', ...flagsWire() });
@@ -56,6 +82,7 @@ export function applyFlags(d: unknown): boolean {
   flags.start = start;
   flags.cps = cps;
   flags.finish = w.f ? point(w.f) : null;
+  flags.opts = sanitizeTrackOpts(w.o);
   return true;
 }
 
@@ -63,6 +90,7 @@ export function resetFlags(): void {
   flags.start = { x: START.x, y: START.y };
   flags.cps = [];
   flags.finish = null;
+  flags.opts = {};
 }
 
 /** Distance squared from p to a flag's pole standing at f. */
