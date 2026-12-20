@@ -11,17 +11,24 @@ export const BLAST_MS = 550;
 
 export const blasts: Blast[] = [];
 
-/** A blast here; `send`: tell everyone. */
-export function addBlast(x: number, y: number, r: number, send = false): void {
+/**
+ * Told when someone else's blast was one of the missiles (its key,
+ * "launcher:k:j"): game/hazards.ts sets it, so that missile stops flying for us too.
+ */
+export const missileBlasts = { on: (_key: string): void => {} };
+
+/** A blast here; `send`: tell everyone. `missile`: the missile it was, if one. */
+export function addBlast(x: number, y: number, r: number, send = false, missile?: string): void {
   blasts.push({ x, y, r, t0: performance.now() });
   if (blasts.length > 40) blasts.shift();
-  if (send) gameMsg({ k: 'blast', x: r1(x), y: r1(y), r: Math.round(r) });
+  if (send) gameMsg(missile ? { k: 'blast', x: r1(x), y: r1(y), r: Math.round(r), m: missile } : { k: 'blast', x: r1(x), y: r1(y), r: Math.round(r) });
 }
 
 /** Someone else's blast. */
 export function onBlastMsg(d: Record<string, unknown>): void {
   const { x, y, r } = d;
   if (typeof x === 'number' && typeof y === 'number' && typeof r === 'number' && [x, y, r].every(Number.isFinite) && Math.abs(x) < 1e6 && Math.abs(y) < 1e6) addBlast(x, y, Math.min(300, Math.max(10, r)));
+  if (typeof d.m === 'string' && d.m.length <= 80) missileBlasts.on(d.m);
 }
 
 /** Drop the ones that have faded. */

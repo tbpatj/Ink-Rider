@@ -84,7 +84,8 @@ export const SWING_W = 130;
 export const SWING_AMP = 0.9;
 export const FERRIS_N = 6;
 export const FERRIS_SPIN = 0.35;
-export const GONDOLA_W = 74;
+/** Gondola floor width: neighbours level with each other on the smallest wheel stay 120 px apart, so this leaves a gap. */
+export const GONDOLA_W = 108;
 /** How far a gondola's floor hangs under its spoke. */
 export const GONDOLA_DROP = 30;
 export const SLOT_N = 4;

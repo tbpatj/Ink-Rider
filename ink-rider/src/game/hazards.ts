@@ -18,7 +18,7 @@
 import { rules } from '../mode/rules';
 import { BALL, centre, DISC, movers, SEG, type Mover, type Ride } from '../physics/body';
 import { DT, G } from '../physics/constants';
-import { objOn, rideType } from '../track/content';
+import { contentVersion, objOn, rideType } from '../track/content';
 import {
   BALL_LIFE, BALL_R, FERRIS_N, fireTime, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, LAUNCH_EVERY, LAUNCH_SPEED, launchDir, MISSILE_EVERY,
   MISSILE_R, MISSILE_RANGE, MISSILE_SPEED, missileTime, muzzle, OBJ_INFO, objs, objVersion, pendAt, PEND_R, PLAT_LEN, PLAT_TH, platAt,
@@ -26,7 +26,7 @@ import {
 } from '../track/objects';
 import { closestOnSeg, near, rayToLine, segVersion, trackBounds, type Seg } from '../track/track';
 import type { Vec } from '../util/math';
-import { addBlast } from './blasts';
+import { addBlast, missileBlasts } from './blasts';
 import { hurt } from './effects';
 
 /** τ from the scene's clock: the race's time since go, or the wall clock. */
@@ -59,10 +59,104 @@ export function drawTau(alpha: number, b: Ride | null): number {
 
 const solid = (s: Seg): boolean => rideType(s.type) !== 's';
 
+// ---- What balls and missiles hit
+
+/** Is (x, y) within r of the segment a-b? */
+function segNear(x: number, y: number, ax: number, ay: number, bx: number, by: number, r: number): boolean {
+  const ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
+  let u = l2 ? ((x - ax) * ex + (y - ay) * ey) / l2 : 0;
+  u = u < 0 ? 0 : u > 1 ? 1 : u;
+  const dx = x - ax - ex * u, dy = y - ay - ey * u;
+  return dx * dx + dy * dy < r * r;
+}
+
+/** Kinds whose moving parts stop balls and missiles. */
+const HITTABLE = new Set<string>(['plat', 'swing', 'gate', 'pend', 'ferris', 'slot']);
+
+/** An object balls and missiles can hit, with a circle round everywhere its parts reach. */
+interface Hittable { o: Obj; r2: number }
+let hitList: Hittable[] = [];
+let hitObj = -1, hitContent = -1;
+
+/** The objects in play that balls and missiles can hit: worked out again when objects or filters change. */
+function hittables(): Hittable[] {
+  if (hitObj === objVersion && hitContent === contentVersion) return hitList;
+  hitObj = objVersion; hitContent = contentVersion;
+  hitList = [];
+  for (const o of objs.values()) {
+    if (!HITTABLE.has(o.kind) || !objOn(o.kind)) continue;
+    let r: number;
+    if (o.kind === 'ferris') r = wheelR(o) + GONDOLA_DROP + GONDOLA_W / 2 + PLAT_TH;
+    else if (o.kind === 'slot') r = wheelR(o);
+    else {
+      // Round the hub (a): b and every point the editor says it reaches, plus its thickness.
+      r = Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
+      for (const q of OBJ_INFO[o.kind].reach(o)) r = Math.max(r, Math.hypot(q.x - o.x1, q.y - o.y1));
+      r += Math.max(PEND_R, PLAT_TH) + 4;
+    }
+    hitList.push({ o, r2: r * r });
+  }
+  return hitList;
+}
+
+/**
+ * Does something of radius r at (x, y) at τ = t touch an object's moving
+ * part: a platform, a swing, a gate, a pendulum, a gondola or a slot wheel?
+ * Missiles burst on them and tennis balls pop.
+ */
+function hitsObject(x: number, y: number, r: number, t: number): boolean {
+  for (const { o, r2 } of hittables()) {
+    const dx = x - o.x1, dy = y - o.y1;
+    if (dx * dx + dy * dy > r2 + r * (2 * Math.sqrt(r2) + r)) continue; // outside its reach, grown by r
+    switch (o.kind) {
+      case 'plat': case 'swing': {
+        const c = o.kind === 'plat' ? platAt(o, t) : swingAt(o, t), w = o.kind === 'plat' ? PLAT_LEN : SWING_W;
+        if (segNear(x, y, c.x - w / 2, c.y, c.x + w / 2, c.y, r + PLAT_TH)) return true;
+        break;
+      }
+      case 'gate': { const g = gateBar(o, t); if (segNear(x, y, g[0], g[1], g[2], g[3], r + 4)) return true; break; }
+      case 'pend': { const c = pendAt(o, t); if ((x - c.x) ** 2 + (y - c.y) ** 2 < (r + PEND_R) ** 2) return true; break; }
+      case 'ferris': {
+        for (let i = 0; i < FERRIS_N; i++) {
+          const h = gondolaHook(o, t, i), gy = h.y + GONDOLA_DROP;
+          if (segNear(x, y, h.x - GONDOLA_W / 2, gy, h.x + GONDOLA_W / 2, gy, r + PLAT_TH)) return true;
+        }
+        break;
+      }
+      case 'slot': {
+        // As the physics sees it (discDist): the disc, less its notches.
+        const R = wheelR(o), cl = Math.hypot(dx, dy);
+        let d = cl - R;
+        if (d >= r) break;
+        const a0 = wheelAngle(o, t), nr = slotNotch(o);
+        for (let i = 0; i < SLOT_N; i++) {
+          const a = a0 + (i * Math.PI * 2) / SLOT_N;
+          d = Math.max(d, nr - Math.hypot(o.x1 + Math.cos(a) * R - x, o.y1 + Math.sin(a) * R - y));
+        }
+        if (d < r) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Call fn at points along the move from (px, py) to (x, y), the last at (x, y),
+ * no more than a ball's radius apart, until it returns true: so a fast ball
+ * can't step over something thin. Returns whether fn did.
+ */
+function along(px: number, py: number, x: number, y: number, fn: (x: number, y: number) => boolean): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / BALL_R));
+  for (let s = 1; s <= n; s++) if (fn(px + ((x - px) * s) / n, py + ((y - py) * s) / n)) return true;
+  return false;
+}
+
 // ---- Ball paths
 
 interface Path {
   seg: number;
+  content: number;
   obj: Obj;
   /** x, y per physics step from launch. */
   xy: Float32Array;
@@ -73,24 +167,52 @@ const MAX_STEPS = Math.round(BALL_LIFE / DT);
 
 function pathOf(o: Obj): Path {
   const had = paths.get(o.id);
-  if (had && had.seg === segVersion && had.obj === o) return had;
+  if (had && had.seg === segVersion && had.content === contentVersion && had.obj === o) return had;
   const xy = new Float32Array(MAX_STEPS * 2), d = launchDir(o), m = muzzle(o), B = trackBounds();
   let x = m.x, y = m.y, vx = d.x * LAUNCH_SPEED * DT, vy = d.y * LAUNCH_SPEED * DT, n = 0;
   for (; n < MAX_STEPS; n++) {
     xy[n * 2] = x; xy[n * 2 + 1] = y;
     vy += G * DT * DT;
+    const px = x, py = y;
     x += vx; y += vy;
-    let hit = false;
-    near(x, y, BALL_R, (s) => {
-      if (hit || !solid(s)) return;
-      const [qx, qy] = closestOnSeg(x, y, s);
-      hit = (qx - x) ** 2 + (qy - y) ** 2 < BALL_R * BALL_R;
+    // Checked along the move, so a fast ball doesn't step over a line.
+    const hit = along(px, py, x, y, (cx, cy) => {
+      let on = false;
+      near(cx, cy, BALL_R, (s) => {
+        if (on || !solid(s)) return;
+        const [qx, qy] = closestOnSeg(cx, cy, s);
+        on = (qx - cx) ** 2 + (qy - cy) ** 2 < BALL_R * BALL_R;
+      });
+      return on;
     });
     if (hit || y > B.y1 + 800) { n++; break; }
   }
-  const p = { seg: segVersion, obj: o, xy, n };
+  const p = { seg: segVersion, content: contentVersion, obj: o, xy, n };
   paths.set(o.id, p);
   return p;
+}
+
+/**
+ * How many steps of the path ball k of launcher o flies before it pops on an
+ * object it meets (or the whole path, to its line). Found once per ball and
+ * kept until the lines or objects change.
+ */
+const ballEnds = new Map<string, { o: Obj; seg: number; obj: number; content: number; born: number; n: number }>();
+function ballEnd(o: Obj, p: Path, k: number): number {
+  const key = `${o.id}:${k}`, had = ballEnds.get(key);
+  if (had && had.o === o && had.seg === segVersion && had.obj === objVersion && had.content === contentVersion) return had.n;
+  const born = fireTime(k);
+  let n = p.n;
+  if (hittables().length) {
+    for (let i = 0; i < p.n; i++) {
+      const x = p.xy[i * 2], y = p.xy[i * 2 + 1], t = born + i * DT;
+      const px = i ? p.xy[i * 2 - 2] : x, py = i ? p.xy[i * 2 - 1] : y;
+      if (along(px, py, x, y, (cx, cy) => hitsObject(cx, cy, BALL_R, t))) { n = i + 1; break; }
+    }
+  }
+  if (ballEnds.size > 2000) ballEnds.clear(); // nobody riding prunes them
+  ballEnds.set(key, { o, seg: segVersion, obj: objVersion, content: contentVersion, born, n });
+  return n;
 }
 
 /**
@@ -102,7 +224,7 @@ export function eachBall(o: Obj, t: number, fn: (k: number, x: number, y: number
   const k0 = Math.max(0, Math.ceil((t - life - fireTime(0)) / LAUNCH_EVERY)), k1 = Math.floor((t - fireTime(0)) / LAUNCH_EVERY);
   for (let k = k0; k <= k1; k++) {
     const f = (t - fireTime(k)) / DT, i = Math.floor(f);
-    if (i < 0 || i >= p.n - 1) continue;
+    if (i < 0 || i >= Math.min(p.n, ballEnd(o, p, k)) - 1) continue;
     const a = f - i, ax = p.xy[i * 2], ay = p.xy[i * 2 + 1], bx = p.xy[i * 2 + 2], by = p.xy[i * 2 + 3];
     fn(k, ax + (bx - ax) * a, ay + (by - ay) * a, bx - ax, by - ay);
   }
@@ -121,14 +243,35 @@ const MISSILE_LIFE = 3.5;
 const MISSILE_POWER = 1000;
 
 /** How far a launcher's missiles fly straight before they burst (on a line, or at their range). */
-const ranges = new Map<string, { seg: number; obj: Obj; r: number }>();
+const ranges = new Map<string, { seg: number; content: number; obj: Obj; r: number }>();
 function rangeOf(o: Obj): number {
   const had = ranges.get(o.id);
-  if (had && had.seg === segVersion && had.obj === o) return had.r;
+  if (had && had.seg === segVersion && had.content === contentVersion && had.obj === o) return had.r;
   const m = muzzle(o), d = launchDir(o);
   const r = rayToLine(m.x, m.y, d.x, d.y, MISSILE_RANGE, solid);
-  ranges.set(o.id, { seg: segVersion, obj: o, r });
+  ranges.set(o.id, { seg: segVersion, content: contentVersion, obj: o, r });
   return r;
+}
+
+/**
+ * How long straight missile k:j of launcher o flies before it bursts: on a
+ * line (at range), or sooner on an object it meets on the way. The objects
+ * move with τ, so this is found once per missile by stepping its flight, and
+ * kept until the lines or objects change.
+ */
+const flights = new Map<string, { o: Obj; seg: number; obj: number; content: number; born: number; life: number }>();
+const FLIGHT_STEP = 2 * DT;
+function flightOf(o: Obj, k: number, j: number): number {
+  const key = `${o.id}:${k}:${j}`, had = flights.get(key);
+  if (had && had.o === o && had.seg === segVersion && had.obj === objVersion && had.content === contentVersion) return had.life;
+  const m = muzzle(o), d = launchDir(o), born = missileTime(k, j), range = rangeOf(o) / MISSILE_SPEED;
+  let life = range;
+  if (hittables().length) for (let a = 0; a < range; a += FLIGHT_STEP) {
+    if (hitsObject(m.x + d.x * MISSILE_SPEED * a, m.y + d.y * MISSILE_SPEED * a, MISSILE_R, born + a)) { life = a; break; }
+  }
+  if (flights.size > 2000) flights.clear(); // nobody riding prunes them
+  flights.set(key, { o, seg: segVersion, obj: objVersion, content: contentVersion, born, life });
+  return life;
 }
 
 /**
@@ -140,12 +283,21 @@ interface Homing { x: number; y: number; vx: number; vy: number; age: number; de
 const homing = new Map<string, Homing>();
 
 /**
- * Forget missiles long over, or not launched yet on this clock (τ starts
- * again with each race and round): each step. With no τ, all of them.
+ * Forget missiles (and where balls pop) long over, or not launched yet on
+ * this clock (τ starts again with each race and round): each step. With no τ, all of them.
  */
 export function pruneMissiles(t?: number): void {
-  if (t === undefined) { homing.clear(); return; }
+  if (t === undefined) {
+    homing.clear(); flights.clear(); ballEnds.clear(); shown.clear();
+    // Bursts that just went off were shown already: don't show them again.
+    const now = sceneTau();
+    for (const o of objs.values()) if (o.kind === 'missile') eachBurst(o, now, (key, born) => markShown(key, born));
+    return;
+  }
   for (const [key, h] of homing) if (t - h.born > MISSILE_LIFE + 1 || h.born > t + 1) homing.delete(key);
+  for (const [key, f] of flights) if (t - f.born > MISSILE_LIFE + 1 || f.born > t + MISSILE_EVERY + 1) flights.delete(key);
+  for (const [key, b] of shown) if (t - b > MISSILE_LIFE + 1 || b > t + MISSILE_EVERY + 1) shown.delete(key);
+  for (const [key, e] of ballEnds) if (t - e.born > BALL_LIFE + 1 || e.born > t + LAUNCH_EVERY + 1) ballEnds.delete(key);
 }
 
 /**
@@ -153,33 +305,81 @@ export function pruneMissiles(t?: number): void {
  * points. Ours (homing on `b`) where they've locked on, else straight.
  */
 export function eachMissile(o: Obj, t: number, b: Ride | null, fn: (x: number, y: number, ang: number) => void): void {
-  const mine = b ? homing : undefined, range = rangeOf(o), m = muzzle(o), d = launchDir(o), life = range / MISSILE_SPEED;
+  const mine = b ? homing : undefined, m = muzzle(o), d = launchDir(o);
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const h = mine?.get(`${o.id}:${k}:${j}`);
     if (h) { if (!h.dead) fn(h.x, h.y, Math.atan2(h.vy, h.vx)); continue; }
+    if (shown.has(`${o.id}:${k}:${j}`)) continue; // burst already (on someone else)
     const age = t - missileTime(k, j);
-    if (age < 0 || age > life) continue;
+    if (age < 0 || age > flightOf(o, k, j)) continue;
     fn(m.x + d.x * MISSILE_SPEED * age, m.y + d.y * MISSILE_SPEED * age, Math.atan2(d.y, d.x));
+  }
+}
+
+/**
+ * Missiles whose burst has been shown: "launcher:k:j" → launch time. Ours
+ * where their straight flight ended, and ones someone else said hit them
+ * (those stop flying for us then and there).
+ */
+const shown = new Map<string, number>();
+const MAX_SHOWN = 2000;
+function markShown(key: string, born: number): void {
+  if (shown.size >= MAX_SHOWN) shown.delete(shown.keys().next().value!); // the oldest
+  shown.set(key, born);
+}
+missileBlasts.on = (key) => {
+  const j = key.lastIndexOf(':'), i = key.lastIndexOf(':', j - 1);
+  const k = Number(key.slice(i + 1, j)), jj = Number(key.slice(j + 1));
+  if (i < 0 || !Number.isInteger(k) || k < 0 || (jj !== 0 && jj !== 1)) return;
+  markShown(key, missileTime(k, jj));
+};
+/** A burst older than this, s, is not shown (it went off before we looked). */
+const SHOW_LATE = 0.25;
+
+/**
+ * Show a blast where each of launcher o's straight missiles ends its flight,
+ * once: on a line, on an object, or at the end of its range. Called as they
+ * are drawn, so everyone sees them whether or not they ride. Missiles homing
+ * on our ride burst in stepMissiles instead.
+ */
+export function showMissileBursts(o: Obj, t: number): void {
+  if (objs.get(o.id) !== o) return; // the one being placed
+  const m = muzzle(o), d = launchDir(o);
+  eachBurst(o, t, (key, born, life) => {
+    markShown(key, born);
+    addBlast(m.x + d.x * MISSILE_SPEED * life, m.y + d.y * MISSILE_SPEED * life, 40);
+  });
+}
+
+/** Each of launcher o's straight missiles that ended its flight in the last SHOW_LATE before τ, not shown yet. */
+function eachBurst(o: Obj, t: number, fn: (key: string, born: number, life: number) => void): void {
+  const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - SHOW_LATE - missileTime(0, 1)) / MISSILE_EVERY));
+  for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
+    const key = `${o.id}:${k}:${j}`;
+    if (homing.has(key) || shown.has(key)) continue;
+    const born = missileTime(k, j), age = t - born, life = flightOf(o, k, j);
+    if (age > life && age <= life + SHOW_LATE) fn(key, born, life);
   }
 }
 
 /** Step launcher o's missiles for our ride b, to τ = t: lock on, home in, hit. */
 function stepMissiles(o: Obj, t: number, b: Ride): void {
   const mine = homing;
-  const range = rangeOf(o), m = muzzle(o), d = launchDir(o), life = range / MISSILE_SPEED, c = centre(b.pts);
+  const m = muzzle(o), d = launchDir(o), c = centre(b.pts);
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
   const hits = (x: number, y: number): boolean => b.pts.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < (p.r + MISSILE_R) ** 2);
-  const boom = (h: Homing | null, x: number, y: number, onUs: boolean): void => {
+  const boom = (h: Homing | null, x: number, y: number, onUs: boolean, key?: string): void => {
     if (h) h.dead = true;
-    addBlast(x, y, 50, onUs);
+    addBlast(x, y, 50, onUs, key); // on us: everyone is told which missile, so it stops flying for them
     if (onUs) hurt(b, { crash: true, from: { x, y }, power: MISSILE_POWER });
   };
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const key = `${o.id}:${k}:${j}`;
     let h = mine.get(key);
     if (!h) {
-      const age = t - missileTime(k, j);
+      if (shown.has(key)) continue;
+      const age = t - missileTime(k, j), life = flightOf(o, k, j);
       if (age < 0 || age > life) continue;
       const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
       if (b.crashed || (x - c.x) ** 2 + (y - c.y) ** 2 > LOCK * LOCK) continue;
@@ -198,25 +398,26 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
       h.vx = Math.cos(a) * sp; h.vy = Math.sin(a) * sp;
     }
     h.x += h.vx; h.y += h.vy;
-    if (hits(h.x, h.y)) { boom(h, h.x, h.y, true); continue; }
+    if (hits(h.x, h.y)) { boom(h, h.x, h.y, true, key); continue; }
     let onLine = false;
     near(h.x, h.y, MISSILE_R, (s) => {
       if (onLine || !solid(s)) return;
       const [qx, qy] = closestOnSeg(h!.x, h!.y, s);
       onLine = (qx - h!.x) ** 2 + (qy - h!.y) ** 2 < MISSILE_R * MISSILE_R;
     });
-    if (onLine || h.age > MISSILE_LIFE) boom(h, h.x, h.y, false);
+    if (onLine || h.age > MISSILE_LIFE || hitsObject(h.x, h.y, MISSILE_R, t)) boom(h, h.x, h.y, false);
   }
   // Straight missiles that fly into us before locking on (point blank).
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
-    if (mine.has(`${o.id}:${k}:${j}`)) continue;
+    const key = `${o.id}:${k}:${j}`;
+    if (mine.has(key) || shown.has(key)) continue;
     const age = t - missileTime(k, j);
-    if (age < 0 || age > life) continue;
+    if (age < 0 || age > flightOf(o, k, j)) continue;
     const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
     if (!hits(x, y)) continue;
     const h: Homing = { x, y, vx: 0, vy: 0, age, dead: false, born: missileTime(k, j) };
-    mine.set(`${o.id}:${k}:${j}`, h);
-    boom(h, x, y, true);
+    mine.set(key, h);
+    boom(h, x, y, true, key);
   }
 }
 
@@ -318,7 +519,7 @@ export function prepareStep(b: Ride): void {
   movers.n = 0;
   if (!objs.size) return;
   const t1 = b.t + offset + DT, t0 = t1 - DT;
-  if (homing.size) pruneMissiles(t1);
+  if (homing.size || flights.size || ballEnds.size || shown.size) pruneMissiles(t1);
   box.x0 = box.y0 = Infinity; box.x1 = box.y1 = -Infinity;
   for (const p of b.pts) { box.x0 = Math.min(box.x0, p.x); box.x1 = Math.max(box.x1, p.x); box.y0 = Math.min(box.y0, p.y); box.y1 = Math.max(box.y1, p.y); }
   box.x0 -= NEAR; box.y0 -= NEAR; box.x1 += NEAR; box.y1 += NEAR;
