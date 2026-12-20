@@ -3,7 +3,7 @@
 // new kind must have one); pickups all share one look, a bobbing badge with
 // their emoji: round for collectables, a box for items.
 import { ctx } from '../dom';
-import { eachBall, eachMissile, poppedOn } from '../game/hazards';
+import { eachBall, eachMissile, poppedOn, showMissileBursts } from '../game/hazards';
 import { pickupThere } from '../game/pickups';
 import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
@@ -139,6 +139,7 @@ function launcher(o: Obj, t: number, ride: Ride | null): void {
 
 function missiles(o: Obj, t: number, ride: Ride | null): void {
   barrel(o, '#7f1d1d', 13);
+  showMissileBursts(o, t);
   eachMissile(o, t, ride, (x, y, a) => {
     ctx.save();
     ctx.translate(x, y);

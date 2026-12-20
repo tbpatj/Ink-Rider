@@ -56,9 +56,15 @@ export const HONEY_TOP = 160;
 /**
  * On something moving, share of the speed along it (relative to it) lost per
  * step: about 30% a second, so you keep your momentum landing on or riding
- * off one, and it only slowly takes you along with it.
+ * off one...
  */
 export const GRIP = 0.0015;
+/**
+ * ...plus a steady pull to its speed, px/s²: crossing one fast hardly feels
+ * it, but at rest on one (not driving) it takes you along within half a
+ * second instead of sliding out from under you. Under every motor's accel.
+ */
+export const GRIP_PULL = 220;
 /** Trap lines give way this long after a ride first touches them, seconds. */
 export const TRAP_DELAY = 0.3;
 

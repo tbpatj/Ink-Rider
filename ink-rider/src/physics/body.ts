@@ -3,7 +3,7 @@ import type { Vec } from '../util/math';
 import { rideType } from '../track/content';
 import { closestOnSeg, near, type Seg } from '../track/track';
 import {
-  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, HILL_ASSIST, HILL_ASSIST_MAX, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
+  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, GRIP_PULL, HILL_ASSIST, HILL_ASSIST_MAX, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
   STICK_REACH, TRAP_DELAY,
 } from './constants';
 import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
@@ -535,7 +535,10 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
       if (vin < 0) vn = Math.max(vn, -vin * BOUNCY, vin < -80 * DT ? POP * DT : 0);
     } else if (vn < 0) vn = -vn * BOUNCE;
     if (c.bx || c.by) vt += (c.bx * tx + c.by * ty) / (Math.hypot(c.bx, c.by) || 1) * BOOST * dt2;
-    if (c.mx || c.my) vt *= 1 - GRIP; // a moving platform slowly takes you with it; your own momentum mostly carries on
+    if (c.mx || c.my) { // a moving platform takes you along at rest; your own momentum mostly carries on
+      const pull = GRIP_PULL * dt2;
+      vt = Math.abs(vt) <= pull ? 0 : (vt - Math.sign(vt) * pull) * (1 - GRIP);
+    }
     if (wheel) {
       if (driven && keys.gas) {
         const top = b.def.topSpeed * DT;
