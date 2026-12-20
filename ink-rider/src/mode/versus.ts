@@ -435,7 +435,7 @@ export function rollItem(): void {
   else {
     // Straight into your hands, to use when the race starts (or a later one): that's your turn this round.
     setHeld(grant.i);
-    toast(`You got a ${ITEMS[grant.i].glyph} ${ITEMS[grant.i].name}! It's yours to use in the race (E, or tap)`);
+    toast(`You got a ${ITEMS[grant.i].name}! It's yours to use in the race (E, or tap)`, grant.i);
   }
   setRules(drawingRules());
   if (grant.kind === 'use') sendReady();

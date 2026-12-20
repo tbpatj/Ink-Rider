@@ -17,7 +17,7 @@
 // ObjKind, so a new kind can't be forgotten by either.
 import { MAP_OWNER } from '../config';
 import { r1, type Vec } from '../util/math';
-import { COLLECTS, ITEMS, type CollectId, type ItemId } from './pickups';
+import { COLLECTS, ITEMS, type CollectId, type ItemId, type PickupId } from './pickups';
 
 export type HazardKind = 'spike' | 'plat' | 'gate' | 'pend' | 'launch' | 'swing' | 'missile' | 'ferris' | 'slot' | 'mine';
 export type ObjKind = HazardKind | `c-${CollectId}` | `i-${ItemId}`;
@@ -48,9 +48,9 @@ export interface ObjInfo {
   /** How to put it down, for the placing hint. */
   how: string;
   cat: ObjCat;
-  /** An icon name (ui/icons.ts), or for a pickup its emoji in `glyph`. */
+  /** An icon name (ui/icons.ts), or for a pickup its picture's id in `art` (render/pickupArt.ts). */
   icon: string;
-  glyph?: string;
+  art?: PickupId;
   /** How likely a versus roll is to give it (0: never). */
   weight: number;
   /** Longest drag from a to b (0: a tap, b = a). */
@@ -153,13 +153,13 @@ const HAZARDS: Record<HazardKind, ObjInfo> = {
   mine: { name: 'Mine', how: 'Tap the track where it sits. Once it goes off it\'s gone for the rest of the race or match (in free draw it\'s back a little later)', cat: 'object', icon: 'mine', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA },
 };
 
-const pickupInfo = (p: { name: string; tip: string; glyph: string; weight: number }, cat: ObjCat): ObjInfo =>
-  ({ name: p.name, how: `${p.tip}. Tap where it goes`, cat, icon: 'hazard', glyph: p.glyph, weight: p.weight, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA });
+const pickupInfo = (art: PickupId, p: { name: string; tip: string; weight: number }, cat: ObjCat): ObjInfo =>
+  ({ name: p.name, how: `${p.tip}. Tap where it goes`, cat, icon: 'hazard', art, weight: p.weight, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA });
 
 export const OBJ_INFO = {
   ...HAZARDS,
-  ...Object.fromEntries(Object.entries(COLLECTS).map(([k, p]) => [`c-${k}`, pickupInfo(p, 'collectable')])),
-  ...Object.fromEntries(Object.entries(ITEMS).map(([k, p]) => [`i-${k}`, pickupInfo(p, 'item')])),
+  ...Object.fromEntries(Object.entries(COLLECTS).map(([k, p]) => [`c-${k}`, pickupInfo(k as PickupId, p, 'collectable')])),
+  ...Object.fromEntries(Object.entries(ITEMS).map(([k, p]) => [`i-${k}`, pickupInfo(k as PickupId, p, 'item')])),
 } as Record<ObjKind, ObjInfo>;
 
 export const OBJ_KINDS = Object.keys(OBJ_INFO) as ObjKind[];

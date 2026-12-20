@@ -2,11 +2,12 @@
 // being frozen. They run on the ride's clock (so they pause with it) and end
 // when it respawns. Each step, applyFx turns them into the physics' knobs
 // (ride.gScale, ride.damp) and the controls the ride gets. Others see them as
-// an aura: the pose carries them as a bitmask (fxBits).
+// an outline: the pose carries them as a bitmask (fxPoseBits).
 //
 // Also here: hurt, what happens when something blows up on or near us.
 import { addVelocity, centre, NO_KEYS, type BodyPoint, type Controls, type Ride } from '../physics/body';
 import { crash } from '../physics/crash';
+import type { PickupId } from '../track/pickups';
 import { sendPose } from '../net/sync';
 import { updateRideUi } from '../ui/rideUi';
 
@@ -17,17 +18,17 @@ export interface FxInfo {
   /** Seconds it lasts. */
   dur: number;
   color: string;
-  /** Its picture, an emoji. */
-  glyph: string;
+  /** Its picture (render/pickupArt.ts): the pickup that gives it. */
+  art: PickupId;
   /** Its bit in the pose's `f`. */
   bit: number;
 }
 
 export const FX: Record<FxId, FxInfo> = {
-  invincible: { name: 'Invincible', dur: 5, color: '#f59e0b', glyph: '🌮', bit: 1 },
-  zerog: { name: 'Zero-G', dur: 4, color: '#8b5cf6', glyph: '🪐', bit: 2 },
-  reverse: { name: 'Reversed', dur: 5, color: '#db2777', glyph: '🔄', bit: 4 },
-  frozen: { name: 'Frozen', dur: 2.2, color: '#0ea5e9', glyph: '❄️', bit: 8 },
+  invincible: { name: 'Invincible', dur: 5, color: '#f59e0b', art: 'taco', bit: 1 },
+  zerog: { name: 'Zero-G', dur: 4, color: '#8b5cf6', art: 'zerog', bit: 2 },
+  reverse: { name: 'Reversed', dur: 5, color: '#db2777', art: 'reverse', bit: 4 },
+  frozen: { name: 'Frozen', dur: 2.2, color: '#0ea5e9', art: 'freeze', bit: 8 },
 };
 
 export const FX_IDS = Object.keys(FX) as FxId[];
@@ -54,10 +55,21 @@ export function clearFx(): void {
   fxRide = null;
 }
 
-/** The effects on, as the pose's bitmask. */
-export function fxBits(b: Ride | null): number {
+/** Seconds before an effect ends that its outline starts blinking. */
+export const FX_ENDING_S = 1.2;
+
+/**
+ * The pose's `f`: the effects on (low four bits, FX bits) and, four bits up,
+ * those in their last FX_ENDING_S (so everyone's outline can blink as one runs out).
+ */
+export function fxPoseBits(b: Ride | null): number {
   let f = 0;
-  for (const id of FX_IDS) if (hasFx(b, id)) f |= FX[id].bit;
+  for (const id of FX_IDS) {
+    if (!hasFx(b, id)) continue;
+    f |= FX[id].bit;
+    // Not while paused: its time stands still, so it isn't running out.
+    if (!(b as Ride).paused && (active.get(id) as number) - (b as Ride).t <= FX_ENDING_S) f |= FX[id].bit << 4;
+  }
   return f;
 }
 

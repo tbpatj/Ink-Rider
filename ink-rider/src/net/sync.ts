@@ -1,7 +1,7 @@
 // Sending our side of the game: the track in paced chunks, new lines in
 // batches, our vehicle's pose and our cursor, all throttled.
 import { editor } from '../editor/editor';
-import { fxBits } from '../game/effects';
+import { fxPoseBits } from '../game/effects';
 import { game } from '../game/ride';
 import { room } from '../state';
 import { objs, objWire } from '../track/objects';
@@ -77,7 +77,7 @@ export function flush(): void {
 function poseMsg(): PoseMessage | null {
   const ride = game.ride;
   if (!ride) return null;
-  const f = fxBits(ride);
+  const f = fxPoseBits(ride);
   return {
     ...(f ? { f } : {}),
     k: 'pose', v: ride.v, d: ride.dir, c: ride.crashed ? 1 : 0, z: ride.paused || ride.lost || game.finished ? 1 : 0,

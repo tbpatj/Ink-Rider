@@ -1,7 +1,7 @@
 // Drawing the objects on the track (track/objects.ts) at time τ, and the
 // ghost of one being placed. One drawing per hazard kind (DRAW, typed so a
-// new kind must have one); pickups all share one look, a bobbing badge with
-// their emoji: round for collectables, a box for items.
+// new kind must have one); pickups all share one look, a bobbing outlined badge
+// with their picture (render/pickupArt.ts): round for collectables, a box for items.
 import { ctx } from '../dom';
 import { eachBall, eachMissile, poppedOn } from '../game/hazards';
 import { pickupThere } from '../game/pickups';
@@ -11,10 +11,14 @@ import {
   BALL_R, FERRIS_N, GATE_H, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, PEND_AMP, pendAt,
   pendLen, PEND_R, PLAT_LEN, PLAT_TH, platAt, SLOT_N, slotNotch, SWING_AMP, SWING_W, swingAt, wheelAngle, wheelR, type HazardKind, type Obj,
 } from '../track/objects';
-import { COLLECTS, ITEMS, type CollectId, type ItemId } from '../track/pickups';
+import { COLLECTS, ITEMS, type CollectId, type ItemId, type PickupId } from '../track/pickups';
+import { ART_IDS, artSprite } from './pickupArt';
 import { cam, viewBounds } from './camera';
 
 const TAU = Math.PI * 2;
+
+// Start loading every pickup's picture now, so none shows up empty.
+for (const id of ART_IDS) artSprite(id);
 
 /** Roughly on screen? (r: how far its parts reach from its two points) */
 function visible(o: Obj, r: number): boolean {
@@ -238,7 +242,10 @@ const DRAW: Record<HazardKind, Drawing> = {
   mine: { draw: mine, r: () => 20 },
 };
 
-/** A pickup: a soft badge bobbing over the track, with its emoji upright on screen. */
+/** How big a pickup's picture shows inside its badge, in world units. */
+const ART_SIZE = 19;
+
+/** A pickup: a badge bobbing over the track, outlined in its colour, with its picture upright on screen. */
 export function drawPickup(o: Obj, t: number): void {
   const p = o.kind.slice(2), item = o.kind[0] === 'i';
   const info = item ? ITEMS[p as ItemId] : COLLECTS[p as CollectId];
@@ -246,18 +253,19 @@ export function drawPickup(o: Obj, t: number): void {
   ctx.save();
   ctx.translate(o.x1, y);
   ctx.rotate(-cam.rot);
-  ctx.fillStyle = info.color + '33';
-  ctx.beginPath(); ctx.arc(0, 0, R + 5, 0, TAU); ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.strokeStyle = info.color;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   if (item) ctx.roundRect(-R, -R, R * 2, R * 2, 5); else ctx.arc(0, 0, R, 0, TAU);
   ctx.fill(); ctx.stroke();
-  ctx.font = '16px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(info.glyph, 0, 1);
+  const art = artSprite(p as PickupId);
+  if (art) {
+    // An image, not text: placed exactly, so it stays centred in its badge as the view moves.
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(art, -ART_SIZE / 2, -ART_SIZE / 2, ART_SIZE, ART_SIZE);
+  }
   ctx.restore();
 }
 

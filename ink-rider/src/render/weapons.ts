@@ -1,10 +1,10 @@
-// Drawing what items make (bolts, bombs), explosions, and the auras that
-// show a rider's effects (ours and, from their poses, everyone's).
+// Drawing what items make (bolts, bombs), explosions, and the outline colour
+// that shows a rider's effects (ours and, from their poses, everyone's).
 import { ctx } from '../dom';
 import { BLAST_MS, blasts, pruneBlasts } from '../game/blasts';
 import { FX, FX_IDS } from '../game/effects';
 import { BOMB_R, bombFuse, bolts, boltAt, bombs, type BoltKind } from '../game/items';
-import type { PosePoint } from './vehicles';
+import { mixColors } from './outline';
 
 const TAU = Math.PI * 2;
 const BOLT_COLOR: Record<BoltKind, string> = { laser: '#ef4444', zgblast: '#8b5cf6', freeze: '#38bdf8' };
@@ -56,26 +56,18 @@ export function drawWeapons(): void {
   ctx.globalAlpha = 1;
 }
 
-/** A soft ring round a rider for each effect on them (bitmask, as in the pose). */
-export function drawAura(pts: readonly PosePoint[], bits: number, alpha: number): void {
-  if (!bits || !pts.length) return;
-  let x = 0, y = 0;
-  for (const p of pts.slice(0, 3)) { x += p.x; y += p.y; }
-  x /= Math.min(3, pts.length); y /= Math.min(3, pts.length);
-  const pulse = 1 + Math.sin(performance.now() / 160) * 0.06;
-  let r = 40;
-  for (const id of FX_IDS) {
-    if (!(bits & FX[id].bit)) continue;
-    ctx.globalAlpha = alpha * 0.22;
-    ctx.fillStyle = FX[id].color;
-    ctx.beginPath(); ctx.arc(x, y - 12, r * pulse, 0, TAU); ctx.fill();
-    ctx.globalAlpha = alpha * 0.7;
-    ctx.strokeStyle = FX[id].color;
-    ctx.lineWidth = 2;
-    ctx.setLineDash(id === 'reverse' ? [6, 5] : []);
-    ctx.beginPath(); ctx.arc(x, y - 12, r * pulse, 0, TAU); ctx.stroke();
-    ctx.setLineDash([]);
-    r += 7;
-  }
-  ctx.globalAlpha = 1;
+/** How long each blink of a running-out effect's colour is on, then off (ms). */
+const BLINK_MS = 130;
+
+/**
+ * The outline colour for a rider's effects (the pose's `f`, see fxPoseBits):
+ * their colours mixed, or null with none. One that's running out blinks: on
+ * its off beats its colour drops out of the mix (and with nothing else on,
+ * the outline goes).
+ */
+export function fxOutline(bits: number): string | null {
+  if (!(bits & 15)) return null;
+  const off = Math.floor(performance.now() / BLINK_MS) % 2 === 1;
+  const colors = FX_IDS.filter((id) => bits & FX[id].bit && !(off && bits & (FX[id].bit << 4))).map((id) => FX[id].color);
+  return colors.length ? mixColors(colors) : null;
 }

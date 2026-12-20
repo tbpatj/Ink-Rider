@@ -1,4 +1,6 @@
 // Inline SVG icons, 24x24, drawn with the current text colour.
+import { artSvg } from '../render/pickupArt';
+import type { PickupId } from '../track/pickups';
 
 export const ICONS = {
   pan: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
@@ -59,9 +61,9 @@ export function setIcon(el: HTMLElement, name: IconName): void {
 
 const isIcon = (v: string): v is IconName => Object.hasOwn(ICONS, v);
 
-/** An object's picture for menus: its emoji (pickups) or its icon. */
-export function objIconHtml(info: { icon: string; glyph?: string }): string {
-  if (info.glyph) return `<i class="glyph" aria-hidden="true">${info.glyph}</i>`;
+/** An object's picture for menus: its flat picture (pickups) or its icon. */
+export function objIconHtml(info: { icon: string; art?: PickupId }): string {
+  if (info.art) return artSvg(info.art);
   return iconSvg(isIcon(info.icon) ? info.icon : 'hazard');
 }
 

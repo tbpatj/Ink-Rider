@@ -16,6 +16,7 @@ import { LINE_TYPES } from '../track/lineTypes';
 import { OBJ_INFO } from '../track/objects';
 import { ITEMS } from '../track/pickups';
 import { objIconHtml } from './icons';
+import { artSvg } from '../render/pickupArt';
 import { initActs, setInfo, syncActs } from './hudActs';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -168,7 +169,7 @@ function syncItem(): void {
     $('placeBar').classList.toggle('done', it!.placed);
   } else if (use) {
     // In your hands for the race: nothing to do now.
-    $('placeIcon').innerHTML = `<i class="glyph" aria-hidden="true">${ITEMS[use].glyph}</i>`;
+    $('placeIcon').innerHTML = artSvg(use);
     $('placeName').textContent = `${ITEMS[use].name}: yours for the race`;
     $('placeHow').textContent = `${ITEMS[use].tip}. Use it with E or a tap once you ride. Waiting for ${waiting} more…`;
     $('placeBar').classList.add('done');

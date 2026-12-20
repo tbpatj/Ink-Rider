@@ -6,6 +6,7 @@ import { pedals } from '../physics/rider';
 import { isGroundKind, VEHICLES, type PointKind, type VehicleId } from '../physics/vehicles';
 import type { Vec } from '../util/math';
 import { cam, worldUp } from './camera';
+import { drawOutlined } from './outline';
 import { drawRag, drawRider } from './person';
 import { arcPts, dot, INK, limb, poly, SKIN } from './primitives';
 
@@ -23,7 +24,7 @@ export interface DrawPose {
   crashed: boolean;
   paused?: boolean;
   pts: PosePoint[];
-  /** Effects on the rider (game/effects.ts FX bits), drawn as an aura. */
+  /** Effects on the rider (game/effects.ts FX bits), drawn as an outline. */
   fx?: number;
 }
 
@@ -182,17 +183,31 @@ const DRAW: Record<VehicleId, (pose: DrawPose, g: DrawFrame, color: string) => v
   sled: drawSled, hoverboard: drawHoverboard, hoverbike: drawHoverbike,
 };
 
-/** A vehicle and its rider (or ragdoll), with a name label when given one. */
-export function drawVehicle(pose: DrawPose, color: string, alpha: number, label: string | null): void {
+/** How far a drawing reaches past its points (the rider's head over the frame), in world units. */
+const REACH = 60;
+/** Outline width, CSS pixels, and how much it breathes. */
+const OUTLINE_W = 1.75, OUTLINE_PULSE = 0.3;
+
+/**
+ * A vehicle and its rider (or ragdoll), with a name label when given one,
+ * and an outline in `outline` (the colour of the effects on them) when given one.
+ */
+export function drawVehicle(pose: DrawPose, color: string, alpha: number, label: string | null, outline: string | null = null): void {
   const { v, dir, crashed, pts } = pose, def = VEHICLES[v];
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
   const g = frameOf(pts, dir, def);
-  DRAW[v](pose, g, color);
-  if (crashed && pts.length >= 13) drawRag(pts, color);
-  ctx.restore();
+  const body = (a: number): void => {
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    DRAW[v](pose, g, color);
+    if (crashed && pts.length >= 13) drawRag(pts, color);
+    ctx.restore();
+  };
+  if (outline) {
+    const w = OUTLINE_W + Math.sin(performance.now() / 160) * OUTLINE_PULSE;
+    drawOutlined(pts, REACH, outline, w, alpha, () => body(1));
+  } else body(alpha);
   if (label) {
     // Above the vehicle as the screen sees it (the view may be turned), upright.
     const up = worldUp(), along = (q: Vec): number => q.x * up.x + q.y * up.y;

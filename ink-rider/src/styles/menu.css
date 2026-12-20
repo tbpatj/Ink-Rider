@@ -187,7 +187,6 @@ body.versus .menu, body.versus #typeMenu { top:110px; }
 #menuCard .contentGrid button:disabled { opacity:.4; }
 #menuCard .contentGrid svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 #menuCard .contentGrid svg .f { fill:currentColor; stroke:none; }
-#menuCard .contentGrid .glyph { width:20px; flex:none; font-style:normal; font-size:17px; text-align:center; }
 #menuCard .swatch { width:18px; height:6px; border-radius:3px; flex:none; }
 #menuCard .choose { display:inline-flex; align-items:center; gap:6px; font-size:13px; border-radius:999px; padding:5px 12px; }
 #menuCard .choose svg { width:16px; height:16px; fill:none; stroke:currentColor; }

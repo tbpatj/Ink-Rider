@@ -79,5 +79,8 @@ kbd { font: 11px ui-monospace, Menlo, monospace; border:1px solid var(--line); b
   color:var(--ink); font-variant-numeric:tabular-nums; }
 body.riding-touch #powers { bottom:calc(150px + env(safe-area-inset-bottom)); }
 .menu .menuHead { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:8px 10px 2px; }
-.menu .glyph, #placeIcon .glyph { width:20px; flex:none; font-style:normal; font-size:17px; line-height:20px; text-align:center; }
+/* A pickup's flat picture (src/render/pickupArt.ts) beside text. */
+svg.art { width:1.3em; height:1.3em; flex:none; vertical-align:-0.3em; margin-right:.3em; }
+.menu svg.art, #menuCard .contentGrid svg.art { width:20px; height:20px; margin-right:0; }
+#placeIcon svg.art { width:22px; height:22px; margin-right:0; }
 #objMenu { max-height:min(70vh, 560px); overflow-y:auto; }

@@ -84,11 +84,11 @@ function take(b: Ride, o: Obj): void {
   if (!p) return;
   if ('c' in p) {
     if (!COLLECT[p.c](b, o)) return;
-    if (p.c !== 'coin') toast(`${COLLECTS[p.c].glyph} ${COLLECTS[p.c].name}!`);
+    if (p.c !== 'coin') toast(`${COLLECTS[p.c].name}!`, p.c);
   } else {
     if (hands.held) return; // hands full: leave it
     setHeld(p.i);
-    toast(`${ITEMS[p.i].glyph} ${ITEMS[p.i].name}: ${ITEMS[p.i].aim ? 'tap where to shoot' : 'tap to use'} (E)`);
+    toast(`${ITEMS[p.i].name}: ${ITEMS[p.i].aim ? 'tap where to shoot' : 'tap to use'} (E)`, p.i);
   }
   taken.set(o.id, performance.now());
 }

@@ -78,7 +78,7 @@ New fields on `Ride`, set by game code before each step, read by `step`:
 
 `game/effects.ts`: `FX: Record<FxId, { name, dur, color, icon }>` for `invincible`, `zerog`, `reverse`, `frozen`. Active effects live on `game.fx: Map<FxId, until>` in ride time (`ride.t`, so they pause with the ride), cleared on spawn. `applyFx(ride)` runs before each step: sets `gScale`/`damp`; ride.ts swaps the controls when reversed (left↔right, gas↔brake) and blocks them while frozen; `onHeadHit`/kill is ignored while invincible.
 
-Others see it: the pose gets `f` (bitmask of effects), drawn as an aura on ghosts too. Old clients ignore it.
+Others see it: the pose gets `f` (bitmask of effects), drawn as an outline round the rider, ghosts too (their colours mixed). Four bits up, `f` also marks the effects in their last 1.2 s, whose colour blinks out of the outline. Old clients ignore it.
 
 ### 1g. Content filters (host options)
 

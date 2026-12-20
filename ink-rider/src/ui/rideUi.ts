@@ -11,6 +11,7 @@ import { rules } from '../mode/rules';
 import { settings } from '../settings';
 import { room } from '../state';
 import { setIcon } from './icons';
+import { artSvg } from '../render/pickupArt';
 
 /** Every drop-down menu. */
 const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'settingsMenu'];
@@ -135,12 +136,12 @@ function updatePowers(): void {
   hb.hidden = !held;
   if (held) {
     const it = ITEMS[held];
-    hb.textContent = `${it.glyph} ${it.name}`;
+    hb.innerHTML = `${artSvg(held)}${it.name}`;
     hb.title = `${it.tip} (${coarsePointer() ? 'tap here or on the screen' : 'E, or click'})`;
     hb.style.setProperty('--item', it.color);
   }
   $('fxChips').innerHTML = fx.map(([id, s]) =>
-    `<span style="--fx:${FX[id].color}">${FX[id].glyph} ${FX[id].name} ${s}</span>`).join('');
+    `<span style="--fx:${FX[id].color}">${artSvg(FX[id].art)}${FX[id].name} ${s}</span>`).join('');
 }
 
 /** Time, speed and crashes, each frame while the stats show. */
