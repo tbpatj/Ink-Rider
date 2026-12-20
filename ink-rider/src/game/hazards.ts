@@ -59,6 +59,60 @@ export function drawTau(alpha: number, b: Ride | null): number {
 
 const solid = (s: Seg): boolean => rideType(s.type) !== 's';
 
+// ---- What balls and missiles hit
+
+/** Is (x, y) within r of the segment a-b? */
+function segNear(x: number, y: number, ax: number, ay: number, bx: number, by: number, r: number): boolean {
+  const ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
+  let u = l2 ? ((x - ax) * ex + (y - ay) * ey) / l2 : 0;
+  u = u < 0 ? 0 : u > 1 ? 1 : u;
+  const dx = x - ax - ex * u, dy = y - ay - ey * u;
+  return dx * dx + dy * dy < r * r;
+}
+
+/**
+ * Does something of radius r at (x, y) at τ = t touch an object's moving
+ * part: a platform, a swing, a gate, a pendulum, a gondola or a slot wheel?
+ * Missiles burst on them and tennis balls pop.
+ */
+function hitsObject(x: number, y: number, r: number, t: number): boolean {
+  for (const o of objs.values()) {
+    if (!objOn(o.kind)) continue;
+    switch (o.kind) {
+      case 'plat': case 'swing': {
+        const c = o.kind === 'plat' ? platAt(o, t) : swingAt(o, t), w = o.kind === 'plat' ? PLAT_LEN : SWING_W;
+        if (segNear(x, y, c.x - w / 2, c.y, c.x + w / 2, c.y, r + PLAT_TH)) return true;
+        break;
+      }
+      case 'gate': { const g = gateBar(o, t); if (segNear(x, y, g[0], g[1], g[2], g[3], r + 4)) return true; break; }
+      case 'pend': { const c = pendAt(o, t); if ((x - c.x) ** 2 + (y - c.y) ** 2 < (r + PEND_R) ** 2) return true; break; }
+      case 'ferris': {
+        const reach = wheelR(o) + GONDOLA_DROP + GONDOLA_W / 2 + PLAT_TH + r;
+        if ((x - o.x1) ** 2 + (y - o.y1) ** 2 > reach * reach) break;
+        for (let i = 0; i < FERRIS_N; i++) {
+          const h = gondolaHook(o, t, i), gy = h.y + GONDOLA_DROP;
+          if (segNear(x, y, h.x - GONDOLA_W / 2, gy, h.x + GONDOLA_W / 2, gy, r + PLAT_TH)) return true;
+        }
+        break;
+      }
+      case 'slot': {
+        // As the physics sees it (discDist): the disc, less its notches.
+        const R = wheelR(o), cl = Math.hypot(x - o.x1, y - o.y1);
+        let d = cl - R;
+        if (d >= r) break;
+        const a0 = wheelAngle(o, t), nr = slotNotch(o);
+        for (let i = 0; i < SLOT_N; i++) {
+          const a = a0 + (i * Math.PI * 2) / SLOT_N;
+          d = Math.max(d, nr - Math.hypot(o.x1 + Math.cos(a) * R - x, o.y1 + Math.sin(a) * R - y));
+        }
+        if (d < r) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 // ---- Ball paths
 
 interface Path {
@@ -94,6 +148,23 @@ function pathOf(o: Obj): Path {
 }
 
 /**
+ * How many steps of the path ball k of launcher o flies before it pops on an
+ * object it meets (or the whole path, to its line). Found once per ball and
+ * kept until the lines or objects change.
+ */
+const ballEnds = new Map<string, { seg: number; obj: number; born: number; n: number }>();
+function ballEnd(o: Obj, p: Path, k: number): number {
+  const key = `${o.id}:${k}`, had = ballEnds.get(key);
+  if (had && had.seg === segVersion && had.obj === objVersion) return had.n;
+  const born = fireTime(k);
+  let n = p.n;
+  for (let i = 0; i < p.n; i += 2) if (hitsObject(p.xy[i * 2], p.xy[i * 2 + 1], BALL_R, born + i * DT)) { n = i + 1; break; }
+  if (ballEnds.size > 2000) ballEnds.clear(); // nobody riding prunes them
+  ballEnds.set(key, { seg: segVersion, obj: objVersion, born, n });
+  return n;
+}
+
+/**
  * Each ball of launcher o in flight at τ: its number k, where it is, and how
  * far it moves per step. Fractional steps blend, for drawing.
  */
@@ -102,7 +173,7 @@ export function eachBall(o: Obj, t: number, fn: (k: number, x: number, y: number
   const k0 = Math.max(0, Math.ceil((t - life - fireTime(0)) / LAUNCH_EVERY)), k1 = Math.floor((t - fireTime(0)) / LAUNCH_EVERY);
   for (let k = k0; k <= k1; k++) {
     const f = (t - fireTime(k)) / DT, i = Math.floor(f);
-    if (i < 0 || i >= p.n - 1) continue;
+    if (i < 0 || i >= Math.min(p.n, ballEnd(o, p, k)) - 1) continue;
     const a = f - i, ax = p.xy[i * 2], ay = p.xy[i * 2 + 1], bx = p.xy[i * 2 + 2], by = p.xy[i * 2 + 3];
     fn(k, ax + (bx - ax) * a, ay + (by - ay) * a, bx - ax, by - ay);
   }
@@ -132,6 +203,27 @@ function rangeOf(o: Obj): number {
 }
 
 /**
+ * How long straight missile k:j of launcher o flies before it bursts: on a
+ * line (at range), or sooner on an object it meets on the way. The objects
+ * move with τ, so this is found once per missile by stepping its flight, and
+ * kept until the lines or objects change.
+ */
+const flights = new Map<string, { seg: number; obj: number; born: number; life: number }>();
+const FLIGHT_STEP = 2 * DT;
+function flightOf(o: Obj, k: number, j: number): number {
+  const key = `${o.id}:${k}:${j}`, had = flights.get(key);
+  if (had && had.seg === segVersion && had.obj === objVersion) return had.life;
+  const m = muzzle(o), d = launchDir(o), born = missileTime(k, j), range = rangeOf(o) / MISSILE_SPEED;
+  let life = range;
+  for (let a = 0; a < range; a += FLIGHT_STEP) {
+    if (hitsObject(m.x + d.x * MISSILE_SPEED * a, m.y + d.y * MISSILE_SPEED * a, MISSILE_R, born + a)) { life = a; break; }
+  }
+  if (flights.size > 2000) flights.clear(); // nobody riding prunes them
+  flights.set(key, { seg: segVersion, obj: objVersion, born, life });
+  return life;
+}
+
+/**
  * A missile that locked onto us: stepped from then on. Kept by "launcher:k:j"
  * across respawns, so one that burst stays burst; dropped a while after its
  * launch time (born) has passed.
@@ -140,12 +232,14 @@ interface Homing { x: number; y: number; vx: number; vy: number; age: number; de
 const homing = new Map<string, Homing>();
 
 /**
- * Forget missiles long over, or not launched yet on this clock (τ starts
- * again with each race and round): each step. With no τ, all of them.
+ * Forget missiles (and where balls pop) long over, or not launched yet on
+ * this clock (τ starts again with each race and round): each step. With no τ, all of them.
  */
 export function pruneMissiles(t?: number): void {
-  if (t === undefined) { homing.clear(); return; }
+  if (t === undefined) { homing.clear(); flights.clear(); ballEnds.clear(); return; }
   for (const [key, h] of homing) if (t - h.born > MISSILE_LIFE + 1 || h.born > t + 1) homing.delete(key);
+  for (const [key, f] of flights) if (t - f.born > MISSILE_LIFE + 1 || f.born > t + MISSILE_EVERY + 1) flights.delete(key);
+  for (const [key, e] of ballEnds) if (t - e.born > BALL_LIFE + 1 || e.born > t + LAUNCH_EVERY + 1) ballEnds.delete(key);
 }
 
 /**
@@ -153,13 +247,13 @@ export function pruneMissiles(t?: number): void {
  * points. Ours (homing on `b`) where they've locked on, else straight.
  */
 export function eachMissile(o: Obj, t: number, b: Ride | null, fn: (x: number, y: number, ang: number) => void): void {
-  const mine = b ? homing : undefined, range = rangeOf(o), m = muzzle(o), d = launchDir(o), life = range / MISSILE_SPEED;
+  const mine = b ? homing : undefined, m = muzzle(o), d = launchDir(o);
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     const h = mine?.get(`${o.id}:${k}:${j}`);
     if (h) { if (!h.dead) fn(h.x, h.y, Math.atan2(h.vy, h.vx)); continue; }
     const age = t - missileTime(k, j);
-    if (age < 0 || age > life) continue;
+    if (age < 0 || age > flightOf(o, k, j)) continue;
     fn(m.x + d.x * MISSILE_SPEED * age, m.y + d.y * MISSILE_SPEED * age, Math.atan2(d.y, d.x));
   }
 }
@@ -167,7 +261,7 @@ export function eachMissile(o: Obj, t: number, b: Ride | null, fn: (x: number, y
 /** Step launcher o's missiles for our ride b, to τ = t: lock on, home in, hit. */
 function stepMissiles(o: Obj, t: number, b: Ride): void {
   const mine = homing;
-  const range = rangeOf(o), m = muzzle(o), d = launchDir(o), life = range / MISSILE_SPEED, c = centre(b.pts);
+  const m = muzzle(o), d = launchDir(o), c = centre(b.pts);
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
   const hits = (x: number, y: number): boolean => b.pts.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < (p.r + MISSILE_R) ** 2);
   const boom = (h: Homing | null, x: number, y: number, onUs: boolean): void => {
@@ -179,8 +273,12 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
     const key = `${o.id}:${k}:${j}`;
     let h = mine.get(key);
     if (!h) {
-      const age = t - missileTime(k, j);
-      if (age < 0 || age > life) continue;
+      const age = t - missileTime(k, j), life = flightOf(o, k, j);
+      if (age < 0 || age > life) {
+        // Burst on an object (short of its range) this step: show it.
+        if (life < rangeOf(o) / MISSILE_SPEED && age > life && age - DT <= life) addBlast(m.x + d.x * MISSILE_SPEED * life, m.y + d.y * MISSILE_SPEED * life, 40);
+        continue;
+      }
       const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
       if (b.crashed || (x - c.x) ** 2 + (y - c.y) ** 2 > LOCK * LOCK) continue;
       h = { x, y, vx: d.x * MISSILE_SPEED * DT, vy: d.y * MISSILE_SPEED * DT, age, dead: false, born: missileTime(k, j) };
@@ -205,13 +303,13 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
       const [qx, qy] = closestOnSeg(h!.x, h!.y, s);
       onLine = (qx - h!.x) ** 2 + (qy - h!.y) ** 2 < MISSILE_R * MISSILE_R;
     });
-    if (onLine || h.age > MISSILE_LIFE) boom(h, h.x, h.y, false);
+    if (onLine || h.age > MISSILE_LIFE || hitsObject(h.x, h.y, MISSILE_R, t)) boom(h, h.x, h.y, false);
   }
   // Straight missiles that fly into us before locking on (point blank).
   for (let k = k0; k <= k1; k++) for (let j = 0; j < 2; j++) {
     if (mine.has(`${o.id}:${k}:${j}`)) continue;
     const age = t - missileTime(k, j);
-    if (age < 0 || age > life) continue;
+    if (age < 0 || age > flightOf(o, k, j)) continue;
     const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
     if (!hits(x, y)) continue;
     const h: Homing = { x, y, vx: 0, vy: 0, age, dead: false, born: missileTime(k, j) };
@@ -318,7 +416,7 @@ export function prepareStep(b: Ride): void {
   movers.n = 0;
   if (!objs.size) return;
   const t1 = b.t + offset + DT, t0 = t1 - DT;
-  if (homing.size) pruneMissiles(t1);
+  if (homing.size || flights.size || ballEnds.size) pruneMissiles(t1);
   box.x0 = box.y0 = Infinity; box.x1 = box.y1 = -Infinity;
   for (const p of b.pts) { box.x0 = Math.min(box.x0, p.x); box.x1 = Math.max(box.x1, p.x); box.y0 = Math.min(box.y0, p.y); box.y1 = Math.max(box.y1, p.y); }
   box.x0 -= NEAR; box.y0 -= NEAR; box.x1 += NEAR; box.y1 += NEAR;
