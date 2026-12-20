@@ -3,7 +3,7 @@ import type { Vec } from '../util/math';
 import { rideType } from '../track/content';
 import { closestOnSeg, near, type Seg } from '../track/track';
 import {
-  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, GRIP_PULL, HILL_ASSIST, HILL_ASSIST_MAX, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
+  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, GRIP_PULL, HILL_ASSIST, HILL_ASSIST_MAX, HILL_TOUCH_T, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
   STICK_REACH, TRAP_DELAY,
 } from './constants';
 import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
@@ -453,6 +453,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
     if (!best) continue;
     const s = best as Seg, type = rideType(s.type);
     held = true;
+    p.touchT = b.t;
     if (type === 'n') p.foot = { x: bx, y: by, nx: p.x - bx, ny: p.y - by };
     const d = Math.sqrt(bd) || 1e-6, nx = (p.x - bx) / d, ny = (p.y - by) / d;
     sx += nx; sy += ny;
@@ -474,8 +475,10 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
   v /= b.mass;
   let dv = 0;
   if (keys.gas && v < b.def.topSpeed * DT) {
-    // Hill power, as for wheels: push against part of the slope's pull the way it faces.
-    const pull = slopePull(b.gx * b.gScale * dt2, b.gy * b.gScale * dt2, fx, fy) * (b.def.hillAssist ?? HILL_ASSIST);
+    // Hill power, as for wheels: push against part of the slope's pull the way it faces,
+    // only with every pad over something (pitched up on one pad, it would push up a wall).
+    const allHeld = pads.every((p) => b.t - p.touchT <= HILL_TOUCH_T);
+    const pull = !allHeld ? 0 : slopePull(b.gx * b.gScale * dt2, b.gy * b.gScale * dt2, fx, fy) * (b.def.hillAssist ?? HILL_ASSIST);
     dv = Math.min(b.def.topSpeed * DT - v, b.def.accel * dt2 + pull);
   }
   if (keys.brake) dv = -Math.sign(v) * Math.min(Math.abs(v), b.def.brake * dt2);
@@ -511,10 +514,9 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     for (const p of b.pts) { const n = collide(b, p, it === ITER - 1); if (n) p.cn = n; }
   }
   const rear = b.dir > 0 ? 0 : 1;
-  // Hill power only with every wheel down (or just off: small wheels chatter on a slope); in
-  // a wheelie it would just tip the vehicle further over.
+  // Hill power only with every wheel down (see HILL_TOUCH_T).
   for (const p of b.pts) if (p.cn) p.touchT = b.t;
-  const allDown = b.pts.every((p) => p.kind !== 'wheel' || b.t - p.touchT <= 0.1);
+  const allDown = b.pts.every((p) => p.kind !== 'wheel' || b.t - p.touchT <= HILL_TOUCH_T);
   let gnx = 0, gny = 0, grounded = false;
   // Contacts: no sinking, wheels roll and drive, everything else rubs.
   for (const p of b.pts) {
@@ -562,7 +564,7 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     if (wheel) {
       if (driven && keys.gas) {
         const top = b.def.topSpeed * DT;
-        // Gravity's pull back down the slope, per step (0 on the flat or downhill), up to a 30-degree slope's.
+        // Gravity's pull back down the slope, per step (0 on the flat or downhill), up to a HILL_ASSIST_MAX slope's.
         const pull = allDown ? slopePull(gx, gy, tx * b.dir, ty * b.dir) * (b.def.hillAssist ?? HILL_ASSIST) : 0;
         if (vt * b.dir < top) vt = b.dir * Math.min(top, vt * b.dir + b.def.accel * b.push * dt2 + pull * b.push);
       }
