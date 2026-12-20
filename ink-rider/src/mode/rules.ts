@@ -77,11 +77,17 @@ export interface Rules {
    * never: the mode's say over the map's (flags.opts.respawn). Undefined: the map's.
    */
   respawn: number | null | undefined;
+  /**
+   * Racing: after a crash, seconds until you are put back by yourself at the
+   * last spot where every wheel stood on plain track (versus); null to
+   * respawn by hand at the checkpoint or the start.
+   */
+  crashBack: number | null;
 }
 
 const FREE: Rules = {
   draw: true, flags: true, lineTypes: true, forceType: null, objects: true, keepClear: null, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
-  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null, respawn: undefined,
+  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null, respawn: undefined, crashBack: null,
 };
 
 export const rules: Rules = { ...FREE };

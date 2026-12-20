@@ -7,7 +7,7 @@ import { sendPose } from '../net/sync';
 import { centre, createRide, jump, onGround, settle, step, type Controls, type HitWhy, type Ride } from '../physics/body';
 import { DT } from '../physics/constants';
 import { crash, turnAround } from '../physics/crash';
-import { hasControls, VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
+import { hasControls, isGroundKind, VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
 import { cam } from '../render/camera';
 import type { DrawPose } from '../render/vehicles';
 import { ONION_COUNTS, saveSettings, settings } from '../settings';
@@ -39,7 +39,32 @@ export const game = {
   trail: [] as DrawPose[],
   /** performance.now() of a jump press not yet used (0: none). */
   jumpAt: 0,
+  /**
+   * Racing with crashBack: recent spots where every ground point stood on
+   * plain track, oldest first, to be put back on after a crash.
+   */
+  safe: [] as SafeSpot[],
 };
+
+/** A spot to be put back on: the track under the wheels, and how we were there. */
+export interface SafeSpot {
+  x: number;
+  y: number;
+  gx: number;
+  gy: number;
+  dir: number;
+  /** Ride time then. */
+  t: number;
+}
+
+/** On plain track this long before it counts (not a bounce's touch)... */
+const SAFE_SETTLE = 0.15;
+/** ...kept this often... */
+const SAFE_EVERY = 0.1;
+/** ...for this long. */
+const SAFE_KEEP = 4;
+/** After a crash, go back to a spot from at least this long before it (not where it went wrong). */
+const SAFE_BEFORE = 0.6;
 
 /** A jump pressed this long before landing still happens... */
 const JUMP_BUFFER_MS = 120;
@@ -80,11 +105,16 @@ export const isOver = (): boolean => !!game.ride && (game.ride.crashed || game.r
  * checkpoint with the gravity, time and facing it had then. Crashes are
  * counted per vehicle.
  */
-export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false): void {
+export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false, at: SafeSpot | null = null): void {
   const old = game.ride;
-  const cp = atCheckpoint ? savedCheckpoint() : null;
+  const cp = atCheckpoint && !at ? savedCheckpoint() : null;
   const crashes = old?.v === v ? old.crashes : 0;
-  if (cp) {
+  if (at) {
+    game.ride = createRide(v, at, !!paused, crashes);
+    if (at.dir === -1) { turnAround(game.ride); settle(game.ride); }
+    // Keep only the spots up to this one: going back again goes further back, not ahead.
+    game.safe = game.safe.filter((s) => s.t <= at.t);
+  } else if (cp) {
     const { flag, save } = cp;
     game.ride = createRide(v, { x: flag.x, y: flag.y, gx: save.gx, gy: save.gy }, !!paused, crashes);
     game.ride.t = save.t;
@@ -93,7 +123,9 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false): void
   } else {
     game.ride = createRide(v, flags.start, !!paused, crashes);
     game.reached.clear();
+    game.safe = [];
   }
+  plainSince = -1;
   // A parked spawn is a new start (a round, a phase, a screen): every pickup
   // back, nothing in flight. Hands empty too in free draw; a versus item
   // carries over from round to round (modes empty hands when a game ends).
@@ -122,7 +154,8 @@ export function togglePlay(): void {
   if (rules.ride === 'off') return;
   if (rules.ride === 'race') {
     // No pausing in a race: Space only gets you going again after a crash.
-    if (ride?.crashed && mayRespawn()) spawn(game.vehicle, false, true);
+    // With crashBack you're put back by yourself once the wait is over.
+    if (ride?.crashed && mayRespawn() && rules.crashBack === null) spawn(game.vehicle, false, true);
     return;
   }
   if (!ride) spawn(game.vehicle, false);
@@ -134,12 +167,53 @@ export function togglePlay(): void {
 
 /** From the start. The saved checkpoint stays, to go back to. */
 export function restart(): void {
+  if (rules.crashBack !== null) { bail(); return; }
   if (mayRespawn()) spawn(game.vehicle, false);
 }
 
 /** Back to the saved checkpoint, or the start if there is none. */
 export function toCheckpoint(): void {
+  if (rules.crashBack !== null) { bail(); return; }
   if (mayRespawn()) spawn(game.vehicle, false, true);
+}
+
+/** With crashBack, asking to go back (stuck) is a crash: the same wait, then the last safe spot. */
+function bail(): void {
+  const b = game.ride;
+  if (!b || b.crashed || !mayRespawn() || b.paused) return;
+  onHit(b, 'crush');
+}
+
+/** Where a crash puts us back: the newest safe spot from a little before it, else the oldest we have. */
+function safeSpot(b: Ride): SafeSpot | null {
+  const s = game.safe;
+  for (let i = s.length - 1; i >= 0; i--) if (s[i].t <= b.crashT - SAFE_BEFORE) return s[i];
+  return s[0] ?? null;
+}
+
+/** Ride time since every ground point has been on plain track (-1: not now). */
+let plainSince = -1;
+
+/** After a step: keep where we are if every wheel (runner, pad) stands on plain track. */
+function recordSafe(b: Ride): void {
+  if (rules.crashBack === null || b.crashed) return;
+  const g = b.pts.filter((p) => isGroundKind(p.kind));
+  if (!g.length || !g.every((p) => p.foot)) { plainSince = -1; return; }
+  if (plainSince < 0) plainSince = b.t;
+  if (b.t - plainSince < SAFE_SETTLE) return;
+  const last = game.safe[game.safe.length - 1];
+  if (last && b.t - last.t < SAFE_EVERY) return;
+  let x = 0, y = 0;
+  for (const p of g) { x += p.foot!.x; y += p.foot!.y; }
+  game.safe.push({ x: x / g.length, y: y / g.length, gx: b.gx, gy: b.gy, dir: b.dir, t: b.t });
+  while (game.safe.length && game.safe[0].t < b.t - SAFE_KEEP) game.safe.shift();
+}
+
+/** Each frame: a crash with crashBack puts us back once the wait is over. */
+function tickCrashBack(b: Ride): void {
+  if (rules.crashBack === null || !b.crashed || b.lost || game.finished || !mayRespawn()) return;
+  if (b.t - b.crashT < rules.crashBack) return;
+  spawn(game.vehicle, false, false, safeSpot(b));
 }
 
 /** Ride a different vehicle (not mid-race). It waits at the start, parked unless it was riding. */
@@ -273,6 +347,7 @@ export function simulate(dt: number): number {
     applyFx(ride); // zero-G, frozen
     tryJump(ride);
     step(ride, controlsFor(ride, game.keys), onHit);
+    recordSafe(ride);
     checkTouches(ride); // pickups, mines
     touchBombs(ride, game.finished);
     recordSkin(ride);
@@ -280,7 +355,11 @@ export function simulate(dt: number): number {
     acc -= DT;
   }
   if (!running(ride)) { acc = 0; settle(ride); return 1; } // finished mid-frame: show where it stopped
-  // Fell off the world? (Any way: gravity lines can turn it.)
+  tickCrashBack(ride);
+  if (game.ride !== ride) return 1; // put back: the new ride starts next frame
+  // Fell off the world? (Any way: gravity lines can turn it.) Not while a
+  // crash waits to put us back: the wait ends it wherever the ragdoll went.
+  if (ride.crashed && rules.crashBack !== null) return acc / DT;
   const p = ride.pts[0], B = bounds;
   const below = rules.killY !== null && p.y > rules.killY;
   if (below || (B && (p.y > B.y1 + FAR || p.y < B.y0 - FAR || p.x < B.x0 - FAR || p.x > B.x1 + FAR))) {

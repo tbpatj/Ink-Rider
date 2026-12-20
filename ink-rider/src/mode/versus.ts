@@ -7,7 +7,8 @@
 //
 //   draw     everyone in the round draws (and erases their own lines) with a
 //            length budget; ends on the timer or when all are ready
-//   race     3 s to "go", then everyone rides at once; crash = respawn, out of
+//   race     3 s to "go", then everyone rides at once; crash = a short wait,
+//            then back where the wheels were last on plain track; out of
 //            bounds = out; ends when everyone is done or on the time limit
 //   results  points for the round, then the next round's draw
 //   final    standings after the last round
@@ -292,7 +293,7 @@ function publish(): void {
 // ---- Phases ---------------------------------------------------------------
 
 function banner(kind: BannerKind): string {
-  if (kind === 'crashed') return 'Crashed!<small>Press Space, tap, or <kbd>Enter</kbd> to respawn</small>';
+  if (kind === 'crashed') return `Crashed!<small>Back on the track in ${CRASH_BACK} s</small>`;
   if (kind === 'lost') return 'Out of bounds<small>You\'re out this round: pick someone to watch</small>';
   const place = finishers().findIndex(([id]) => id === room.me);
   return `Finished ${ordinal(place + 1)}!<small>Pick someone to watch</small>`;
@@ -374,6 +375,12 @@ const mapReady = (): boolean => vs.mapLoad === 'ok';
 
 /** Every versus phase. Pickups never come back within a round: each is there once a round, for each rider. */
 const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, killY: killY(), banner, respawn: null });
+
+/**
+ * A crash in the race: this long out, then you're back where your wheels
+ * were last on plain track (a moment before the crash), not at the start.
+ */
+const CRASH_BACK = 1.5;
 
 /** No drawing or objects this close to the start or the finish while drawing: a clear run-up, a clean finish. */
 const KEEP_CLEAR = 150;
@@ -511,7 +518,7 @@ function enterPhase(ph: Phase, rebuild: boolean): void {
     // A checkpoint from an earlier round is no place to respawn in this one.
     game.saved = null;
     const riding = me && mapReady();
-    setRules({ ...baseRules(), draw: false, ride: riding ? 'race' : 'off', raceStart: vs.go, onFinish, onLost, coins: 'collect', onCoin });
+    setRules({ ...baseRules(), draw: false, ride: riding ? 'race' : 'off', raceStart: vs.go, onFinish, onLost, coins: 'collect', onCoin, crashBack: CRASH_BACK });
     spawn(game.vehicle, true);
     cam.follow = true;
     // No map, no race: out for the round, watching.

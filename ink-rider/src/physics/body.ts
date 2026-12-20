@@ -25,6 +25,8 @@ export interface Contact {
   kill: boolean;
   /** Got crushed between something moving and a line. */
   crush: boolean;
+  /** Touched only plain track: no special line, nothing moving or solid besides. */
+  plain: boolean;
 }
 
 /** A mover's shape. */
@@ -88,6 +90,12 @@ export interface BodyPoint {
   px: number;
   py: number;
   pang: number;
+  /**
+   * A ground point (wheel, runner, hover pad) standing on plain track after
+   * the latest step: the spot on the line under it. Null when it touched
+   * nothing, or anything else (a special line, a mover).
+   */
+  foot: Vec | null;
 }
 
 /** [point a, point b, rest length, stiffness] */
@@ -161,7 +169,7 @@ export interface Controls {
 export const NO_KEYS: Readonly<Controls> = { gas: false, brake: false, left: false, right: false };
 
 export function newPoint(i: number, x: number, y: number, ox: number, oy: number, r: number, im: number, kind: PointKind): BodyPoint {
-  return { i, x, y, ox, oy, r, im, kind, ang: 0, spin: 0, cn: null, vx: 0, vy: 0, px: x, py: y, pang: 0 };
+  return { i, x, y, ox, oy, r, im, kind, ang: 0, spin: 0, cn: null, vx: 0, vy: 0, px: x, py: y, pang: 0, foot: null };
 }
 
 /** Whether a point overlaps a solid line. */
@@ -245,7 +253,7 @@ function discDist(m: Mover, x: number, y: number): { d: number; ux: number; uy: 
 
 function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
   let nx = 0, ny = 0, hit = false, bx = 0, by = 0, bouncy = false, grav = false, honey = false;
-  let mx = 0, my = 0, deep = 0, kill = false, onLine = false, crush = false;
+  let mx = 0, my = 0, deep = 0, kill = false, onLine = false, crush = false, special = false;
   near(p.x, p.y, p.r, (s) => {
     const type = rideType(s.type);
     if (type === 's' || crumbled(b, s)) return;
@@ -255,6 +263,7 @@ function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
     const d = Math.sqrt(d2), ux = dx / d, uy = dy / d;
     p.x += ux * (p.r - d); p.y += uy * (p.r - d);
     nx += ux; ny += uy; hit = true; onLine = true;
+    if (type !== 'n') special = true;
     if (type === 't') { if (!b.crumble.has(s)) b.crumble.set(s, b.t); }
     else if (type === 'h') honey = true;
     else if (type === 'b') {
@@ -272,7 +281,7 @@ function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
       if (d >= p.r) continue;
       const depth = p.r - d;
       p.x += ux * depth; p.y += uy * depth;
-      nx += ux; ny += uy; hit = true;
+      nx += ux; ny += uy; hit = true; special = true;
       // The surface there moves round the hub: ω × r.
       const sx = p.x - ux * p.r - m.x1, sy = p.y - uy * p.r - m.y1;
       if (depth > deep) { deep = depth; mx = -sy * m.spin; my = sx * m.spin; }
@@ -297,7 +306,7 @@ function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
     }
     const ux = dx / d, uy = dy / d, depth = R - Math.min(d, R);
     p.x += ux * depth; p.y += uy * depth;
-    nx += ux; ny += uy; hit = true;
+    nx += ux; ny += uy; hit = true; special = true;
     if (depth > deep) { deep = depth; mx = m.vx; my = m.vy; }
     if (m.kill) kill = true;
     if (m.bouncy) bouncy = true;
@@ -307,7 +316,7 @@ function collide(b: Ride, p: BodyPoint, last: boolean): Contact | null {
   }
   if (!hit) return null;
   const l = Math.hypot(nx, ny) || 1;
-  return { x: nx / l, y: ny / l, bx, by, bouncy, grav, honey, mx, my, kill, crush };
+  return { x: nx / l, y: ny / l, bx, by, bouncy, grav, honey, mx, my, kill, crush, plain: onLine && !special };
 }
 
 /**
@@ -386,6 +395,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
     if (!best) continue;
     const s = best as Seg, type = rideType(s.type);
     held = true;
+    if (type === 'n') p.foot = { x: bx, y: by };
     const d = Math.sqrt(bd) || 1e-6, nx = (p.x - bx) / d, ny = (p.y - by) / d;
     sx += nx; sy += ny;
     const vn = (p.vx * nx + p.vy * ny) / DT;
@@ -427,6 +437,7 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     p.x += vx + gx; p.y += vy + gy;
     p.vx = vx; p.vy = vy; // before collisions, for bouncy lines
     p.cn = null;
+    p.foot = null;
   }
   stick(b, dt2);
   hover(b, keys, dt2);
@@ -459,7 +470,10 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
       else if (c.kill) onHit(b, 'kill');
       else if (p.kind === 'head' && b.def.crash) onHit(b, 'head');
     }
-    if (!b.crashed && (p.kind === 'wheel' || p.kind === 'skid')) { gnx += nx; gny += ny; grounded = true; }
+    if (!b.crashed && (p.kind === 'wheel' || p.kind === 'skid')) {
+      gnx += nx; gny += ny; grounded = true;
+      if (c.plain) p.foot = { x: p.x - nx * p.r, y: p.y - ny * p.r };
+    }
     // Gravity now pulls into this line (not in zero-G: there is none to turn).
     if (c.grav && p.kind !== 'head' && b.gScale) { b.gx = -nx * G; b.gy = -ny * G; }
     // On something moving, everything below works on velocity relative to it,
