@@ -183,9 +183,11 @@ Two reviews (sync/architecture, UX/input) changed these:
 - `objs` batches by bytes, not by 50.
 
 **Claims stay a function of the key**: a pickup's key carries its own
-respawn, `p:<id>@<s>` (or `@x` for never), so `back(key)` needs no object
-and every client agrees even mid-load. Editing a pickup's respawn gives it a
-new key: it shows again. Balls and missiles are keyed by their launch time
+respawn, `p:<id>@<s>` (`@x` for never, a bare `@` for the map's), so
+`back(key)` needs no object and every client agrees even mid-load. The claim
+is kept under `p:<id>` (claimRules.slot), so two riders who briefly see
+different respawn settings (an edit on its way) still contest the one pickup;
+each claim lasts as long as its own key says. Balls and missiles are keyed by their launch time
 in ms, not their number k, so changing a launcher's interval can't re-point
 an old claim at a new ball.
 

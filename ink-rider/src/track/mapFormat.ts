@@ -29,14 +29,24 @@ export function exportMap(list: Iterable<Seg>, objects: Iterable<Obj> = []): str
   return JSON.stringify({ chunks: { 0: lines }, flags: flagsWire(), ...(objs.length ? { objs } : {}) });
 }
 
+/** The tag an earlier load put on an id (freshObjIds): `<player>.<n>~`. */
+const LOAD_TAG = /^[\w-]+\.[0-9a-z]+~/;
+
 /**
  * New ids for a map's objects, the same for everyone it's loaded for: `tag~id`
  * (an earlier load's tag taken off first). An edit still on its way for an
  * object of the track before (same id, if the same map is loaded again) then
- * finds nothing to change, instead of landing on the new one.
+ * finds nothing to change, instead of landing on the new one. Every id comes
+ * out different: one that would be too long or already taken is `tag#n`.
  */
 export function freshObjIds(list: Obj[], tag: string): void {
-  for (const o of list) o.id = `${tag}~${o.id.replace(/^[^~]*~/, '')}`.slice(0, 80);
+  const used = new Set<string>();
+  list.forEach((o, i) => {
+    let id = `${tag}~${o.id.replace(LOAD_TAG, '')}`;
+    if (id.length > 80 || used.has(id)) id = `${tag}#${i}`;
+    used.add(id);
+    o.id = id;
+  });
 }
 
 export interface ImportedMap {

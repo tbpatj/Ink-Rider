@@ -9,8 +9,10 @@
 // Each p, c and m key ends with its object's own respawn after its last '@':
 // `p:<obj>@` (the map's), `p:<obj>@20` (back after 20 s, unless the mode says
 // otherwise) or `p:<obj>@x` (never). Always there, so an '@' in an object's
-// id (a hand-made map's) can't be mistaken for it. Changing the setting
-// changes the key, so it shows again.
+// id (a hand-made map's) can't be mistaken for it. A claim is kept under the
+// key without it (slot), so two riders who see different settings for a
+// moment (an edit on its way) still contest the one pickup; each claim keeps
+// how long it lasts from its own key.
 //   t:<seg>      a trap line, first touched         gives way TRAP_DELAY later, back TRAP_BACK after that
 //   b:<obj>:<ms> a launcher's ball, by its launch time in ms, popped   never (each ball flies once)
 import { menu } from '../mode/menu';
@@ -49,6 +51,8 @@ function ownRespawn(key: string): number | null | undefined {
 
 /** The object id in a p, c or m key (its respawn ending taken off). */
 const keyObj = (key: string): string => { const i = key.lastIndexOf('@'); return key.slice(2, i < 0 ? undefined : i); };
+/** Where a key's claim is kept: a p, c or m key without its respawn ending. */
+const slot = (key: string): string => (key[0] === 'p' || key[0] === 'c' || key[0] === 'm' ? key.slice(0, 2) + keyObj(key) : key);
 export const trapKey = (segId: string): string => `t:${segId}`;
 export const ballKey = (launcher: string, ms: number): string => `b:${launcher}:${ms}`;
 
@@ -102,6 +106,7 @@ export function initClaims(): void {
       return { scope: menu.screen, round: 0, local: false };
     },
     back,
+    slot,
     believe,
     // A ball a few seconds after it popped is over: its key can go if room is short.
     over: (key: string, c: Claim, now: number) => key[0] === 'b' && now - c.at > BALL_LIFE * 1000,

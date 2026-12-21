@@ -22,6 +22,8 @@ import { room } from '../state';
 import { gameMsg, isOpen, net } from './socket';
 
 export interface Claim {
+  /** Its key as sent (with what the taker knew of the thing: claimRules.slot keeps it under a plainer one). */
+  key: string;
   by: string;
   /** Shared clock, ms. */
   at: number;
@@ -44,6 +46,8 @@ export const claimRules = {
   epoch: (): Epoch => ({ scope: '', round: 0, local: true }),
   /** Ms after a claim that its thing is back (Infinity: not this round). The same on every client. */
   back: (_key: string): number => Infinity,
+  /** The key a claim is kept under: claims whose keys share it are about the one thing. */
+  slot: (key: string): string => key,
   /** Is someone's claim believable (a player in play, near enough to it)? */
   believe: (_from: string, _key: string): boolean => true,
   /** Is what this claim is about over for good, so forgetting it changes nothing (a ball long landed)? */
@@ -96,24 +100,24 @@ let ahead: { from: string; d: Record<string, unknown>; t: number }[] = [];
 
 /** Is the thing behind this key there (nobody's claim, or it came back)? */
 export function isFree(key: string, now = sharedNow()): boolean {
-  const c = claims.get(key);
+  const c = claims.get(claimRules.slot(key));
   return !c || now >= c.at + c.back;
 }
 
 /** The claim on a key that holds now, if its thing hasn't come back. */
 export function heldClaim(key: string, now = sharedNow()): Claim | undefined {
-  const c = claims.get(key);
+  const c = claims.get(claimRules.slot(key));
   return c && now < c.at + c.back ? c : undefined;
 }
 
 /**
- * Put claim c on key, if it wins. Two takes far enough apart that the thing
+ * Put claim c on its slot (claimRules.slot), if it wins. Two takes far enough apart that the thing
  * came back in between are both fine: the later one stays, whichever arrives
  * first. Closer than that it's a contest: the earlier (at, by) holds, and if
  * that turns out not to be ours, our undo runs. Returns whether c holds now.
  */
-function merge(key: string, c: Claim): boolean {
-  const old = claims.get(key);
+function merge(c: Claim): boolean {
+  const key = claimRules.slot(c.key), old = claims.get(key);
   if (old) {
     const first = old.at <= c.at ? old : c;
     if (Math.abs(c.at - old.at) >= first.back) {
@@ -145,9 +149,9 @@ function prune(): void {
 export function claim(key: string, undo?: (winner: string) => void, at = sharedNow()): boolean {
   syncEpoch();
   if (!isFree(key, at)) return false;
-  const c: Claim = { by: room.me ?? '', at: Math.round(at), back: claimRules.back(key), shared: !epoch.local };
-  if (!merge(key, c)) return false;
-  if (undo) undos.set(key, { fn: undo, t: performance.now() });
+  const c: Claim = { key, by: room.me ?? '', at: Math.round(at), back: claimRules.back(key), shared: !epoch.local };
+  if (!merge(c)) return false;
+  if (undo) undos.set(claimRules.slot(key), { fn: undo, t: performance.now() });
   if (c.shared) {
     // Queued even while the socket is down: it goes when we're back.
     const e = epochKey(), last = queue[queue.length - 1];
@@ -244,8 +248,8 @@ export function onTookMsg(from: string, d: Record<string, unknown>, got = perfor
     const key = list[i], at = list[i + 1], by = whole ? list[i + 2] : from;
     if (!okKey(key) || typeof at !== 'number' || !Number.isFinite(at) || typeof by !== 'string' || by === room.me) continue;
     if (!whole && (Math.abs(at - now) > MAX_SKEW || !claimRules.believe(from, key))) continue;
-    const c: Claim = { by, at, back: claimRules.back(key), shared: true };
-    if (merge(key, c)) claimRules.took(key, c, whole);
+    const c: Claim = { key, by, at, back: claimRules.back(key), shared: true };
+    if (merge(c)) claimRules.took(key, c, whole);
   }
 }
 
@@ -257,7 +261,7 @@ export function onTookMsg(from: string, d: Record<string, unknown>, got = perfor
 export function sendClaimsTo(to: string): void {
   syncEpoch();
   const now = sharedNow(), l: (string | number)[] = [];
-  for (const [k, c] of claims) if (c.shared && now < c.at + c.back && !claimRules.over(k, c, now)) l.push(k, c.at, c.by);
+  for (const [k, c] of claims) if (c.shared && now < c.at + c.back && !claimRules.over(k, c, now)) l.push(c.key, c.at, c.by);
   sendList(epochKey(), l, 3, to);
 }
 
