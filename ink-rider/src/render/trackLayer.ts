@@ -4,7 +4,7 @@ import { ctx } from '../dom';
 import { canReplace, clearClip, clearSpots, editor, lineTypeNow, objBlocked, objFirstNow, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
 import { drawObjGhost } from './objects';
 import { rules } from '../mode/rules';
-import { game } from '../game/ride';
+import { passedCheckpoints } from '../game/ride';
 import { crumbleK } from '../physics/body';
 import { sharedNow } from '../net/claims';
 import { rideType } from '../track/content';
@@ -69,7 +69,7 @@ function drawKeepClear(): void {
 export function drawFlags(): void {
   drawKeepClear();
   pennant(flags.start, '#16a34a', true);
-  for (const c of flags.cps) pennant(c, '#2563eb', game.reached.has(c.id));
+  for (const c of flags.cps) pennant(c, '#2563eb', passedCheckpoints().has(c.id));
   if (flags.finish) finishFlag(flags.finish);
 }
 

@@ -1,5 +1,5 @@
 // Race: everyone rides a big hand-made map at once, through every checkpoint
-// to the finish. No drawing. Once you finish (or give up) you watch the
+// to the finish, for as many laps as the host picked. No drawing. Once you finish (or give up) you watch the
 // others; when everyone is done the results show.
 //
 // Like versus, every client keeps the race's state and the host decides when
@@ -15,16 +15,17 @@
 //            or when the host ends it
 //   results  places and times, until the host picks what's next
 //
-//   race   {ph, n, left, go, pl, o, cn, dn, cp, j}  host → all: phase, race number, ms
+//   race   {ph, n, left, go, pl, o, cn, cc, dn, cp, j}  host → all: phase, race number, ms
 //                            to the deadline and to "go", players, options, lines in
-//                            a custom map, who is done (time or null) and checkpoints
-//                            passed, as the host knows them; j:1 to a late joiner
+//                            a custom map, checkpoints on the map (-1 not known yet),
+//                            who is done (time or null) and progress, as the host
+//                            knows them; j:1 to a late joiner
 //   rload  {n}       I have the map
-//   rcp    {n, c}    I've passed c checkpoints
+//   rcp    {n, c}    I've passed c gates in all (a lap is its checkpoints, then the line)
 //   finish {t, v, n} I crossed the finish, t seconds after "go"
 //   out    {n}       I gave up
 import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
-import { game, spawn } from '../game/ride';
+import { game, savedCheckpoint, spawn } from '../game/ride';
 import { setHeld } from '../game/pickups';
 import { gameMsg } from '../net/socket';
 import type { Ride } from '../physics/body';
@@ -36,6 +37,7 @@ import { sanitizeContent, setContent, type ContentOpts } from '../track/content'
 import { clearClaims, flushClaims } from '../net/claims';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
+import { pickChoices } from '../util/opts';
 import { setRules, type BannerKind } from './rules';
 import { GO_DELAY, isHost } from './versus';
 
@@ -44,10 +46,15 @@ export interface RaceOpts extends ContentOpts {
   map: string;
   /** Time limit, s. */
   limitS: number;
+  /** Times round: every checkpoint, then the finish line, each lap. */
+  laps: number;
 }
 
-export const RACE_CHOICES = { limitS: [300, 600, 900, 1200] } as const;
-export const DEFAULT_RACE_OPTS: RaceOpts = { map: '', limitS: 600, items: true, off: [] };
+export const RACE_CHOICES = {
+  laps: [1, 2, 3, 5],
+  limitS: [300, 600, 900, 1200],
+} as const satisfies Record<Exclude<keyof RaceOpts, 'map' | keyof ContentOpts>, readonly number[]>;
+export const DEFAULT_RACE_OPTS: RaceOpts = { map: '', limitS: 600, laps: 1, items: true, off: [] };
 
 export type RacePhase = 'load' | 'race' | 'results';
 const PHASES: RacePhase[] = ['load', 'race', 'results'];
@@ -73,10 +80,17 @@ export const race = {
   loaded: new Set<string>(),
   /** Done: finish time in seconds, or null for gave up. */
   done: new Map<string, number | null>(),
-  /** Checkpoints passed, by player. */
-  cps: new Map<string, number>(),
-  /** Our own checkpoints passed this race (respawns don't forget them). */
+  /**
+   * Gates passed in the whole race, by player: a lap is its checkpoints, then
+   * the finish line (see splitProgress). Ours too: our lap comes from it.
+   */
+  progress: new Map<string, number>(),
+  /** Checkpoints on the race's map: ours once it's on the track, else the host's word; -1 not known. */
+  cpN: -1,
+  /** Our own checkpoints passed this lap (respawns don't forget them): the ride's record (rules.passed). */
   passed: new Set<string>(),
+  /** performance.now() our lap started, for its time. */
+  lapAt: 0,
   /** Lines in a custom map, to know when it has all arrived. */
   customLines: 0,
   /** Whose ride we watch once we're done. */
@@ -101,23 +115,40 @@ export const raceHidden = (id: string | null): boolean =>
   !!id && race.on && race.phase === 'race' && (!race.players.has(id) || race.done.has(id));
 
 export const raceMapName = (o: RaceOpts = race.opts): string => (o.map === CUSTOM_MAP ? 'Custom map' : o.map ? prettyName(o.map) : 'No map');
-export const checkpointCount = (): number => flags.cps.length;
+/** The map's name, and the laps when there's more than one. */
+export const raceTitle = (o: RaceOpts = race.opts): string => `${raceMapName(o)}${o.laps > 1 ? ` · ${o.laps} laps` : ''}`;
+export const checkpointCount = (): number => (race.cpN >= 0 ? race.cpN : flags.cps.length);
+
+// ---- Progress -------------------------------------------------------------
+// Counted in gates: each lap's checkpoints, then its finish line. With one
+// lap that's checkpoints passed (and the finish), as before laps.
+
+export const gatesPerLap = (): number => checkpointCount() + 1;
+/** Every gate in the race: the last is the final finish line. */
+export const totalGates = (): number => race.opts.laps * gatesPerLap();
+export const progressOf = (id: string): number => race.progress.get(id) || 0;
+
+/** Which lap (1-based, at most the race's laps) and how many of its checkpoints. */
+export function splitProgress(p: number): { lap: number; cp: number } {
+  const g = gatesPerLap(), lap = Math.min(race.opts.laps, Math.floor(p / g) + 1);
+  return { lap, cp: Math.min(checkpointCount(), p - (lap - 1) * g) };
+}
 
 /** Finishers, fastest first. */
 export const raceFinishers = (): [string, number][] =>
   [...race.done].filter((e): e is [string, number] => e[1] !== null).sort((a, b) => a[1] - b[1]);
 
-/** Everyone in the race, in finishing order: finishers by time, then the rest by checkpoints passed. */
+/** Everyone in the race, in finishing order: finishers by time, then the rest by how far round they are. */
 export function raceStandings(): string[] {
   const fin = raceFinishers().map(([id]) => id);
   const rest = [...race.players].filter((id) => !fin.includes(id))
-    .sort((a, b) => (race.cps.get(b) || 0) - (race.cps.get(a) || 0) || nameOf(a).localeCompare(nameOf(b)));
+    .sort((a, b) => progressOf(b) - progressOf(a) || nameOf(a).localeCompare(nameOf(b)));
   return [...fin, ...rest];
 }
 
 export const ordinal = (n: number): string => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
-/** Our place right now: finished riders ahead, then by checkpoints. 1-based. */
+/** Our place right now: finished riders ahead, then by progress. 1-based. */
 export function myPlace(): number {
   return raceStandings().indexOf(room.me as string) + 1;
 }
@@ -127,8 +158,7 @@ export function myPlace(): number {
 export function sanitizeRaceOpts(o: unknown): RaceOpts {
   const x = (o && typeof o === 'object' ? o : {}) as Partial<RaceOpts>;
   const map = x.map === CUSTOM_MAP || isMapId(x.map) ? x.map : DEFAULT_RACE_OPTS.map;
-  const limitS = (RACE_CHOICES.limitS as readonly number[]).includes(x.limitS as number) ? (x.limitS as number) : DEFAULT_RACE_OPTS.limitS;
-  return { map, limitS, ...sanitizeContent(x) };
+  return { map, ...pickChoices(x, RACE_CHOICES, DEFAULT_RACE_OPTS), ...sanitizeContent(x) };
 }
 
 // ---- The wire -------------------------------------------------------------
@@ -142,6 +172,7 @@ interface RaceWire {
   pl: string[];
   o: RaceOpts;
   cn: number;
+  cc: number;
   dn: [string, number | null][];
   cp: [string, number][];
   j?: 1;
@@ -152,7 +183,7 @@ function wire(): RaceWire {
   const now = performance.now();
   const w: RaceWire = {
     k: 'race', ph: race.phase, n: race.n, left: Math.max(0, Math.round(race.deadline - now)),
-    pl: [...race.players], o: race.opts, cn: race.customLines, dn: [...race.done], cp: [...race.cps],
+    pl: [...race.players], o: race.opts, cn: race.customLines, cc: race.cpN, dn: [...race.done], cp: [...race.progress],
   };
   if (race.phase === 'race') w.go = Math.max(0, Math.round(race.go - now));
   return w;
@@ -180,6 +211,8 @@ export function applyRace(d: Record<string, unknown>): void {
   // Joining while the results show: no need to download the map just for the card.
   if (!race.on || n !== race.n) resetRace(n, sanitizeRaceOpts(d.o), Number(d.cn) || 0, !(d.j && ph === 'results'));
   race.on = true;
+  // The host's count of checkpoints, until our own map says.
+  if (race.cpN < 0 && Number.isInteger(d.cc) && (d.cc as number) >= 0) race.cpN = d.cc as number;
   race.phase = ph;
   setContent(race.opts);
   race.deadline = now + (Number(d.left) || 0);
@@ -190,7 +223,7 @@ export function applyRace(d: Record<string, unknown>): void {
     if (Array.isArray(e) && typeof e[0] === 'string' && !race.done.has(e[0]) && (e[1] === null || (typeof e[1] === 'number' && Number.isFinite(e[1])))) race.done.set(e[0], e[1]);
   }
   if (Array.isArray(d.cp)) for (const e of d.cp) {
-    if (Array.isArray(e) && typeof e[0] === 'string' && Number.isInteger(e[1])) race.cps.set(e[0], Math.max(race.cps.get(e[0]) || 0, e[1]));
+    if (Array.isArray(e) && typeof e[0] === 'string' && Number.isInteger(e[1])) race.progress.set(e[0], Math.max(progressOf(e[0]), e[1]));
   }
   raceEvents.enterRace();
   const key = `${n}:${ph}`;
@@ -215,7 +248,8 @@ function resetRace(n: number, opts: RaceOpts, customLines: number, load = true):
   race.customLines = customLines;
   race.loaded = new Set();
   race.done = new Map();
-  race.cps = new Map();
+  race.progress = new Map();
+  race.cpN = -1;
   race.passed = new Set();
   race.follow = null;
   race.entered = '';
@@ -254,6 +288,7 @@ function checkCustomLoaded(): void {
 
 function mapReady(): void {
   race.load = 'ok';
+  race.cpN = flags.cps.length;
   race.loaded.add(room.me as string);
   gameMsg({ k: 'rload', n: race.n });
   game.saved = null;
@@ -274,39 +309,60 @@ function lookAtStart(): void {
 
 // ---- Phases ---------------------------------------------------------------
 
-let finishNagged = 0;
+/** Our progress: kept here, and sent to everyone. */
+function setMyProgress(p: number): void {
+  race.progress.set(room.me as string, p);
+  gameMsg({ k: 'rcp', n: race.n, c: p });
+  raceEvents.changed();
+}
 
-/** The finish only counts after every checkpoint: these maps end right behind the start. */
-function canFinish(): boolean {
+/**
+ * Rode onto the finish line. It only counts after every checkpoint of the
+ * lap (these maps end right behind the start); then it's the finish, or the
+ * next lap: the checkpoints are to pass again, and a crash goes back to the
+ * start, just past the line.
+ */
+function onFinishLine(): 'stop' | 'go-on' {
   const need = flags.cps.filter((c) => !race.passed.has(c.id)).length;
-  if (need && performance.now() - finishNagged > 3000) {
-    finishNagged = performance.now();
+  if (need) {
     toast(`Not yet: ${need} checkpoint${need === 1 ? '' : 's'} to go`);
+    return 'go-on';
   }
-  return need === 0;
+  const { lap } = splitProgress(progressOf(room.me as string)), laps = race.opts.laps;
+  if (lap >= laps) return 'stop';
+  const now = performance.now(), lapTime = (now - race.lapAt) / 1000;
+  race.lapAt = now;
+  race.passed.clear();
+  game.saved = null;
+  setMyProgress(lap * gatesPerLap());
+  toast(`${lap + 1 === laps ? 'Final lap!' : `Lap ${lap + 1} of ${laps}`} (lap ${lap} in ${clock(lapTime)})`);
+  return 'go-on';
 }
 
 function onCheckpoint(id: string): void {
   if (race.passed.has(id) || !flags.cps.some((c) => c.id === id)) return;
+  const { lap } = splitProgress(progressOf(room.me as string));
   race.passed.add(id);
-  race.cps.set(room.me as string, race.passed.size);
   toast(`Checkpoint ${race.passed.size} of ${flags.cps.length}`);
-  gameMsg({ k: 'rcp', n: race.n, c: race.passed.size });
-  raceEvents.changed();
+  setMyProgress((lap - 1) * gatesPerLap() + race.passed.size);
 }
 
 function onFinish(ride: Ride): void {
   const t = r1(Math.max(0, (performance.now() - race.go) / 1000));
   race.done.set(room.me as string, t);
+  race.progress.set(room.me as string, totalGates());
   flushClaims(); // what we took on the way counts: it must reach them before we're done
   gameMsg({ k: 'finish', t, v: ride.v, n: race.n });
   applyPhaseRules(); // riding's over: watch
   raceEvents.changed();
 }
 
+/** Where a respawn puts us: the last checkpoint, or the start (none yet this lap). */
+const backTo = (): string => (savedCheckpoint() ? 'your last checkpoint' : 'the start');
+
 /** Fell off the world: no harm done in a race, just back to the last checkpoint (or the start). */
 function onLost(): void {
-  toast('Fell off! Back to your last checkpoint');
+  toast(`Fell off! Back to ${backTo()}`);
   spawn(game.vehicle, false, true);
 }
 
@@ -317,7 +373,7 @@ function banner(kind: BannerKind): string {
   }
   // Gave up (or the race moved on): nothing to respawn into.
   if (amDone() || race.phase !== 'race') return '';
-  return `${kind === 'lost' ? 'Fell off!' : 'Crashed!'}<small>Press Space, tap, or <kbd>Enter</kbd>: back to your last checkpoint</small>`;
+  return `${kind === 'lost' ? 'Fell off!' : 'Crashed!'}<small>Press Space, tap, or <kbd>Enter</kbd>: back to ${backTo()}</small>`;
 }
 
 /** m:ss.s */
@@ -331,13 +387,14 @@ function applyPhaseRules(): void {
   // The race's banner either way: once you're done, "ride again" would be wrong.
   const base = { draw: false, flags: false, lineTypes: false, objects: false, select: false, banner, coins: 'hide' } as const;
   const riding = race.phase === 'race' && inRace() && race.load === 'ok' && !amDone();
-  if (riding) setRules({ ...base, ride: 'race', raceStart: race.go, canFinish, onCheckpoint, onFinish, onLost });
+  if (riding) setRules({ ...base, ride: 'race', raceStart: race.go, onFinishLine, onCheckpoint, passed: () => race.passed, onFinish, onLost });
   else setRules({ ...base, ride: 'off' });
 }
 
 function enterPhase(ph: RacePhase): void {
   if (ph === 'race') {
     race.passed.clear();
+    race.lapAt = race.go;
     game.saved = null;
   }
   applyPhaseRules();
@@ -379,11 +436,14 @@ export function onRacePlayerMsg(from: string, d: Record<string, unknown>): boole
   if (!race.on || d.n !== race.n) return false;
   if (d.k === 'rload') race.loaded.add(from);
   else if (!race.players.has(from) || race.phase !== 'race') return true;
-  else if (d.k === 'rcp' && Number.isInteger(d.c)) race.cps.set(from, Math.max(race.cps.get(from) || 0, Math.min(d.c as number, flags.cps.length)));
+  // Only the finish message passes the last gate. Not knowing the map yet, take their word.
+  else if (d.k === 'rcp' && Number.isInteger(d.c)) race.progress.set(from, Math.max(progressOf(from), Math.min(d.c as number, race.cpN >= 0 ? totalGates() - 1 : Infinity)));
   else if (d.k === 'finish' && !race.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
+    // Every lap first: an `rcp` for the last line's checkpoints comes ahead of this on the same socket.
+    if (race.cpN >= 0 && progressOf(from) < totalGates() - 1) return true;
     // No faster than the time since "go" (plus a little for the trip).
     race.done.set(from, Math.min(Math.max(0, d.t), r1((performance.now() - race.go) / 1000 + 2)));
-    race.cps.set(from, flags.cps.length);
+    race.progress.set(from, totalGates());
     const place = raceFinishers().findIndex(([id]) => id === from);
     toast(`${nameOf(from)} finished ${ordinal(place + 1)} (${clock(d.t)})`);
   } else if (d.k === 'out' && !race.done.has(from)) {
@@ -421,10 +481,12 @@ export function startRace(opts: RaceOpts): void {
   race.players = new Set(everyone());
   race.deadline = performance.now() + LOAD_MS;
   race.customLines = o.map === CUSTOM_MAP ? segs.size : 0;
+  // A custom map's flags are already here; a listed map's we learn once it's loaded.
+  race.cpN = o.map === CUSTOM_MAP ? flags.cps.length : -1;
   race.opts = o;
   // The last race's results must not go out with the new one.
   race.done = new Map();
-  race.cps = new Map();
+  race.progress = new Map();
   const w = { ...wire(), n };
   // Sent before we apply it: applying can send our own `rload` at once (a
   // custom map is already here), and that must not reach anyone ahead of the race.

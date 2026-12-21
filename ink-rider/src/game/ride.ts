@@ -41,6 +41,11 @@ export const game = {
   saved: null as SavedCheckpoint | null,
   /** Crossed the finish: the ride stops until it restarts. */
   finished: false,
+  /**
+   * With rules.onFinishLine: the next time we ride onto the finish line it
+   * counts. Off after a crossing and after a spawn, on again once we're clear of it.
+   */
+  finishArmed: false,
   /** Onion skins: the ride as it was, oldest first. Only ever our own. */
   trail: [] as DrawPose[],
   /** performance.now() of a jump press not yet used (0: none). */
@@ -113,6 +118,11 @@ export function savedCheckpoint(): { flag: Checkpoint; save: SavedCheckpoint } |
 const FAR = 2500;
 /** Riding within this of a flag's pole passes it. */
 const FLAG_REACH = 26;
+/** Further than this from the finish re-arms it (more than the reach, so a bounce on its edge isn't a crossing). */
+const FINISH_REARM = FLAG_REACH * 1.5;
+
+/** The checkpoints passed: the mode's record if it keeps one (a race's lap), else this run's. */
+export const passedCheckpoints = (): ReadonlySet<string> => (rules.passed ? rules.passed() : game.reached);
 /** Physics steps per drawn frame (at 60 frames a second). */
 const STEPS_PER_FRAME = Math.round(1 / 60 / DT);
 
@@ -158,6 +168,7 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false, at: S
   // Racing: the clock is the race's, from the moment it went, respawns or not.
   if (rules.raceStart !== null) game.ride.t = Math.max(0, (performance.now() - rules.raceStart) / 1000);
   game.finished = false;
+  game.finishArmed = false;
   game.trail = [];
   skinSteps = 0;
   cam.follow = true;
@@ -332,16 +343,16 @@ function recordSkin(b: Ride): void {
 /** Passing checkpoints and the finish (not after a crash). */
 function checkFlags(b: Ride): void {
   if (b.crashed) return;
-  const near = (f: { x: number; y: number }): boolean => b.pts.slice(0, 3).some((p) => poleDist2(p, f) < FLAG_REACH * FLAG_REACH);
+  const near = (f: { x: number; y: number }, reach = FLAG_REACH): boolean => b.pts.slice(0, 3).some((p) => poleDist2(p, f) < reach * reach);
   for (const c of flags.cps) {
-    if (game.reached.has(c.id) || !near(c)) continue;
+    if (passedCheckpoints().has(c.id) || !near(c)) continue;
     game.reached.add(c.id);
     game.saved = { id: c.id, gx: b.gx, gy: b.gy, t: b.t, dir: b.dir };
     if (rules.onCheckpoint) rules.onCheckpoint(c.id);
     else toast(`Checkpoint ${game.reached.size} of ${flags.cps.length} saved`);
     updateRideUi();
   }
-  if (flags.finish && near(flags.finish) && (!rules.canFinish || rules.canFinish())) {
+  if (flags.finish && finishCrossed(flags.finish, near)) {
     game.finished = true;
     if (rules.onFinish) rules.onFinish(b);
     else {
@@ -351,6 +362,22 @@ function checkFlags(b: Ride): void {
     updateRideUi();
     sendPose();
   }
+}
+
+/**
+ * Does riding onto the finish now end the ride? Without a mode's say, any
+ * step in reach does. With one, only riding onto it while armed asks it.
+ */
+function finishCrossed(f: Vec, near: (f: Vec, reach?: number) => boolean): boolean {
+  const hook = rules.onFinishLine;
+  if (!hook) return near(f);
+  if (!game.finishArmed) {
+    if (!near(f, FINISH_REARM)) game.finishArmed = true;
+    return false;
+  }
+  if (!near(f)) return false;
+  game.finishArmed = false;
+  return hook() === 'stop';
 }
 
 let acc = 0;
