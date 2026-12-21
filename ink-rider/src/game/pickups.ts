@@ -8,7 +8,7 @@
 // is undone. It comes back after respawnMs() for everyone at once, worked out
 // from when it was taken, with nothing sent. Coins count in versus only
 // (rules.coins), each for whoever took it first, once per round. A mine
-// that went off in a race or versus match is gone for the rest of it. Either
+// that went off in a race is gone for the rest of it, in versus for the round. Either
 // way it stays on the track, hidden, so nothing a player put down is lost.
 import { rules } from '../mode/rules';
 import { flags } from '../track/flags';

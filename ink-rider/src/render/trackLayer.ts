@@ -1,7 +1,7 @@
 // The world behind the riders: dot grid, flags, the track, and the preview
 // of the line being drawn.
 import { ctx } from '../dom';
-import { clearClip, clearSpots, editor, lineTypeNow, objBlocked, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
+import { canReplace, clearClip, clearSpots, editor, lineTypeNow, objBlocked, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
 import { drawObjGhost } from './objects';
 import { rules } from '../mode/rules';
 import { game } from '../game/ride';
@@ -173,7 +173,7 @@ export function drawPreview(t: number): void {
 /** Lines already looked at this frame (near() can repeat one); reused, not reallocated each frame. */
 const previewSeen = new Set<Seg>();
 
-/** Replace: a ring in the new type's colour, and the lines in it that would change, lit up. */
+/** Replace: a ring in the new type's colour, and the lines in it that would change (with the ink left), lit up. */
 function replacePreview(x: number, y: number): void {
   const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), color = LINE_TYPES[t].color, seen = previewSeen, spots = clearSpots();
   seen.clear();
@@ -185,7 +185,7 @@ function replacePreview(x: number, y: number): void {
     if (seen.has(s)) return;
     seen.add(s);
     const [qx, qy] = closestOnSeg(x, y, s);
-    if ((qx - x) ** 2 + (qy - y) ** 2 < reach * reach && replaceable(s, t, spots)) { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
+    if ((qx - x) ** 2 + (qy - y) ** 2 < reach * reach && replaceable(s, t, spots) && canReplace(s, t)) { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
   });
   ctx.stroke();
   ctx.globalAlpha = 1;

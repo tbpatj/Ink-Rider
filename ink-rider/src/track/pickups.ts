@@ -27,7 +27,7 @@ export interface ItemInfo extends PickupInfo {
 }
 
 export const COLLECTS: Record<CollectId, PickupInfo> = {
-  taco: { name: 'Taco', tip: 'A few seconds where crashes can\'t knock you off', weight: 0.6, color: '#f59e0b' },
+  taco: { name: 'Taco', tip: 'A good long while where crashes can\'t knock you off', weight: 0.6, color: '#f59e0b' },
   coin: { name: 'Coin', tip: 'Bonus point in versus (one per coin, per round)', weight: 0.6, color: '#eab308' },
   zerog: { name: 'Zero-G', tip: 'No gravity for a few seconds', weight: 0.6, color: '#8b5cf6' },
   reverse: { name: 'Reverse', tip: 'Your controls swap for a few seconds (a bad one)', weight: 0.6, color: '#db2777' },

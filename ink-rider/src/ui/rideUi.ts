@@ -1,7 +1,7 @@
 // The ride bar (play/pause, onion skin, restart, vehicle), the ride stats,
 // the crash and finish banner, and the on-screen ride buttons for touch screens.
 import { $, coarsePointer } from '../dom';
-import { cycleVehicle, game, isOver, restart, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay, useHeldItem } from '../game/ride';
+import { cycleVehicle, game, isOver, restart, rideRunning, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay, useHeldItem } from '../game/ride';
 import { FX, fxLeft } from '../game/effects';
 import { hands } from '../game/pickups';
 import { ITEMS } from '../track/pickups';
@@ -13,6 +13,7 @@ import { room } from '../state';
 import { setIcon } from './icons';
 import { artSvg } from '../render/pickupArt';
 import { releaseTouch } from '../input/touchZones';
+import { dropTouchEdits } from '../input/canvasInput';
 
 /** Every drop-down menu. */
 const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'settingsMenu'];
@@ -55,14 +56,14 @@ export function updateRideUi(): void {
   const controls = hasControls(VEHICLES[game.vehicle]);
   $('rideInfo').hidden = !inRoom || !ride || (ride.paused && ride.t === 0);
   $('keysHelp').innerHTML = controls ? KEYS_HELP : SLED_HELP;
-  const ridingTouch = inRoom && !!playing && coarsePointer();
+  const ridingTouch = rideRunning() && coarsePointer();
   // Out of the round or finished in a race: nothing left to steer, and the buttons would cover the watch list.
   const raceOver = rules.ride === 'off' || (rules.ride === 'race' && (game.finished || !!ride?.lost));
   $('touch').hidden = !ridingTouch || raceOver;
   if ($('touch').hidden) releaseTouch(); // no thumb holds a key it can no longer see
   $('touch').classList.toggle('jumpOnly', !controls);
   document.body.classList.toggle('riding-touch', ridingTouch);
-  if (ridingTouch) closeMenus();
+  if (ridingTouch) { closeMenus(); dropTouchEdits(); } // and a finger already drawing stops
   const banner = $('banner');
   const tap = coarsePointer() ? 'Tap' : 'Press Space or click';
   const back = cp ? `${tap} or <kbd>Enter</kbd>: back to the checkpoint · <kbd>R</kbd> starts over` : `${tap} to restart`;

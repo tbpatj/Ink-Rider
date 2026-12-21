@@ -5,7 +5,7 @@
 // thing yet (a newcomer's map may still be loading):
 //   p:<obj>      a collectable or a usable item     back after respawnMs()
 //   c:<obj>      a coin                             never, this round
-//   m:<obj>      a mine                             racing: never, this match; else respawnMs()
+//   m:<obj>      a mine                             racing: never, this round; else respawnMs()
 //   t:<seg>      a trap line, first touched         gives way TRAP_DELAY later, back TRAP_BACK after that
 //   b:<obj>:<k>  ball k of a launcher, popped       never (each ball flies once)
 import { menu } from '../mode/menu';
@@ -79,8 +79,6 @@ export function initClaims(): void {
     believe,
     // A ball a few seconds after it popped is over: its key can go if room is short.
     over: (key: string, c: Claim, now: number) => key[0] === 'b' && now - c.at > BALL_LIFE * 1000,
-    // A mine set off while racing stays gone for the whole match.
-    keep: (key: string) => key[0] === 'm',
     took,
   });
   traps.touchedAt = (s, now) => heldClaim(trapKey(s.id), now)?.at;

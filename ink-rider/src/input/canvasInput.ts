@@ -1,13 +1,22 @@
 // Mouse, pen and touch on the canvas: draw, erase, pan, pinch and wheel zoom.
 //
-// Touch: one finger draws (or erases, or pans with the pan tool). A second
-// finger turns it into a pinch: zoom and pan with both, take back whatever the
-// first finger had started, and draw nothing until every finger is up.
-import { canvas } from '../dom';
+// Touch: one finger draws (or erases, replaces, places, or pans with the pan
+// tool), but only once it is clearly one finger: a press waits (TOUCH_WAIT_MS)
+// and acts when it is let go (a tap) or dragged past TAP_PX. A second finger
+// before then makes it a pinch and nothing happens to the track. A second
+// finger later still turns it into a pinch: zoom and pan with both, take back
+// the first finger's stroke or object (an erase or a replace already done
+// stays), and draw nothing until every finger is up.
+//
+// While a ride is going on a touch screen, touches (and pens) never draw or
+// place: the toolbar is hidden then, and a gesture under way when the ride
+// starts is dropped (dropTouchEdits). A tap uses the item in our hands; a pinch
+// zooms, and the camera keeps following.
+import { canvas, coarsePointer } from '../dom';
 import { cancelStroke, editor, eraseAt, hasInk, newSeg, placeFlag, placeObj, replaceAt, snap } from '../editor/editor';
 import { toast } from '../ui/toast';
 import { hands } from '../game/pickups';
-import { riding, useHeldItem } from '../game/ride';
+import { rideRunning, riding, useHeldItem } from '../game/ride';
 import { onRulesChange, rules } from '../mode/rules';
 import { flush } from '../net/sync';
 import { cam, clampZoom, screenToWorldDelta, toWorld, view } from '../render/camera';
@@ -20,6 +29,14 @@ const FREEHAND_STEP2 = 200;
 /** Shortest segment kept when a stroke ends (squared): straight lines, freehand. */
 const MIN_STRAIGHT2 = 50;
 const MIN_FREEHAND2 = 16;
+/** A press that moves less than this (screen px) is a tap, more a drag. */
+const TAP_PX = 10;
+/** A touch drags the track no sooner than this after it went down: time for a pinch's second finger. */
+const TOUCH_WAIT_MS = 120;
+/** A tap that uses the item in our hands lets go within this. */
+const ITEM_TAP_MS = 250;
+/** At most this many moves kept while a press waits, to replay once it starts. */
+const MAX_PATH = 64;
 
 let panning: { sx: number; sy: number; cx: number; cy: number } | null = null;
 let eraseHeld = false;
@@ -27,97 +44,99 @@ let eraseHeld = false;
 let replacing: Set<string> | null = null;
 const touches = new Map<number, Vec>(); // pointerId -> screen position
 let pinch: { d0: number; zoom0: number; world: Vec } | null = null; // while two fingers are (or were) down
-/**
- * A press that may be a tap to use the item in our hands (a touch, or free
- * draw, where pressing also draws, erases or places): it is one if it lets
- * go soon, where it began. `flag`: a flag it would place if it isn't.
- */
-let itemTap: { id: number; x: number; y: number; t: number; follow: boolean; flag: Vec | null } | null = null;
-const ITEM_TAP_MS = 250;
-const ITEM_TAP_PX = 8;
 
-function touchMid(): Vec & { d: number } {
-  const [a, b] = [...touches.values()];
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+/**
+ * A press waiting to see what it is: a touch (a tap, a drag, or the first
+ * finger of a pinch), or one that may be a tap to use the item in our hands.
+ * `edit`: the tool acts on it (beginPress, at `w`) once it is a drag or let
+ * go. `item`: a quick, still tap uses the item instead. `follow`: the camera's
+ * follow before the press (a tap keeps it). `path`: where it moved while
+ * waiting (world), replayed once it starts, so a fast drag loses nothing.
+ */
+let press: {
+  id: number; x: number; y: number; w: Vec; t: number; touch: boolean; path: Vec[];
+  edit: boolean; item: boolean; follow: boolean; dragged: boolean; timer: ReturnType<typeof setTimeout> | null;
+} | null = null;
+/** The pointer type of the one-pointer gesture under way (or last), for dropTouchEdits. */
+let gestureType = '';
+
+function dropPress(): void {
+  if (press?.timer) clearTimeout(press.timer);
+  press = null;
 }
 
-function startPinch(): void {
-  cancelStroke(); // take back the first finger's stroke
+/** Touches and pens do nothing to the track while a ride is going on a touch screen (its toolbar is hidden). */
+const noEditFor = (pointerType: string): boolean => pointerType !== 'mouse' && rideRunning() && coarsePointer();
+const noEditNow = (e: PointerEvent): boolean => noEditFor(e.pointerType);
+
+/** End any drag on the track (lines retyped so far go out). The stroke is the caller's. */
+function endDrags(): void {
   panning = null;
   eraseHeld = false;
-  replacing = null;
-  itemTap = null;
-  editor.objDrag = null; // a second finger cancels placing
+  if (replacing) { replacing = null; flush(); }
+  editor.objDrag = null;
   editor.pointer.snap = null;
-  const m = touchMid();
-  pinch = { d0: m.d, zoom0: cam.zoom, world: toWorld(m.x, m.y) };
-  cam.follow = false;
 }
 
-function movePinch(p: NonNullable<typeof pinch>): void {
-  if (touches.size < 2) return;
-  const m = touchMid();
-  cam.zoom = clampZoom(p.zoom0 * m.d / p.d0);
-  const d = screenToWorldDelta(m.x - view.w / 2, m.y - view.h / 2); // keep the pinched spot under the fingers
-  cam.x = p.world.x - d.x;
-  cam.y = p.world.y - d.y;
-}
-
-function onPointerDown(e: PointerEvent): void {
-  canvas.setPointerCapture(e.pointerId);
-  closeMenus();
-  if (e.pointerType === 'touch') {
-    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size >= 2) { if (touches.size === 2) startPinch(); return; }
-    if (pinch) return;
-  }
-  const w = toWorld(e.clientX, e.clientY);
-  // Holding an item while riding: a press uses it, aimed there. A mouse
-  // while racing (no drawing) at once; otherwise only a tap, so strokes still
-  // draw and a pinch or a pan doesn't spend it.
-  itemTap = null;
-  if (hands.held && riding() && e.button === 0 && room.code) {
-    if (!rules.draw && e.pointerType === 'mouse') { useHeldItem(w); return; }
-    // Whatever the tool: a quick, still tap is the item, never a dot, an erase, a flag or an object.
-    itemTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), follow: cam.follow, flag: null };
-  }
-  if (editor.tool === 'pan' || e.button === 1 || e.button === 2) {
-    panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
-    cam.follow = false;
-    return;
-  }
+/**
+ * What the tool does on a press at w, by the rules as they are now (a
+ * waiting press may start after they changed): start a stroke, an erase or
+ * replace drag, or an object; put down a flag.
+ */
+function beginPress(w: Vec): void {
   if (!room.code) return;
   // Placing an object: press, drag to shape or aim it, let go to put it down.
   if (rules.place || (editor.tool === 'object' && rules.draw && rules.objects)) { editor.objDrag = { a: w, b: w }; return; }
   if (!rules.draw) return;
-  // Maybe an item tap: erase and replace start once the pointer moves, a flag goes down on letting go.
-  const maybeTap = itemTap?.id === e.pointerId;
-  if (editor.tool === 'erase') { eraseHeld = true; if (!maybeTap) eraseAt(w.x, w.y); return; }
-  if (editor.tool === 'replace') { replacing = new Set(); if (!maybeTap) replaceAt(w.x, w.y, replacing, false); return; }
+  if (editor.tool === 'erase') { eraseHeld = true; eraseAt(w.x, w.y); return; }
+  if (editor.tool === 'replace') { replacing = new Set(); replaceAt(w.x, w.y, replacing, false); return; }
   const p = snap(w);
-  if (editor.tool === 'flag') { if (maybeTap) itemTap!.flag = p; else placeFlag(p); return; }
+  if (editor.tool === 'flag') { placeFlag(p); return; }
   if (!hasInk()) { toast('Out of ink'); return; }
   editor.stroke = { start: { x: p.x, y: p.y }, last: { x: p.x, y: p.y }, straight: editor.tool === 'line', ids: [] };
 }
 
-function onPointerMove(e: PointerEvent): void {
-  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinch) { movePinch(pinch); return; }
-  const w = toWorld(e.clientX, e.clientY), pointer = editor.pointer, stroke = editor.stroke;
-  pointer.inside = true;
-  if (panning) {
-    const d = screenToWorldDelta(e.clientX - panning.sx, e.clientY - panning.sy);
-    cam.x = panning.cx - d.x;
-    cam.y = panning.cy - d.y;
-    return;
-  }
-  // Erase and replace work where the pointer is, not at the line end it would snap to.
+/**
+ * A ride started (ui/rideUi.ts): a touch gesture under way does nothing more.
+ * A waiting press is dropped, a stroke taken back, an object not put down;
+ * what an erase or replace already did stays.
+ */
+export function dropTouchEdits(): void {
+  if (!noEditFor(gestureType)) return;
+  if (press && !press.item) dropPress(); // a tap may still use the item in our hands
+  else if (press) press.edit = false;
+  cancelStroke();
+  endDrags();
+  editor.pointer.inside = false;
+}
+
+/** A waiting press that was dragged starts the tool, once a touch has waited long enough, and catches up with the path. */
+function startDragged(): void {
+  const p = press;
+  if (!p?.dragged || !p.edit) return;
+  const wait = p.touch ? p.t + TOUCH_WAIT_MS - performance.now() : 0;
+  if (wait > 0) { if (!p.timer) p.timer = setTimeout(() => { if (press === p) { p.timer = null; startDragged(); } }, wait); return; }
+  dropPress();
+  beginPress(p.w);
+  for (const w of p.path) dragTo(w);
+  pointAt(p.path[p.path.length - 1] ?? p.w); // the previews catch up too
+}
+
+/** Where the pointer is, for the tool previews and our shared cursor. Erase, replace and objects work where it is, the rest at the line end it snaps to. */
+function pointAt(w: Vec): void {
+  const pointer = editor.pointer, stroke = editor.stroke;
   const p = editor.tool === 'erase' || editor.tool === 'replace' || editor.tool === 'object' ? { ...w, snapped: false } : snap(w, stroke?.straight ? stroke.start : null);
+  pointer.inside = true;
   pointer.wx = p.x; pointer.wy = p.y; pointer.snap = p.snapped ? p : null; pointer.dirty = true;
+}
+
+/** The pointer moved to w with the tool going: shape the object, erase, replace or draw along. */
+function dragTo(w: Vec): void {
   if (editor.objDrag) { editor.objDrag.b = w; return; }
   if (!rules.draw) return;
   if (eraseHeld) { eraseAt(w.x, w.y); return; }
   if (replacing) { replaceAt(w.x, w.y, replacing, true); return; }
+  const stroke = editor.stroke;
   if (!stroke || stroke.straight) return;
   // Freehand: a new segment every ~14 px, like the old version.
   if ((w.x - stroke.last.x) ** 2 + (w.y - stroke.last.y) ** 2 >= FREEHAND_STEP2) {
@@ -126,31 +145,104 @@ function onPointerMove(e: PointerEvent): void {
   }
 }
 
+function touchMid(): Vec & { d: number } {
+  const [a, b] = [...touches.values()];
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+}
+
+function startPinch(): void {
+  cancelStroke(); // take back the first finger's stroke
+  dropPress(); // and whatever it hadn't started
+  endDrags(); // an object being placed too
+  const m = touchMid();
+  pinch = { d0: m.d, zoom0: cam.zoom, world: toWorld(m.x, m.y) };
+  // Riding: zoom, and the camera keeps following.
+  if (!rideRunning()) cam.follow = false;
+}
+
+function movePinch(p: NonNullable<typeof pinch>): void {
+  if (touches.size < 2) return;
+  const m = touchMid();
+  cam.zoom = clampZoom(p.zoom0 * m.d / p.d0);
+  if (cam.follow) return; // following the ride: zoom only, or the camera would be pulled two ways
+  const d = screenToWorldDelta(m.x - view.w / 2, m.y - view.h / 2); // keep the pinched spot under the fingers
+  cam.x = p.world.x - d.x;
+  cam.y = p.world.y - d.y;
+}
+
+function onPointerDown(e: PointerEvent): void {
+  canvas.setPointerCapture(e.pointerId);
+  closeMenus();
+  const touch = e.pointerType === 'touch';
+  if (touch) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size >= 2) { if (touches.size === 2) startPinch(); return; }
+    if (pinch) return;
+  }
+  dropPress();
+  gestureType = e.pointerType;
+  const w = toWorld(e.clientX, e.clientY), follow = cam.follow;
+  // Holding an item while riding: a press uses it, aimed there. A mouse
+  // while racing (no drawing) at once; otherwise only a tap, so strokes still
+  // draw and a pinch or a pan doesn't spend it.
+  const item = !!hands.held && riding() && e.button === 0 && !!room.code;
+  if (item && !rules.draw && e.pointerType === 'mouse') { useHeldItem(w); return; }
+  const noEdit = noEditNow(e);
+  if (noEdit) editor.pointer.inside = false; // no tool preview under a finger while riding
+  const pan = !noEdit && (editor.tool === 'pan' || e.button === 1 || e.button === 2);
+  if (pan) {
+    panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
+    cam.follow = false;
+  }
+  const edit = !noEdit && !pan;
+  // A touch waits to see if it's a tap, a drag or a pinch; so does a press that may be an item tap.
+  if (item || (edit && touch)) press = { id: e.pointerId, x: e.clientX, y: e.clientY, w, t: performance.now(), touch, path: [], edit, item, follow, dragged: false, timer: null };
+  else if (edit) beginPress(w);
+}
+
+function onPointerMove(e: PointerEvent): void {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch) { movePinch(pinch); return; }
+  const w = toWorld(e.clientX, e.clientY);
+  if (press?.id === e.pointerId && press.edit) {
+    // Waiting: remember the way (replayed when it starts), start once it's a drag.
+    if (press.path.length < MAX_PATH) press.path.push(w);
+    if (!press.dragged && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= TAP_PX) { press.dragged = true; startDragged(); }
+    if (press?.id === e.pointerId) { pointAt(w); return; } // still waiting: nothing to the track yet, but the previews follow
+  }
+  if (noEditNow(e)) { editor.pointer.inside = false; return; }
+  if (panning) {
+    editor.pointer.inside = true;
+    const d = screenToWorldDelta(e.clientX - panning.sx, e.clientY - panning.sy);
+    cam.x = panning.cx - d.x;
+    cam.y = panning.cy - d.y;
+    return;
+  }
+  pointAt(w);
+  dragTo(w);
+}
+
 function onPointerEnd(e: PointerEvent): void {
   if (touches.delete(e.pointerId) && pinch) {
     if (!touches.size) pinch = null;
     return; // fingers lifting after a pinch never draw
   }
   if (pinch) return;
-  const tap = itemTap;
-  itemTap = null;
-  if (tap && tap.id === e.pointerId && performance.now() - tap.t < ITEM_TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < ITEM_TAP_PX) {
+  const p = press?.id === e.pointerId ? press : null;
+  if (p) dropPress();
+  if (p?.item && performance.now() - p.t < ITEM_TAP_MS && Math.hypot(e.clientX - p.x, e.clientY - p.y) < TAP_PX) {
     // A tap: no stroke from it, the camera keeps following, and the item goes.
-    panning = null;
     cancelStroke();
-    eraseHeld = false;
-    replacing = null;
-    editor.objDrag = null;
-    cam.follow = tap.follow;
+    endDrags();
+    cam.follow = p.follow;
     useHeldItem(toWorld(e.clientX, e.clientY));
     return;
   }
-  if (tap?.flag) placeFlag(tap.flag); // not a tap after all: the flag it pressed for
-  panning = null;
-  eraseHeld = false;
-  if (replacing) { replacing = null; flush(); }
+  // Let go before it started: a tap, so the tool acts on it now (and finishes below).
+  if (p?.edit) beginPress(p.w);
   const drag = editor.objDrag;
-  if (drag) { editor.objDrag = null; placeObj(drag.a, toWorld(e.clientX, e.clientY)); }
+  endDrags();
+  if (drag) placeObj(drag.a, toWorld(e.clientX, e.clientY));
   const stroke = editor.stroke;
   if (stroke) {
     const end = snap(toWorld(e.clientX, e.clientY), stroke.straight ? stroke.start : null);
@@ -160,6 +252,17 @@ function onPointerEnd(e: PointerEvent): void {
     editor.stroke = null;
     flush();
   }
+}
+
+/** The browser took the pointer away (a system gesture, a palm): nothing it was doing counts. */
+function onPointerCancel(e: PointerEvent): void {
+  if (touches.delete(e.pointerId) && pinch) {
+    if (!touches.size) pinch = null;
+    return;
+  }
+  if (press?.id === e.pointerId) dropPress();
+  cancelStroke();
+  endDrags();
 }
 
 function onWheel(e: WheelEvent): void {
@@ -173,10 +276,13 @@ function onWheel(e: WheelEvent): void {
 
 /** End any stroke or erase drag the rules no longer allow (a phase or screen changed under it). */
 function onRules(): void {
+  // A press still waiting would act by the old rules: drop it (a tap may still use the item in our hands).
+  if (press?.item) press.edit = false;
+  else dropPress();
   if (!rules.place && !(rules.draw && rules.objects)) editor.objDrag = null;
   if (rules.draw) return;
   eraseHeld = false;
-  replacing = null;
+  if (replacing) { replacing = null; flush(); }
   if (editor.stroke) { editor.stroke = null; flush(); }
 }
 
@@ -189,7 +295,7 @@ export function initCanvasInput(): void {
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerEnd);
-  canvas.addEventListener('pointercancel', onPointerEnd);
+  canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') editor.pointer.inside = false; });
   canvas.addEventListener('wheel', onWheel, { passive: false });
 }

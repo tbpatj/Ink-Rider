@@ -52,7 +52,14 @@ export const editor = {
 export const lineTypeNow = (): LineTypeId => rules.forceType ?? (rules.lineTypes ? editor.lineType : 'n');
 
 /**
- * Snap to the nearest line end within 20 screen px, or (Axis) line up with
+ * A line no tool touches or snaps to: the map's own scenery in versus
+ * (rules.fixedMapScenery). No versus item draws scenery, so a map line of
+ * that type is always one the map came with.
+ */
+export const fixedLine = (s: Seg): boolean => rules.fixedMapScenery && s.by === MAP_OWNER && s.type === 's';
+
+/**
+ * Snap to the nearest line end within 20 screen px (never a fixed line's), or (Axis) line up with
  * the start of the line being drawn.
  */
 export function snap(w: Vec, from?: Vec | null): SnapResult {
@@ -60,6 +67,7 @@ export function snap(w: Vec, from?: Vec | null): SnapResult {
   const reach = 20 / cam.zoom;
   let best: Vec | null = null, bd = reach * reach;
   near(w.x, w.y, reach, (s) => {
+    if (fixedLine(s)) return;
     for (const [x, y] of [[s.x1, s.y1], [s.x2, s.y2]]) {
       const d = (x - w.x) ** 2 + (y - w.y) ** 2;
       if (d < bd) { bd = d; best = { x, y }; }
@@ -107,11 +115,11 @@ const OPEN_END_GAP = 20;
 /** The smallest a zone gets. */
 const MIN_CLEAR = 40;
 
-/** Does a map line end at (x, y) with no other map line going on from it? */
+/** Does a map line end at (x, y) with no other map line going on from it? Fixed lines (versus scenery) don't count. */
 function openMapEnd(x: number, y: number): boolean {
   const ends = new Set<Seg>(); // near() may visit a line more than once
   near(x, y, 1, (s) => {
-    if (s.by === MAP_OWNER && ((Math.abs(s.x1 - x) < 0.5 && Math.abs(s.y1 - y) < 0.5) || (Math.abs(s.x2 - x) < 0.5 && Math.abs(s.y2 - y) < 0.5))) ends.add(s);
+    if (s.by === MAP_OWNER && !fixedLine(s) && ((Math.abs(s.x1 - x) < 0.5 && Math.abs(s.y1 - y) < 0.5) || (Math.abs(s.x2 - x) < 0.5 && Math.abs(s.y2 - y) < 0.5))) ends.add(s);
   });
   return ends.size <= 1;
 }
@@ -127,7 +135,7 @@ export function clearSpots(): ClearZone[] {
   return [flags.start, ...(flags.finish ? [flags.finish] : [])].map((f) => {
     let r = R;
     near(f.x, f.y, R, (s) => {
-      if (s.by !== MAP_OWNER) return;
+      if (s.by !== MAP_OWNER || fixedLine(s)) return; // nothing can be drawn onto a fixed line's end
       for (const [x, y] of [[s.x1, s.y1], [s.x2, s.y2]]) {
         const d = Math.hypot(x - f.x, y - f.y);
         if (d < R && d - OPEN_END_GAP < r && openMapEnd(x, y)) r = Math.max(MIN_CLEAR, d - OPEN_END_GAP);
@@ -201,6 +209,21 @@ function addOwnSeg(a: Vec, b: Vec): void {
   spendInk(segLen(s));
 }
 
+/** Getting rid of a special line (erasing it, or replacing it with plain track) takes this many times its length in ink. */
+const SPECIAL_UNDO_COST = 2;
+
+/** A special line: any type but track and scenery. */
+const isSpecial = (s: Seg): boolean => s.type !== 'n' && s.type !== 's';
+
+/** Ink to erase a line: its length, more for a special one. */
+const eraseCost = (s: Seg): number => segLen(s) * (isSpecial(s) ? SPECIAL_UNDO_COST : 1);
+
+/** Ink to replace a line with type t: its length, more to turn a special one back into plain track. */
+const replaceCost = (s: Seg, t: LineTypeId): number => segLen(s) * (t === 'n' && isSpecial(s) ? SPECIAL_UNDO_COST : 1);
+
+/** Is there ink enough to replace this line with type t (always, without an ink limit)? */
+export const canReplace = (s: Seg, t: LineTypeId): boolean => !rules.ink || replaceCost(s, t) <= rules.ink.left;
+
 /** Remove segments (and objects) by id, here and for everyone. */
 function eraseIds(gone: Set<string>): void {
   for (const id of gone) { removeSeg(id); removeObj(id); }
@@ -211,12 +234,13 @@ function eraseIds(gone: Set<string>): void {
 /**
  * Erase every line within 8 screen px of (x, y), and any checkpoint or finish
  * flag there, and objects. With an ink limit only your own lines can go
- * (never the map's), each costs its length, and one longer than the ink left
- * stays; an object costs the whole ink bar and needs it untouched.
+ * (never the map's), each costs eraseCost (a special line double its length),
+ * and one that costs more than the ink left stays; an object costs the whole
+ * ink bar and needs it untouched.
  */
 export function eraseAt(x: number, y: number): void {
   const reach = 8 / cam.zoom, gone = new Set<string>(), ink = rules.ink;
-  let short = false;
+  let short: Seg | null = null;
   // With an ink limit an object (anyone's) costs a whole, untouched ink bar:
   // the nearest one goes, all the ink with it, and nothing else this time.
   if (ink) {
@@ -236,8 +260,8 @@ export function eraseAt(x: number, y: number): void {
     if ((qx - x) ** 2 + (qy - y) ** 2 >= reach * reach) return;
     if (ink) {
       if (s.by !== room.me) return;
-      const l = segLen(s);
-      if (l > ink.left) { short = true; return; }
+      const l = eraseCost(s);
+      if (l > ink.left) { short = s; return; }
       spendInk(l);
     }
     gone.add(s.id);
@@ -245,7 +269,7 @@ export function eraseAt(x: number, y: number): void {
   // Objects too, freely without an ink limit.
   if (!ink) for (const o of objs.values()) if (objDist2(o, x, y) < (reach + 14) ** 2) gone.add(o.id);
   if (gone.size) eraseIds(gone);
-  if (short) toast('Not enough ink left to erase that');
+  if (short) toast(eraseCost(short) > segLen(short) ? 'Not enough ink left: erasing special lines takes double ink' : 'Not enough ink left to erase that');
   if (!rules.flags) return;
   const p = { x, y }, hit = (f: { x: number; y: number }): boolean => poleDist2(p, f) < reach * reach;
   const cps = flags.cps.filter((c) => !hit(c));
@@ -265,10 +289,11 @@ const mapLineInZone = (s: Seg, spots: ClearZone[]): boolean =>
 /**
  * Would replacing this line change it? Any line can be retyped, the map's too
  * (it can't be erased), except a map line in a keep-clear zone (`spots`, from
- * clearSpots()): the run-up and the finish stay as the map made them.
+ * clearSpots()): the run-up and the finish stay as the map made them. Nor a
+ * fixed line (the map's scenery in versus).
  */
 export const replaceable = (s: Seg, t: LineTypeId, spots: ClearZone[]): boolean =>
-  s.type !== t && !mapLineInZone(s, spots);
+  s.type !== t && !fixedLine(s) && !mapLineInZone(s, spots);
 
 let zoneToastAt = 0;
 
@@ -276,8 +301,8 @@ let zoneToastAt = 0;
  * Replace: turn lines near (x, y) into the current type, keeping their shape,
  * id and author. `all` takes every line in reach (dragging), otherwise only
  * the nearest (a tap). Lines in `done` were already handled this drag. With
- * an ink limit each costs its length (none if it is that type already), and
- * one longer than the ink left stays. Map lines can be retyped (not erased),
+ * an ink limit each costs replaceCost (its length; double to turn a special
+ * line into plain track), and one that costs more than the ink left stays. Map lines can be retyped (not erased),
  * but not in the keep-clear zones round the start and the finish.
  */
 export function replaceAt(x: number, y: number, done: Set<string>, all: boolean): void {
@@ -287,20 +312,20 @@ export function replaceAt(x: number, y: number, done: Set<string>, all: boolean)
   near(x, y, reach, (s) => {
     if (done.has(s.id) || hits.some(([h]) => h === s)) return;
     const [qx, qy] = closestOnSeg(x, y, s), d = (qx - x) ** 2 + (qy - y) ** 2;
-    if (d >= reach * reach || s.type === t) return;
-    if (mapLineInZone(s, spots)) zoned = true;
-    else hits.push([s, d]);
+    if (d >= reach * reach) return;
+    if (replaceable(s, t, spots)) hits.push([s, d]);
+    else if (s.type !== t && !fixedLine(s) && mapLineInZone(s, spots)) zoned = true;
   });
   if (zoned && !hits.length && performance.now() - zoneToastAt > 2500) {
     zoneToastAt = performance.now();
     toast("The map's lines near the start and the finish stay as they are");
   }
   if (!all && hits.length > 1) hits.sort((a, b) => a[1] - b[1]).length = 1;
-  let short = false;
+  let short: Seg | null = null;
   for (const [s] of hits) {
     if (ink) {
-      const l = segLen(s);
-      if (l > ink.left) { short = true; continue; }
+      const l = replaceCost(s, t);
+      if (l > ink.left) { short = s; continue; }
       spendInk(l);
     }
     done.add(s.id);
@@ -311,7 +336,7 @@ export function replaceAt(x: number, y: number, done: Set<string>, all: boolean)
     if (i >= 0) editor.pending[i] = n; // not sent yet: it goes with its new type
     else editor.retyped.set(s.id, t);
   }
-  if (short) toast('Not enough ink left to replace that');
+  if (short) toast(replaceCost(short, t) > segLen(short) ? 'Not enough ink left: turning special lines into track takes double ink' : 'Not enough ink left to replace that');
 }
 
 /** Squared distance from (x, y) to an object: along its strip, trip, rope or bar, inside its wheel, or to its spot. */

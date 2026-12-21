@@ -367,8 +367,8 @@ function mapArrived(fresh: boolean): void {
 
 const mapReady = (): boolean => vs.mapLoad === 'ok';
 
-/** Every versus phase. Pickups never come back within a round: each is there once a round, for each rider. */
-const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, killY: killY(), banner, respawn: null });
+/** Every versus phase. Pickups never come back within a round: each is there once a round, for each rider. The map's scenery is fixed. */
+const baseRules = (): Partial<Rules> => ({ flags: false, lineTypes: false, objects: false, fixedMapScenery: true, killY: killY(), banner, respawn: null });
 
 /**
  * A crash in the race: this long out, then you're back where your wheels
