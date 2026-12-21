@@ -10,6 +10,7 @@ import { chunked, type SegWire } from '../track/wire';
 import { r1 } from '../util/math';
 import type { VehicleId } from '../physics/vehicles';
 import { gameMsg, type GameMessage } from './socket';
+import { flushObjEdits, pruneParked } from './objEdits';
 
 export const sync = {
   /** Cursor and pose rate in ms; doubles if the server throttles us. */
@@ -53,14 +54,24 @@ export function sendState(to?: string, keep?: (s: { by: string }) => boolean): v
       if (keep && !keep(o)) continue;
       (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
     }
+    // At most 50 a message (what a receiver takes), and under the size limit: settings make some longer.
     const msgs: GameMessage[] = [];
-    for (const [by, o] of byAuthor) for (let i = 0; i < o.length; i += 50) msgs.push({ k: 'objs', by, o: o.slice(i, i + 50) });
+    for (const [by, list] of byAuthor) {
+      let o: unknown[] = [], size = 0;
+      for (const w of list) {
+        const n = JSON.stringify(w).length + 1;
+        if (o.length && (o.length >= 50 || size + n > 10000)) { msgs.push({ k: 'objs', by, o }); o = []; size = 0; }
+        o.push(w); size += n;
+      }
+      if (o.length) msgs.push({ k: 'objs', by, o });
+    }
     msgs.forEach((m, i) => setTimeout(() => gameMsg(m, to), i * 50));
   }, after);
 }
 
-/** Send the lines drawn since the last flush. */
+/** Send the lines drawn, retyped and the objects edited since the last flush. */
 export function flush(): void {
+  flushObjEdits();
   if (editor.pending.length) {
     for (const s of chunked(editor.pending)) gameMsg({ k: 'add', s });
     editor.pending = [];
@@ -124,6 +135,7 @@ export function initPoseLoop(): void {
 
 export function initFlushLoop(): void {
   setInterval(flush, 80);
+  setInterval(pruneParked, 1000);
 }
 
 let lastCursor = 0;

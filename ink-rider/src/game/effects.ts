@@ -36,8 +36,8 @@ export const FX_IDS = Object.keys(FX) as FxId[];
 /** Frozen: share of speed lost per step (about 99% a second), in the air too. */
 const FREEZE_DAMP = 0.02;
 
-/** Each effect's end, in ride time, for the ride they were put on. */
-const active = new Map<FxId, number>();
+/** Each effect's end, in ride time, and how long it was given (a pickup may set its own), for the ride they were put on. */
+const active = new Map<FxId, { end: number; dur: number }>();
 let fxRide: Ride | null = null;
 
 /**
@@ -46,18 +46,18 @@ let fxRide: Ride | null = null;
  */
 export function addFx(b: Ride, id: FxId, dur = FX[id].dur): () => void {
   if (fxRide !== b) { active.clear(); fxRide = b; }
-  const had = active.get(id), end = b.t + dur;
-  active.set(id, end);
+  const had = active.get(id), now = { end: b.t + dur, dur };
+  active.set(id, now);
   sendPose();
   return () => {
     // A new ride (it's gone anyway), or a newer one of the same kind since: leave it.
-    if (fxRide !== b || active.get(id) !== end) return;
+    if (fxRide !== b || active.get(id) !== now) return;
     if (had === undefined) active.delete(id); else active.set(id, had);
     sendPose();
   };
 }
 
-export const hasFx = (b: Ride | null, id: FxId): boolean => !!b && b === fxRide && (active.get(id) ?? -1) > b.t;
+export const hasFx = (b: Ride | null, id: FxId): boolean => !!b && b === fxRide && (active.get(id)?.end ?? -1) > b.t;
 
 /** Every effect ends (a respawn, a new round). */
 export function clearFx(): void {
@@ -78,15 +78,15 @@ export function fxPoseBits(b: Ride | null): number {
     if (!hasFx(b, id)) continue;
     f |= FX[id].bit;
     // Not while paused: its time stands still, so it isn't running out.
-    if (!(b as Ride).paused && (active.get(id) as number) - (b as Ride).t <= FX_ENDING_S) f |= FX[id].bit << 4;
+    if (!(b as Ride).paused && active.get(id)!.end - (b as Ride).t <= FX_ENDING_S) f |= FX[id].bit << 4;
   }
   return f;
 }
 
-/** Effects on now, with the share of their time left (for the HUD). */
-export function fxLeft(b: Ride | null): [FxId, number][] {
+/** Effects on now, with the share of their time left and the seconds left (for the HUD). */
+export function fxLeft(b: Ride | null): [FxId, number, number][] {
   if (!b || b !== fxRide) return [];
-  return FX_IDS.filter((id) => hasFx(b, id)).map((id) => [id, Math.min(1, ((active.get(id) as number) - b.t) / FX[id].dur)]);
+  return FX_IDS.filter((id) => hasFx(b, id)).map((id) => { const a = active.get(id)!, left = a.end - b.t; return [id, Math.min(1, left / a.dur), left]; });
 }
 
 /** Before each step: the physics' knobs for the effects on now. */

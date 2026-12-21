@@ -130,7 +130,7 @@ function updatePowers(): void {
   const live = !!room.code && !!ride && !ride.paused && !ride.lost && !game.finished;
   const held = live ? hands.held : null;
   // Whole seconds left of each effect (fxLeft gives the share of its time).
-  const fx = live ? fxLeft(ride).map(([id, share]) => [id, Math.ceil(share * FX[id].dur)] as const) : [];
+  const fx = live ? fxLeft(ride).map(([id, , left]) => [id, Math.ceil(left)] as const) : [];
   const key = `${held ?? ''}|${fx.map(([id, s]) => id + s).join(',')}`;
   if (key === shownPowers) return;
   shownPowers = key;

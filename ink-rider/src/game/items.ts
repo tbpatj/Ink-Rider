@@ -3,9 +3,13 @@
 // flies every bolt and rolls every bomb itself, and checks them against its
 // own ride only. What a hit does happens to whoever was hit, on their screen.
 //
-//   fire  {id, w, x, y, dx, dy, v}   a bolt (w: laser, zgblast, freeze) from (x, y), at v px/s
+//   fire  {id, w, x, y, dx, dy, v, p?}   a bolt (w: laser, zgblast, freeze) from (x, y), at v px/s
 //   hit   {id, by}                   a bolt (by its maker) hit the sender: stop drawing it
-//   bomb  {id, x, y, vx, vy}         a bomb dropped (it rolls and blows up after BOMB_FUSE)
+//   bomb  {id, x, y, vx, vy, p?}     a bomb dropped (it rolls and blows up after BOMB_FUSE)
+//
+// p: the item's power (× the usual; its pickup's setting), left out at 1.
+// The one hit applies it, held to the setting's range: a laser's knock, how
+// long a zero-G blast or a freeze lasts, how hard a bomb throws.
 //   bboom {id, by}                   a bomb (by its maker) went off early: the sender rode into it
 //
 // Bolts and bombs start when they arrive; nothing about them goes to a late
@@ -19,13 +23,14 @@ import { addVelocity, centre, jump, onGround, rideTouches, type Ride } from '../
 import { DT, G } from '../physics/constants';
 import { rideType } from '../track/content';
 import { ITEMS, type ItemId } from '../track/pickups';
+import { cleanNum, PROPS } from '../track/objProps';
 import { closestOnSeg, near, rayToLine, type Seg } from '../track/track';
 import { room } from '../state';
 import { riderAt } from '../net/remote';
 import { r1, segDist2, type Vec } from '../util/math';
 import { addBlast } from './blasts';
 import { pruneMissiles } from './hazards';
-import { addFx, hurt, mayJump, TOUCH_LIFT } from './effects';
+import { addFx, FX, hurt, mayJump, TOUCH_LIFT } from './effects';
 import { toast } from '../ui/toast';
 import { hands, setHeld } from './pickups';
 
@@ -67,6 +72,8 @@ export interface Bolt {
   /** How far along it was when we last checked it against our ride. */
   done: number;
   hit: boolean;
+  /** Its power, × the usual. */
+  p: number;
 }
 
 export interface Bomb {
@@ -79,6 +86,8 @@ export interface Bomb {
   t0: number;
   /** Physics steps rolled so far. */
   steps: number;
+  /** Its power, × the usual. */
+  p: number;
 }
 
 export const bolts: Bolt[] = [];
@@ -104,13 +113,19 @@ export function facing(b: Ride): Vec {
   return { x: ((F.x - R.x) / l) * b.dir, y: ((F.y - R.y) / l) * b.dir };
 }
 
+/** An item's power from the wire: within its setting's range, 1 when left out or not a number. */
+const ITEM_POWER = PROPS['i-bomb'].find((d) => d.key === 'power')!;
+const powerOf = (v: unknown): number => (v === undefined ? 1 : cleanNum(ITEM_POWER, v) ?? 1);
+/** On the wire: left out at 1. */
+const powerWire = (p: number): { p?: number } => (p === 1 ? {} : { p });
+
 /** Use what we hold. `aim`: where to shoot (a world point); without it, the way we face. True if it was used. */
 export function useItem(b: Ride | null, finished: boolean, aim?: Vec): boolean {
   const id = hands.held;
   if (!id || !riding(b) || finished) return false;
   // Frozen: nothing to be done until it thaws (a boost or a jump would break the freeze).
   if (!mayJump(b)) { toast('Frozen: wait for the thaw'); return false; }
-  USE[id](b, aim);
+  USE[id](b, powerOf(hands.power), aim);
   setHeld(null);
   return true;
 }
@@ -120,7 +135,7 @@ const comSpeed = (b: Ride): Vec => {
   return { x: (c.x - o.x) / DT, y: (c.y - o.y) / DT };
 };
 
-function shoot(b: Ride, w: BoltKind, aim?: Vec): void {
+function shoot(b: Ride, w: BoltKind, p: number, aim?: Vec): void {
   const c = centre(b.pts);
   let dx: number, dy: number;
   if (aim) { dx = aim.x - c.x; dy = aim.y - c.y; } else ({ x: dx, y: dy } = facing(b));
@@ -128,37 +143,38 @@ function shoot(b: Ride, w: BoltKind, aim?: Vec): void {
   dx /= l; dy /= l;
   // Our own speed carries the bolt, so we never catch up with it.
   const sv = comSpeed(b), v = BOLT_SPEED + Math.max(0, sv.x * dx + sv.y * dy);
-  const bolt = addBolt(room.me as string, newId(), w, r1(c.x), r1(c.y), dx, dy, Math.round(v));
-  gameMsg({ k: 'fire', id: bolt.id, w, x: bolt.x, y: bolt.y, dx: r1(dx * 1000) / 1000, dy: r1(dy * 1000) / 1000, v: bolt.v });
+  const bolt = addBolt(room.me as string, newId(), w, r1(c.x), r1(c.y), dx, dy, Math.round(v), p);
+  gameMsg({ k: 'fire', id: bolt.id, w, x: bolt.x, y: bolt.y, dx: r1(dx * 1000) / 1000, dy: r1(dy * 1000) / 1000, v: bolt.v, ...powerWire(p) });
 }
 
-const USE: Record<ItemId, (b: Ride, aim?: Vec) => void> = {
-  bomb: (b) => {
+/** What each item does, at power p (× the usual). */
+const USE: Record<ItemId, (b: Ride, p: number, aim?: Vec) => void> = {
+  bomb: (b, p) => {
     // Behind the rear wheel, slower than us, so we don't ride into it.
     const f = facing(b), rear = b.pts[b.dir > 0 ? 0 : 1], sv = comSpeed(b);
     const x = r1(rear.x - f.x * 16), y = r1(rear.y - f.y * 16 - 6), vx = Math.round(sv.x * 0.3), vy = Math.round(sv.y * 0.3);
-    const bomb = addBomb(room.me as string, newId(), x, y, vx, vy);
-    gameMsg({ k: 'bomb', id: bomb.id, x, y, vx, vy });
+    const bomb = addBomb(room.me as string, newId(), x, y, vx, vy, p);
+    gameMsg({ k: 'bomb', id: bomb.id, x, y, vx, vy, ...powerWire(p) });
   },
-  laser: (b, aim) => shoot(b, 'laser', aim),
-  zgblast: (b, aim) => shoot(b, 'zgblast', aim),
-  freeze: (b, aim) => shoot(b, 'freeze', aim),
-  boost: (b) => { const f = facing(b); addVelocity(b, f.x * BOOST, f.y * BOOST); },
-  superjump: (b) => jump(b, SUPER_JUMP, onGround(b, 0.08)),
+  laser: (b, p, aim) => shoot(b, 'laser', p, aim),
+  zgblast: (b, p, aim) => shoot(b, 'zgblast', p, aim),
+  freeze: (b, p, aim) => shoot(b, 'freeze', p, aim),
+  boost: (b, p) => { const f = facing(b); addVelocity(b, f.x * BOOST * p, f.y * BOOST * p); },
+  superjump: (b, p) => jump(b, SUPER_JUMP * p, onGround(b, 0.08)),
 };
 
 export const itemName = (id: ItemId): string => ITEMS[id].name;
 
 // ---- Bolts and bombs
 
-function addBolt(by: string, id: string, w: BoltKind, x: number, y: number, dx: number, dy: number, v: number): Bolt {
-  const bolt: Bolt = { id, by, w, x, y, dx, dy, v, len: rayToLine(x, y, dx, dy, BOLT_RANGE, solid), t0: performance.now(), done: 0, hit: false };
+function addBolt(by: string, id: string, w: BoltKind, x: number, y: number, dx: number, dy: number, v: number, p: number): Bolt {
+  const bolt: Bolt = { id, by, w, x, y, dx, dy, v, len: rayToLine(x, y, dx, dy, BOLT_RANGE, solid), t0: performance.now(), done: 0, hit: false, p };
   bolts.push(bolt);
   return bolt;
 }
 
-function addBomb(by: string, id: string, x: number, y: number, vx: number, vy: number): Bomb {
-  const bomb: Bomb = { id, by, x, y, ox: x - vx * DT, oy: y - vy * DT, t0: performance.now(), steps: 0 };
+function addBomb(by: string, id: string, x: number, y: number, vx: number, vy: number, p: number): Bomb {
+  const bomb: Bomb = { id, by, x, y, ox: x - vx * DT, oy: y - vy * DT, t0: performance.now(), steps: 0, p };
   bombs.push(bomb);
   return bomb;
 }
@@ -179,7 +195,7 @@ export function onWeaponMsg(from: string, d: Record<string, unknown>): boolean {
       if (!id || !BOLTS.includes(w as BoltKind) || !fin(x, y, dx, dy, v) || !mayShoot(from)) return true;
       const l = Math.hypot(dx as number, dy as number);
       if (l < 0.5) return true;
-      addBolt(from, id, w as BoltKind, x as number, y as number, (dx as number) / l, (dy as number) / l, Math.min(BOLT_SPEED * 2.5, Math.max(BOLT_SPEED, v as number)));
+      addBolt(from, id, w as BoltKind, x as number, y as number, (dx as number) / l, (dy as number) / l, Math.min(BOLT_SPEED * 2.5, Math.max(BOLT_SPEED, v as number)), powerOf(d.p));
       return true;
     }
     case 'hit': {
@@ -191,7 +207,7 @@ export function onWeaponMsg(from: string, d: Record<string, unknown>): boolean {
     case 'bomb': {
       const { x, y, vx, vy } = d;
       if (!id || !fin(x, y, vx, vy) || !mayShoot(from)) return true;
-      addBomb(from, id, x as number, y as number, Math.max(-3000, Math.min(3000, vx as number)), Math.max(-3000, Math.min(3000, vy as number)));
+      addBomb(from, id, x as number, y as number, Math.max(-3000, Math.min(3000, vx as number)), Math.max(-3000, Math.min(3000, vy as number)), powerOf(d.p));
       return true;
     }
     case 'bboom': {
@@ -229,9 +245,9 @@ function explode(i: number, touched: boolean): void {
   const b = target;
   if (!b) return;
   // Ridden into: up and off, mostly against gravity (away from it alone would mostly just stop you).
-  if (touched) { hurt(b, { crash: true, from: bomb, power: BOMB_TOUCH, lift: TOUCH_LIFT }); return; }
+  if (touched) { hurt(b, { crash: true, from: bomb, power: BOMB_TOUCH * bomb.p, lift: TOUCH_LIFT }); return; }
   const c = centre(b.pts), d = Math.hypot(c.x - bomb.x, c.y - bomb.y);
-  if (d < BOMB_REACH) hurt(b, { crash: false, from: bomb, power: BOMB_FAR + (BOMB_NEAR - BOMB_FAR) * (1 - d / BOMB_REACH) });
+  if (d < BOMB_REACH) hurt(b, { crash: false, from: bomb, power: (BOMB_FAR + (BOMB_NEAR - BOMB_FAR) * (1 - d / BOMB_REACH)) * bomb.p });
 }
 
 /** One physics step of a bomb rolling on the lines. */
@@ -302,8 +318,8 @@ export function touchBombs(b: Ride, finished: boolean): void {
 
 function boltHits(b: Ride, bolt: Bolt): void {
   addBlast(b.pts[0].x, b.pts[0].y, 26);
-  if (bolt.w === 'laser') hurt(b, { crash: true, from: { x: b.pts[0].x - bolt.dx * 40, y: b.pts[0].y - bolt.dy * 40 }, power: LASER_KNOCK });
-  else addFx(b, bolt.w === 'zgblast' ? 'zerog' : 'frozen');
+  if (bolt.w === 'laser') hurt(b, { crash: true, from: { x: b.pts[0].x - bolt.dx * 40, y: b.pts[0].y - bolt.dy * 40 }, power: LASER_KNOCK * bolt.p });
+  else { const fx = bolt.w === 'zgblast' ? 'zerog' : 'frozen'; addFx(b, fx, FX[fx].dur * bolt.p); }
 }
 
 /** Nothing in flight (a new round, a new screen). */

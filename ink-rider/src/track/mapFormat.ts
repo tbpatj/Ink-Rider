@@ -1,9 +1,11 @@
 // Maps import and export in the old .wsgame format:
 // {chunks: {0: {id: {id, from: {x, y}, to: {x, y}, type?}}}}, with a "type" on
 // lines that are not plain track, plus "flags" in the room's wire format and
-// "objs": [[id, kind, x1, y1, x2, y2], ...] (old maps have neither). The
+// "objs": [[id, kind, x1, y1, x2, y2, settings?], ...] (old maps have
+// neither; settings only when the object has any, track/objProps.ts). The
 // track's settings ride in flags.o, e.g. "flags": {..., "o": {"respawn": 20}}
-// (seconds until a taken pickup is back; null for never).
+// (seconds until a taken pickup is back; null for never). docs/map-format.md
+// describes the whole file.
 import { MAX_SEGS } from '../config';
 import { flagsWire } from './flags';
 import { MAX_MAP_OBJS, parseObj, type Obj } from './objects';
@@ -23,7 +25,7 @@ export function exportMap(list: Iterable<Seg>, objects: Iterable<Obj> = []): str
     lines[s.id] = { id: s.id, from: { x: s.x1, y: s.y1 }, to: { x: s.x2, y: s.y2 } };
     if (s.type !== 'n') lines[s.id].type = s.type;
   }
-  const objs = [...objects].map((o) => [o.id, o.kind, o.x1, o.y1, o.x2, o.y2]);
+  const objs = [...objects].map((o) => (o.p ? [o.id, o.kind, o.x1, o.y1, o.x2, o.y2, o.p] : [o.id, o.kind, o.x1, o.y1, o.x2, o.y2]));
   return JSON.stringify({ chunks: { 0: lines }, flags: flagsWire(), ...(objs.length ? { objs } : {}) });
 }
 
@@ -51,7 +53,8 @@ export function importMap(text: string, me: string): ImportedMap {
   if (out.length > MAX_SEGS) throw new Error(`That map has too many lines (${out.length}).`);
   const objs: Obj[] = [];
   for (const a of Array.isArray(data.objs) ? data.objs : []) {
-    const o = Array.isArray(a) ? parseObj([String(a[0]).slice(0, 80), me, ...a.slice(1)], me) : null;
+    // [id, kind, x1, y1, x2, y2, settings?]: anything after the settings is ignored.
+    const o = Array.isArray(a) ? parseObj([String(a[0]).slice(0, 80), me, ...a.slice(1, a[6] && typeof a[6] === 'object' ? 7 : 6)], me) : null;
     if (o) objs.push(o);
   }
   if (objs.length > MAX_MAP_OBJS) throw new Error(`That map has too many objects (${objs.length}).`);

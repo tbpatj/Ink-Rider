@@ -79,6 +79,12 @@ export function toWorld(sx: number, sy: number): Vec {
   return { x: cam.x + d.x, y: cam.y + d.y };
 }
 
+/** A point in the world on screen (CSS px): toWorld undone. */
+export function toScreen(wx: number, wy: number): Vec {
+  const c = Math.cos(cam.rot), s = Math.sin(cam.rot), dx = wx - cam.x, dy = wy - cam.y;
+  return { x: view.w / 2 + (dx * c - dy * s) * cam.zoom, y: view.h / 2 + (dx * s + dy * c) * cam.zoom };
+}
+
 /** The part of the world on screen, as a box (bigger than the screen when the view is turned). */
 export function viewBounds(): { x0: number; y0: number; x1: number; y1: number } {
   const c = [toWorld(0, 0), toWorld(view.w, 0), toWorld(0, view.h), toWorld(view.w, view.h)];
