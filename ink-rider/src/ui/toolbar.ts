@@ -3,6 +3,7 @@
 // in free draw) and the settings menu.
 import { $, canvas } from '../dom';
 import { editor, type Tool } from '../editor/editor';
+import { clearSelection } from '../editor/select';
 import { ONION_COUNTS, ONION_GAPS, saveSettings, settings, type Settings } from '../settings';
 import type { FlagKind } from '../track/flags';
 import { OBJ_INFO, OBJ_KINDS, type ObjCat, type ObjKind } from '../track/objects';
@@ -19,7 +20,8 @@ export function setTool(t: Tool): void {
   for (const b of document.querySelectorAll<HTMLElement>('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
   $('flagBtn').classList.toggle('on', t === 'flag');
   $('objBtn').classList.toggle('on', t === 'object');
-  canvas.className = t === 'pan' ? 'pan' : t === 'erase' || t === 'replace' ? 'erase' : '';
+  canvas.className = t === 'pan' ? 'pan' : t === 'erase' || t === 'replace' ? 'erase' : t === 'select' ? 'select' : '';
+  if (t !== 'select') clearSelection();
   markMore();
   if (!$('moreMenu').hidden) renderMore();
 }
@@ -31,7 +33,8 @@ export function setLineType(t: LineTypeId): void {
   b.title = `Line type: ${T.name} (T)`;
   b.setAttribute('aria-label', b.title);
   for (const el of $('typeMenu').children) el.classList.toggle('on', (el as HTMLElement).dataset.type === t);
-  if (editor.tool !== 'draw' && editor.tool !== 'line' && editor.tool !== 'replace') setTool('draw');
+  // Drawing tools keep going; the select tool keeps its selection (its panel retypes lines itself).
+  if (editor.tool !== 'draw' && editor.tool !== 'line' && editor.tool !== 'replace' && editor.tool !== 'select') setTool('draw');
 }
 
 /** The next line type, for the T key. */

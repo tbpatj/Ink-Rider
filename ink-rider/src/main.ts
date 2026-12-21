@@ -29,6 +29,7 @@ import { initRaceUi } from './ui/raceUi';
 import { initRideButtons } from './ui/rideUi';
 import { initTapTips } from './ui/tapTip';
 import { initToolbar } from './ui/toolbar';
+import { initSelectPanel } from './ui/selectPanel';
 import { initVersusUi } from './ui/versusUi';
 
 loadSettings();
@@ -46,6 +47,7 @@ initTouchZones();
 initPageGuards();
 initCamera();
 initToolbar();
+initSelectPanel();
 initTapTips();
 initFlushLoop();
 initCanvasInput();

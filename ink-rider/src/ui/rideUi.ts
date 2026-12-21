@@ -16,7 +16,7 @@ import { releaseTouch } from '../input/touchZones';
 import { dropTouchEdits } from '../input/canvasInput';
 
 /** Every drop-down menu. */
-const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'settingsMenu'];
+export const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'settingsMenu'];
 
 export function closeMenus(): void {
   for (const id of MENUS) $(id).hidden = true;

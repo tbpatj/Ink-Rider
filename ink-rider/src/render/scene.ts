@@ -12,6 +12,7 @@ import { cam, resize, view } from './camera';
 import { drawCursors } from './cursors';
 import { drawTau, prunePaths } from '../game/hazards';
 import { drawObjects } from './objects';
+import { drawSelectRect, drawSelection } from './selection';
 import { drawWeapons, fxOutline } from './weapons';
 import { fxPoseBits } from '../game/effects';
 import { drawFlags, drawGrid, drawPreview, drawTrack } from './trackLayer';
@@ -41,6 +42,7 @@ export function render(pose: DrawPose | null, alpha = 1): void {
   const t = drawTau(alpha, game.ride);
   drawObjects(t, game.ride);
   drawPreview(t);
+  drawSelection();
   for (const [id, p] of room.peers) {
     if (!p.ghost?.snaps.length || p.away || vsHidden(id) || raceHidden(id)) continue;
     const g = ghostPose(p.ghost);
@@ -53,4 +55,5 @@ export function render(pose: DrawPose | null, alpha = 1): void {
   drawWeapons();
   drawCursors();
   ctx.restore();
+  drawSelectRect();
 }

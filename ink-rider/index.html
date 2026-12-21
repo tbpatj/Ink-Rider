@@ -60,13 +60,18 @@
     ready  {r}                              versus: out of ink, or pressed Ready
     out    {r} or {n}                       versus: fell out of bounds, out for the round;
                                             race: gave up
-    obj    {o:[[id,by,kind,x1,y1,x2,y2]]}   objects you put down (spike, plat, gate, pend,
+    obj    {o:[[id,by,kind,x1,y1,x2,y2,p?,r?,w?]]}  objects you put down (spike, plat, gate, pend,
                                             launch, swing, missile, ferris, slot, mine, and the
                                             pickups c-<collectable> and i-<item>): two points
                                             each; their motion is worked out from the race
-                                            clock, never sent. erase removes
+                                            clock, never sent; p their settings (docs/map-format.md).
+                                            erase removes
     objs   {by, o:[...]}                    from the host, with the state: someone's objects
     retype {t, ids:[...]}                   lines someone replaced: same shape and id, now type t
+    oedit  {o:[[id,by,kind,x1,y1,x2,y2,p,r,w]]}  objects someone moved or re-set with the select tool
+                                            (free draw): p its settings (0: none), r its revision,
+                                            w who made it; any copy of an object (obj, objs, oedit)
+                                            replaces ours only if its (r, w) is greater
     skip   {v}                              a vote to skip the wait named v ("vs:3:results");
                                             when everyone present has voted, it ends
     race   {ph, n, left, go, pl, o, cn, dn, cp, j}  from the host: the race. ph is the phase
@@ -118,6 +123,7 @@
   <button data-tool="line" data-icon="line" data-overflow="6" title="Straight line (3)"></button>
   <button data-tool="erase" data-icon="erase" data-overflow="7" title="Erase (4)"></button>
   <button data-tool="replace" data-icon="replace" data-overflow="4" data-tip="Replace line type" title="Replace (6): tap a line, or drag over lines, to turn them into the chosen line type"></button>
+  <button data-tool="select" data-icon="pointer" data-overflow="0" data-tip="Select" title="Select (8): tap an object or a line to change it; drag a box round several (Shift adds)"></button>
   <button id="typeBtn" data-icon="ltype" title="Line type: Track (T)"></button>
   <button id="flagBtn" data-icon="checkpoint" title="Flags (5)"></button>
   <button id="objBtn" data-icon="hazard" title="Objects (7): spikes, moving platforms, gates, pendulums, ball launchers"></button>
@@ -137,6 +143,16 @@
 <div id="objMenu" class="panel menu" hidden></div>
 
 <div id="settingsMenu" class="panel menu" hidden></div>
+
+<!-- The select tool's panel (src/ui/selectPanel.ts): a sidebar, or a sheet on phones. -->
+<aside id="selPanel" class="panel" hidden aria-label="Selected">
+  <div class="selHead">
+    <b>Selected</b> <span id="selCount"></span>
+    <button id="selMin" data-icon="minimize" title="Minimise" aria-expanded="true"></button>
+    <button id="selClear" data-icon="close" title="Clear the selection (Esc)"></button>
+  </div>
+  <div id="selBody"></div>
+</aside>
 
 <div id="ride" class="panel bar" hidden>
   <button id="play" data-icon="play" class="go" title="Ride (Space)"></button>

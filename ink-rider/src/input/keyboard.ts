@@ -9,7 +9,8 @@ import { skipOffered, voteSkip } from '../net/skipVote';
 import { room } from '../state';
 import { LINE_TYPES } from '../track/lineTypes';
 import { toast } from '../ui/toast';
-import { closeMenus } from '../ui/rideUi';
+import { closeMenus, MENUS } from '../ui/rideUi';
+import { clearSelection, deleteSelection, selCount } from '../editor/select';
 import { nextLineType, setLineType, setTool } from '../ui/toolbar';
 import { editor } from '../editor/editor';
 
@@ -18,13 +19,24 @@ const KEYMAP: Record<string, HoldKey> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
 };
 
-const typing = (e: Event): boolean => /^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName);
+/** Typing in a text field (not a slider or a checkbox, which give the keys back). */
+const typing = (e: Event): boolean => {
+  const el = e.target as HTMLInputElement;
+  return el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(range|checkbox|radio|button)$/.test(el.type));
+};
 
 /** Cards that take over the keyboard while open. */
 const CARDS = ['mapBox', 'clearBox'];
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (e.code === 'Escape') { closeMenus(); for (const id of CARDS) $(id).hidden = true; return; }
+  if (e.code === 'Escape') {
+    if (typing(e)) return; // the field's own (the select panel puts its value back)
+    // A menu or card first; with none open, the selection.
+    const open = MENUS.some((id) => !$(id).hidden) || CARDS.some((id) => !$(id).hidden);
+    closeMenus(); for (const id of CARDS) $(id).hidden = true;
+    if (!open) clearSelection();
+    return;
+  }
   if (typing(e) || !room.code || CARDS.some((id) => !$(id).hidden)) return;
   // Enter votes to skip a wait (the scores between rounds, ...).
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && skipOffered()) { e.preventDefault(); if (!e.repeat) voteSkip(); return; }
@@ -46,6 +58,7 @@ function onKeyDown(e: KeyboardEvent): void {
     case 'KeyO': if (game.ride?.paused) toggleOnion(); break;
   }
   if (!rules.draw) return;
+  if ((e.code === 'Delete' || e.code === 'Backspace') && rules.select && editor.tool === 'select' && selCount()) { e.preventDefault(); deleteSelection(); return; }
   switch (e.code) {
     case 'KeyT': if (!rules.lineTypes) break;
       setLineType(nextLineType()); toast(`${LINE_TYPES[editor.lineType].name} lines`); break;
@@ -56,6 +69,7 @@ function onKeyDown(e: KeyboardEvent): void {
     case 'Digit5': if (rules.flags) setTool('flag'); break;
     case 'Digit6': setTool('replace'); break;
     case 'Digit7': if (rules.objects) setTool('object'); break;
+    case 'Digit8': if (rules.select) setTool('select'); break;
   }
 }
 

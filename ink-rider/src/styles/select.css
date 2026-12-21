@@ -1,0 +1,89 @@
+/* The select tool's panel (src/ui/selectPanel.ts). Wide screens: a sidebar on
+   the right, under the status pill. Phones and narrow windows: a sheet above
+   the toolbar (portrait) or along the right (landscape) that can be minimised
+   to its header. */
+canvas.select { cursor:default; }
+#selPanel { top:76px; right:12px; width:290px; z-index:3; display:flex; flex-direction:column;
+  max-height:calc(100vh - 130px); max-height:calc(100dvh - 130px); overflow:hidden; }
+#selPanel .selHead { display:flex; align-items:center; gap:6px; padding:8px 8px 8px 12px; border-bottom:1px solid var(--line); flex:none; }
+#selPanel .selHead b { font-size:13px; }
+#selCount { font:600 11px/1 system-ui, sans-serif; color:var(--muted); background:#f3f4f6; border-radius:999px; padding:3px 7px; font-variant-numeric:tabular-nums; }
+#selPanel .selHead button { width:30px; height:30px; padding:0; display:grid; place-items:center; color:var(--muted); }
+#selMin { margin-left:auto; }
+#selPanel .selHead svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+#selPanel.min #selBody { display:none; }
+#selPanel.min .selHead { border-bottom:none; }
+#selBody { overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; padding:4px 6px 8px; }
+#selBody button, #selBody summary, #selBody input { touch-action:pan-y; }
+#selBody input[type=range] { touch-action:none; } /* the slider moves under a finger; the list scrolls elsewhere */
+
+/* Groups (Lines, Ferris wheel ×3) and the objects in them. */
+.selGroup { border-bottom:1px solid var(--line); padding:2px 0; }
+.selGroup:last-child { border-bottom:none; }
+.selGroup > summary, .selItem > summary { display:flex; align-items:center; gap:8px; padding:7px 6px; cursor:pointer; border-radius:8px; list-style:none; }
+.selGroup > summary::-webkit-details-marker, .selItem > summary::-webkit-details-marker { display:none; }
+.selGroup > summary::before, .selItem > summary::before { content:''; width:6px; height:6px; border:solid var(--muted); border-width:0 1.5px 1.5px 0;
+  transform:rotate(-45deg); transition:transform .12s; flex:none; margin:0 2px; }
+.selGroup[open] > summary::before, .selItem[open] > summary::before { transform:rotate(45deg); }
+.selGroup > summary:hover, .selItem > summary:hover { background:#f6f7f9; }
+.selGroup > summary { font-weight:600; }
+.selGroup > summary small { margin-left:auto; color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; }
+.selGroup > summary svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.selGroup > summary svg .f { fill:currentColor; stroke:none; }
+.selItem { margin:0 0 2px 14px; }
+.selItem > summary { font-size:13px; padding:5px 6px; }
+.selItem.all > summary { color:var(--accent); }
+.selItem .body, .selGroup > .body { padding:2px 4px 8px 8px; display:grid; gap:8px; }
+.selGroup > .body { padding-left:14px; }
+#selBody .note { font-size:12px; color:var(--muted); padding:2px 6px; }
+
+/* A setting: its name over its control. */
+#selBody .field { display:grid; gap:3px; }
+#selBody .field > label { font-size:12px; color:var(--muted); display:flex; justify-content:space-between; gap:6px; }
+#selBody .field .hint { color:#b45309; font-size:11px; }
+#selBody .field.off { opacity:.45; }
+#selBody .ctl { display:flex; align-items:center; gap:6px; }
+#selBody input[type=range] { flex:1; min-width:0; accent-color:var(--accent); height:22px; margin:0; }
+#selBody input.num { width:64px; flex:none; font:13px/1 system-ui, sans-serif; padding:5px 7px; border:1px solid var(--line); border-radius:7px;
+  text-align:right; font-variant-numeric:tabular-nums; background:#fff; color:var(--ink); }
+#selBody input.num:focus { outline:2px solid var(--accentBg); border-color:var(--accent); }
+#selBody input.num[aria-invalid=true] { border-color:#dc2626; outline-color:#fee2e2; background:#fef2f2; }
+#selBody .unit { font-size:11px; color:var(--muted); min-width:24px; }
+#selBody .ctl .step { width:30px; height:30px; padding:0; border:1px solid var(--line); border-radius:8px; font-size:16px; line-height:1; }
+#selBody .ctl:has(.step) input.num { width:52px; text-align:center; }
+/* On/off: a switch. */
+#selBody .field.sw { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--ink); cursor:pointer; }
+#selBody .field.sw input { position:absolute; opacity:0; pointer-events:none; }
+#selBody .field.sw i { width:30px; height:18px; border-radius:9px; background:var(--line); position:relative; transition:background .15s; flex:none; }
+#selBody .field.sw i::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff; transition:left .15s; box-shadow:0 1px 2px rgba(0,0,0,.2); }
+#selBody .field.sw input:checked + i { background:var(--accent); }
+#selBody .field.sw input:checked + i::after { left:14px; }
+/* One of a few. */
+#selBody .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+#selBody .seg button { flex:1; border-radius:0; padding:5px 4px; font-size:12px; border:none; border-right:1px solid var(--line); }
+#selBody .seg button:last-child { border-right:none; }
+/* Line types: a wrap of chips. */
+#selBody .types { display:flex; flex-wrap:wrap; gap:4px; padding:2px 6px 6px; }
+#selBody .types button { display:flex; align-items:center; gap:5px; padding:4px 8px; font-size:12px; border:1px solid var(--line); }
+#selBody .types i { width:14px; height:4px; border-radius:2px; flex:none; }
+#selBody .acts { display:flex; gap:6px; justify-content:flex-end; }
+#selBody .acts button, #selBody button.del { font-size:12px; padding:4px 10px; border:1px solid var(--line); }
+#selBody button.del { color:#b91c1c; }
+#selBody .selGroup > button.del { margin:2px 6px 6px; }
+
+/* Narrow windows and phones in portrait: a sheet above the toolbar. */
+@media (max-width:900px) {
+  #selPanel { top:auto; left:8px; right:8px; width:auto; bottom:calc(112px + env(safe-area-inset-bottom));
+    max-height:min(46vh, calc(100vh - 190px)); max-height:min(46dvh, calc(100dvh - 190px)); border-radius:14px; }
+}
+@media (min-width:721px) and (max-width:900px) and (min-height:501px) {
+  /* The toolbar is still at the top here: the sheet sits at the bottom. */
+  #selPanel { bottom:calc(76px + env(safe-area-inset-bottom)); left:auto; width:min(420px, calc(100% - 16px)); }
+}
+/* Phones in landscape: along the right, beside the toolbar. */
+@media (max-height:500px) and (orientation:landscape) {
+  #selPanel { top:calc(8px + env(safe-area-inset-top)); bottom:calc(var(--stackB) + 100px); left:auto; right:calc(8px + env(safe-area-inset-right));
+    width:min(45vw, 320px); max-height:none; }
+  #selPanel.min { bottom:auto; }
+}
+body.riding-touch #selPanel { display:none !important; }

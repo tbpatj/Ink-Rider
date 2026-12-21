@@ -8,6 +8,10 @@
 // the first finger's stroke or object (an erase or a replace already done
 // stays), and draw nothing until every finger is up.
 //
+// The select tool (editor/select.ts) waits like a touch, mouse or not: a tap
+// selects, a drag draws a selection rectangle. A press on one of the
+// selection's handles starts dragging it at once.
+//
 // While a ride is going on a touch screen, touches (and pens) never draw or
 // place: the toolbar is hidden then, and a gesture under way when the ride
 // starts is dropped (dropTouchEdits). A tap uses the item in our hands; a pinch
@@ -19,7 +23,8 @@ import { hands } from '../game/pickups';
 import { rideRunning, riding, useHeldItem } from '../game/ride';
 import { onRulesChange, rules } from '../mode/rules';
 import { flush } from '../net/sync';
-import { cam, clampZoom, screenToWorldDelta, toWorld, view } from '../render/camera';
+import { cam, clampZoom, screenToWorldDelta, toScreen, toWorld, view } from '../render/camera';
+import { beginHandle, beginRect, cancelHandle, cancelRect, endHandle, endRect, handleAt, moveHandle, moveRect, sel, tapSelect } from '../editor/select';
 import { room } from '../state';
 import { closeMenus } from '../ui/rideUi';
 import type { Vec } from '../util/math';
@@ -56,7 +61,14 @@ let pinch: { d0: number; zoom0: number; world: Vec } | null = null; // while two
 let press: {
   id: number; x: number; y: number; w: Vec; t: number; touch: boolean; path: Vec[];
   edit: boolean; item: boolean; follow: boolean; dragged: boolean; timer: ReturnType<typeof setTimeout> | null;
+  /** Shift was down when it went down (the select tool: add to the selection). */
+  shift: boolean;
 } | null = null;
+/** Shift, as of the last pointer event (the select tool's knob snaps coarser with it). */
+let shiftHeld = false;
+
+/** May the select tool act now (free draw, in a room)? */
+const selecting = (): boolean => editor.tool === 'select' && rules.select && rules.draw && !!room.code;
 /** The pointer type of the one-pointer gesture under way (or last), for dropTouchEdits. */
 let gestureType = '';
 
@@ -69,8 +81,14 @@ function dropPress(): void {
 const noEditFor = (pointerType: string): boolean => pointerType !== 'mouse' && rideRunning() && coarsePointer();
 const noEditNow = (e: PointerEvent): boolean => noEditFor(e.pointerType);
 
-/** End any drag on the track (lines retyped so far go out). The stroke is the caller's. */
+/**
+ * End any drag on the track (lines retyped so far go out). The stroke is the
+ * caller's. A selection rectangle or handle still going is dropped (the
+ * handle's object goes back): a pointer let go ends them first (onPointerEnd).
+ */
 function endDrags(): void {
+  cancelRect();
+  cancelHandle();
   panning = null;
   eraseHeld = false;
   if (replacing) { replacing = null; flush(); }
@@ -83,8 +101,9 @@ function endDrags(): void {
  * waiting press may start after they changed): start a stroke, an erase or
  * replace drag, or an object; put down a flag.
  */
-function beginPress(w: Vec): void {
+function beginPress(w: Vec, shift = false): void {
   if (!room.code) return;
+  if (editor.tool === 'select') { if (selecting()) { const p = toScreen(w.x, w.y); beginRect(p.x, p.y, shift); } return; }
   // Placing an object: press, drag to shape or aim it, let go to put it down.
   if (rules.place || (editor.tool === 'object' && rules.draw && rules.objects)) { editor.objDrag = { a: w, b: w }; return; }
   if (!rules.draw) return;
@@ -117,7 +136,7 @@ function startDragged(): void {
   const wait = p.touch ? p.t + TOUCH_WAIT_MS - performance.now() : 0;
   if (wait > 0) { if (!p.timer) p.timer = setTimeout(() => { if (press === p) { p.timer = null; startDragged(); } }, wait); return; }
   dropPress();
-  beginPress(p.w);
+  beginPress(p.w, p.shift);
   for (const w of p.path) dragTo(w);
   pointAt(p.path[p.path.length - 1] ?? p.w); // the previews catch up too
 }
@@ -125,7 +144,7 @@ function startDragged(): void {
 /** Where the pointer is, for the tool previews and our shared cursor. Erase, replace and objects work where it is, the rest at the line end it snaps to. */
 function pointAt(w: Vec): void {
   const pointer = editor.pointer, stroke = editor.stroke;
-  const p = editor.tool === 'erase' || editor.tool === 'replace' || editor.tool === 'object' ? { ...w, snapped: false } : snap(w, stroke?.straight ? stroke.start : null);
+  const p = editor.tool === 'erase' || editor.tool === 'replace' || editor.tool === 'object' || editor.tool === 'select' ? { ...w, snapped: false } : snap(w, stroke?.straight ? stroke.start : null);
   pointer.inside = true;
   pointer.wx = p.x; pointer.wy = p.y; pointer.snap = p.snapped ? p : null; pointer.dirty = true;
 }
@@ -133,6 +152,8 @@ function pointAt(w: Vec): void {
 /** The pointer moved to w with the tool going: shape the object, erase, replace or draw along. */
 function dragTo(w: Vec): void {
   if (editor.objDrag) { editor.objDrag.b = w; return; }
+  if (sel.drag) { moveHandle(w, shiftHeld); return; }
+  if (sel.rect) { const p = toScreen(w.x, w.y); moveRect(p.x, p.y); return; }
   if (!rules.draw) return;
   if (eraseHeld) { eraseAt(w.x, w.y); return; }
   if (replacing) { replaceAt(w.x, w.y, replacing, true); return; }
@@ -195,12 +216,22 @@ function onPointerDown(e: PointerEvent): void {
     cam.follow = false;
   }
   const edit = !noEdit && !pan;
+  shiftHeld = e.shiftKey;
+  if (edit && editor.tool === 'select') {
+    if (!selecting()) return;
+    // On a handle of the selection: drag it now (not while riding: the objects are moving under you).
+    const h = rideRunning() ? null : handleAt(w);
+    if (h) { beginHandle(h, w, e.shiftKey); return; }
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, w, t: performance.now(), touch, path: [], edit, item, follow, dragged: false, timer: null, shift: e.shiftKey };
+    return;
+  }
   // A touch waits to see if it's a tap, a drag or a pinch; so does a press that may be an item tap.
-  if (item || (edit && touch)) press = { id: e.pointerId, x: e.clientX, y: e.clientY, w, t: performance.now(), touch, path: [], edit, item, follow, dragged: false, timer: null };
+  if (item || (edit && touch)) press = { id: e.pointerId, x: e.clientX, y: e.clientY, w, t: performance.now(), touch, path: [], edit, item, follow, dragged: false, timer: null, shift: false };
   else if (edit) beginPress(w);
 }
 
 function onPointerMove(e: PointerEvent): void {
+  shiftHeld = e.shiftKey;
   if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch) { movePinch(pinch); return; }
   const w = toWorld(e.clientX, e.clientY);
@@ -238,8 +269,16 @@ function onPointerEnd(e: PointerEvent): void {
     useHeldItem(toWorld(e.clientX, e.clientY));
     return;
   }
+  if (p?.edit && editor.tool === 'select') {
+    // The select tool: a tap selects; a drag let go before it started is a rectangle to here.
+    if (!p.dragged) { if (selecting()) tapSelect(p.w, p.shift); endDrags(); return; }
+    beginPress(p.w, p.shift);
+    moveRect(e.clientX, e.clientY);
+  }
   // Let go before it started: a tap, so the tool acts on it now (and finishes below).
-  if (p?.edit) beginPress(p.w);
+  else if (p?.edit) beginPress(p.w);
+  if (sel.rect) { moveRect(e.clientX, e.clientY); endRect(); }
+  if (sel.drag) endHandle();
   const drag = editor.objDrag;
   endDrags();
   if (drag) placeObj(drag.a, toWorld(e.clientX, e.clientY));
@@ -280,6 +319,7 @@ function onRules(): void {
   if (press?.item) press.edit = false;
   else dropPress();
   if (!rules.place && !(rules.draw && rules.objects)) editor.objDrag = null;
+  if (!rules.select || !rules.draw) { cancelRect(); cancelHandle(); }
   if (rules.draw) return;
   eraseHeld = false;
   if (replacing) { replacing = null; flush(); }

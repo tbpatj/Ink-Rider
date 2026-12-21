@@ -18,6 +18,7 @@ import { renderPicker } from './ui/picker';
 import { syncRideUi } from './ui/rideUi';
 import { syncRaceUi } from './ui/raceUi';
 import { syncVsUi } from './ui/versusUi';
+import { syncSelPanel } from './ui/selectPanel';
 
 /** Longest frame we catch up on; after a stall the game just runs slower. */
 const MAX_FRAME = 0.1;
@@ -48,6 +49,7 @@ function frame(now: number): void {
   syncRideUi();
   syncVsUi();
   syncRaceUi();
+  syncSelPanel();
   renderPicker();
   requestAnimationFrame(frame);
 }
