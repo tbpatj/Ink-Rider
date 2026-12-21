@@ -1,8 +1,8 @@
-// Keyboard shortcuts, the on-screen ride buttons, and guards that stop the
-// page itself from zooming, selecting or scrolling.
+// Keyboard shortcuts, and guards that stop the page itself from zooming,
+// selecting or scrolling. The on-screen ride buttons are in touchZones.ts.
 import { $ } from '../dom';
-import { cycleVehicle, game, isOver, queueJump, restart, resumeFollow, spacePressed, toCheckpoint, toggleOnion, togglePlay, turn, useHeldItem } from '../game/ride';
-import type { Controls } from '../physics/body';
+import { cycleVehicle, game, isOver, restart, resumeFollow, spacePressed, toCheckpoint, toggleOnion, togglePlay, turn, useHeldItem } from '../game/ride';
+import { hold, releaseAll, type HoldKey } from './held';
 import { cycleFollow, raceSpectating } from '../mode/race';
 import { rules } from '../mode/rules';
 import { skipOffered, voteSkip } from '../net/skipVote';
@@ -13,7 +13,7 @@ import { closeMenus } from '../ui/rideUi';
 import { nextLineType, setLineType, setTool } from '../ui/toolbar';
 import { editor } from '../editor/editor';
 
-const KEYMAP: Record<string, keyof Controls> = {
+const KEYMAP: Record<string, HoldKey> = {
   ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
 };
@@ -33,7 +33,7 @@ function onKeyDown(e: KeyboardEvent): void {
   // Watching a race: ← and → pick who.
   if (raceSpectating() && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); cycleFollow(e.code === 'ArrowLeft' ? -1 : 1); return; }
   const key = KEYMAP[e.code];
-  if (key) { game.keys[key] = true; resumeFollow(); e.preventDefault(); return; }
+  if (key) { hold('keyboard', key, true); resumeFollow(); e.preventDefault(); return; }
   if (e.repeat) return;
   switch (e.code) {
     case 'Space': e.preventDefault(); resumeFollow(); spacePressed(); break;
@@ -61,32 +61,11 @@ function onKeyDown(e: KeyboardEvent): void {
 
 export function initKeyboard(): void {
   addEventListener('keydown', onKeyDown);
-  addEventListener('keyup', (e) => { const key = KEYMAP[e.code]; if (key) game.keys[key] = false; });
-  addEventListener('blur', () => { for (const k in game.keys) game.keys[k as keyof Controls] = false; });
-}
-
-/** The on-screen ride buttons: hold for gas, brake and lean; tap to turn or jump. */
-export function initTouchButtons(): void {
-  for (const b of document.querySelectorAll<HTMLElement>('#touch button')) {
-    const k = b.dataset.key as keyof Controls | 'turn' | 'jump';
-    const tap = k === 'turn' || k === 'jump';
-    const down = (e: Event): void => {
-      e.preventDefault(); b.classList.add('held'); resumeFollow();
-      if (k === 'turn') turn(); else if (k === 'jump') queueJump(); else game.keys[k] = true;
-    };
-    const up = (): void => { b.classList.remove('held'); if (!tap) game.keys[k] = false; };
-    b.addEventListener('pointerdown', down);
-    b.addEventListener('pointerup', up);
-    b.addEventListener('pointercancel', up);
-    b.addEventListener('pointerleave', up);
-  }
+  addEventListener('keyup', (e) => { const key = KEYMAP[e.code]; if (key) hold('keyboard', key, false); });
+  addEventListener('blur', () => releaseAll('keyboard'));
 }
 
 export function initPageGuards(): void {
-  // Pointer events can't cancel what a touch does by default; the touch events
-  // can. Holding or mashing the ride buttons must not select, zoom or open the
-  // long-press menu (pointer events still fire, so the buttons keep working).
-  $('touch').addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
   $('banner').addEventListener('touchend', (e) => {
     if (isOver()) { e.preventDefault(); $('banner').click(); }
   }, { passive: false });

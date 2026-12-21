@@ -12,6 +12,7 @@ import { settings } from '../settings';
 import { room } from '../state';
 import { setIcon } from './icons';
 import { artSvg } from '../render/pickupArt';
+import { releaseTouch } from '../input/touchZones';
 
 /** Every drop-down menu. */
 const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'settingsMenu'];
@@ -58,6 +59,7 @@ export function updateRideUi(): void {
   // Out of the round or finished in a race: nothing left to steer, and the buttons would cover the watch list.
   const raceOver = rules.ride === 'off' || (rules.ride === 'race' && (game.finished || !!ride?.lost));
   $('touch').hidden = !ridingTouch || raceOver;
+  if ($('touch').hidden) releaseTouch(); // no thumb holds a key it can no longer see
   $('touch').classList.toggle('jumpOnly', !controls);
   document.body.classList.toggle('riding-touch', ridingTouch);
   if (ridingTouch) closeMenus();

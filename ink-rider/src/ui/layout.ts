@@ -8,7 +8,7 @@ import { race } from '../mode/race';
 import { grantObj, grantUse, inRound, myItem, vs } from '../mode/versus';
 import { room } from '../state';
 import { closeMenus, updateRideUi } from './rideUi';
-import { setTool } from './toolbar';
+import { fitToolbar, setTool } from './toolbar';
 
 export function layout(): void {
   if (!room.code) return; // the lobby is up: it hides everything itself
@@ -20,8 +20,9 @@ export function layout(): void {
   // An object item: no drawing tools or ink, just the object to put down.
   const it = myItem(), placing = drawing && !!(grantObj(it) || grantUse(it));
   $('tools').hidden = !(free || drawing) || placing;
-  // Versus keeps only what drawing needs: no line types, flags, menus or settings.
-  for (const id of ['flagBtn', 'objBtn', 'more', 'typeBtn', 'settingsBtn']) $(id).hidden = !free;
+  // Versus keeps only what drawing needs: no line types, flags, map, clear or settings
+  // ("more" shows there only for tools that don't fit: fitToolbar decides it).
+  for (const id of ['flagBtn', 'objBtn', 'typeBtn', 'settingsBtn']) $(id).hidden = !free;
   for (const el of document.querySelectorAll<HTMLElement>('#tools .sep')) el.hidden = !free;
   $('ride').hidden = !free;
   // Vehicles are picked in the menus, and between rounds (V works while drawing too).
@@ -44,4 +45,5 @@ export function layout(): void {
   if (!versus) for (const id of ['countdown', 'spectate', 'scores', 'ink', 'placeBar']) $(id).hidden = true;
   if (!racing) for (const id of ['raceCard', 'raceCount', 'raceWatch']) $(id).hidden = true;
   updateRideUi();
+  fitToolbar(free); // last: the buttons shown and the tool picked above change what fits
 }

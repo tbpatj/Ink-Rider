@@ -110,19 +110,21 @@
 
 <div id="status" class="panel">Not connected</div>
 
+<!-- data-overflow: when the bar is wider than the screen, these go into "more", lowest first.
+     Buttons with a drop-down of their own (line type, flags, objects, settings) always stay. -->
 <div id="tools" class="panel bar" hidden>
-  <button data-tool="pan" data-icon="pan" title="Pan (1). Middle- or right-drag also pans."></button>
-  <button data-tool="draw" data-icon="draw" class="on" title="Draw freehand (2)"></button>
-  <button data-tool="line" data-icon="line" title="Straight line (3)"></button>
-  <button data-tool="erase" data-icon="erase" title="Erase (4)"></button>
-  <button data-tool="replace" data-icon="replace" data-tip="Replace line type" title="Replace (6): tap a line, or drag over lines, to turn them into the chosen line type"></button>
+  <button data-tool="pan" data-icon="pan" data-overflow="5" title="Pan (1). Middle- or right-drag also pans."></button>
+  <button data-tool="draw" data-icon="draw" data-overflow="8" class="on" title="Draw freehand (2)"></button>
+  <button data-tool="line" data-icon="line" data-overflow="6" title="Straight line (3)"></button>
+  <button data-tool="erase" data-icon="erase" data-overflow="7" title="Erase (4)"></button>
+  <button data-tool="replace" data-icon="replace" data-overflow="4" data-tip="Replace line type" title="Replace (6): tap a line, or drag over lines, to turn them into the chosen line type"></button>
   <button id="typeBtn" data-icon="ltype" title="Line type: Track (T)"></button>
   <button id="flagBtn" data-icon="checkpoint" title="Flags (5)"></button>
   <button id="objBtn" data-icon="hazard" title="Objects (7): spikes, moving platforms, gates, pendulums, ball launchers"></button>
-  <span class="sep"></span>
-  <button id="snap" data-icon="snap" class="on" title="Snap to line ends"></button>
-  <button id="axis" data-icon="axis" data-tip="Axis snap" title="Axis snap: straight lines go horizontal or vertical"></button>
-  <span class="sep"></span>
+  <span class="sep" data-overflow="1"></span>
+  <button id="snap" data-icon="snap" data-overflow="3" class="on" title="Snap to line ends"></button>
+  <button id="axis" data-icon="axis" data-overflow="2" data-tip="Axis snap" title="Axis snap: straight lines go horizontal or vertical"></button>
+  <span class="sep" data-overflow="1"></span>
   <button id="more" data-icon="dots" data-tip="More" title="More: map, clear lines"></button>
   <button id="settingsBtn" data-icon="cog" title="Settings"></button>
 </div>
