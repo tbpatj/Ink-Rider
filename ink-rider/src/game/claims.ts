@@ -42,7 +42,7 @@ function ownRespawn(key: string): number | null | undefined {
   if (i < 0) return undefined;
   if (key.slice(i + 1) === 'x') return null;
   const s = Number(key.slice(i + 1));
-  return Number.isFinite(s) && s >= 1 ? Math.min(600, s) : undefined;
+  return Number.isFinite(s) && s >= 1 ? Math.min(120, s) : undefined;
 }
 
 /** The object id in a p, c or m key (its respawn ending taken off). */

@@ -3,8 +3,12 @@
 // new kind must have one); pickups all share one look, a bobbing outlined badge
 // with their picture (render/pickupArt.ts): round for collectables, a box for items.
 import { ctx } from '../dom';
+import { editor } from '../editor/editor';
+import { sel } from '../editor/select';
 import { ballPopped, eachBall, eachMissile, showMissileBursts } from '../game/hazards';
 import { pickupThere } from '../game/pickups';
+import { rideRunning } from '../game/ride';
+import { rules } from '../mode/rules';
 import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import {
@@ -164,11 +168,11 @@ function ferris(o: Obj, t: number): void {
   for (let i = 0; i < n; i++) {
     const c = gondolaHook(o, t, i);
     slab(c, GONDOLA_W, tilt, ['#dc2626', '#2563eb', '#16a34a'][i % 3], 'rgba(255,255,255,0.6)');
-    // The mount: a bracket on the spoke's end, its pin through the floor's middle.
+    // The pin through the floor's middle, on the spoke's end.
     ctx.fillStyle = '#3f3f46';
-    ctx.beginPath(); ctx.arc(c.x, c.y, PLAT_TH + 3, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(c.x, c.y, 3.5, 0, TAU); ctx.fill();
     ctx.fillStyle = '#d4d4d8';
-    ctx.beginPath(); ctx.arc(c.x, c.y, 2.2, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(c.x, c.y, 1.3, 0, TAU); ctx.fill();
   }
 }
 
@@ -273,8 +277,27 @@ export function drawObjects(t: number, ride: Ride | null): void {
     if (!objOn(o.kind) || (o.kind === 'mine' && !pickupThere(o))) continue;
     if (OBJ_INFO[o.kind].cat !== 'object') { if (visible(o, 30) && pickupThere(o)) drawPickup(o, t); continue; }
     const d = DRAW[o.kind as HazardKind], r = d.r(o);
-    if (r === Infinity || visible(o, r)) d.draw(o, t, ride);
+    if (r !== Infinity && !visible(o, r)) continue;
+    if (heldStill(o)) atRest(o); else d.draw(o, t, ride);
   }
+}
+
+/**
+ * A pendulum or swing being edited with the select tool stays still at rest,
+ * so turning it or changing its swing shows exactly where it points.
+ */
+const heldStill = (o: Obj): boolean =>
+  (o.kind === 'pend' || o.kind === 'swing') && sel.objs.has(o.id) && editor.tool === 'select' && rules.select && !rideRunning();
+
+/** A pendulum or swing at rest, with how far it swings marked. */
+function atRest(o: Obj): void {
+  const L = pendLen(o), amp = propRad(o, 'amp'), mid = Math.PI / 2 + propRad(o, 'rot');
+  ctx.strokeStyle = '#a1a1aa';
+  ctx.lineWidth = 1.5 / cam.zoom;
+  ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
+  ctx.beginPath(); ctx.arc(o.x1, o.y1, L, mid - amp, mid + amp); ctx.stroke();
+  ctx.setLineDash([]);
+  DRAW[o.kind as HazardKind].draw(o, 0, null);
 }
 
 /**
@@ -285,15 +308,8 @@ export function drawObjects(t: number, ride: Ride | null): void {
  */
 export function drawObjGhost(o: Obj, t: number): void {
   ctx.globalAlpha = 0.5;
-  if (o.kind === 'pend' || o.kind === 'swing') {
-    const L = pendLen(o), amp = propRad(o, 'amp'), mid = Math.PI / 2 + propRad(o, 'rot');
-    ctx.strokeStyle = '#a1a1aa';
-    ctx.lineWidth = 1.5 / cam.zoom;
-    ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
-    ctx.beginPath(); ctx.arc(o.x1, o.y1, L, mid - amp, mid + amp); ctx.stroke();
-    ctx.setLineDash([]);
-    DRAW[o.kind].draw(o, 0, null);
-  } else if (o.kind === 'plat') {
+  if (o.kind === 'pend' || o.kind === 'swing') atRest(o);
+  else if (o.kind === 'plat') {
     platform(o, 0);
     ctx.globalAlpha = 0.25;
     slab({ x: o.x2, y: o.y2 }, platW(o), tiltOf(o));

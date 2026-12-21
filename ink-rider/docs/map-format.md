@@ -67,7 +67,7 @@ A map needs at least one line, and can have up to 40 000.
 | `o` | Optional track settings, described below. |
 
 `o.respawn` sets how many seconds a taken pickup takes to come back, across the
-whole map: 1–600, or `null` for never. If you leave it out, the time is 8 s.
+whole map: 1–120, or `null` for never. If you leave it out, the time is 8 s.
 A pickup can override it with its own settings, as described under `objs`.
 
 ## `objs`: objects and pickups
@@ -98,8 +98,8 @@ plays out the same way for everyone. No motion is saved.
 | `gate` | Gate standing at a. | `rot`, `period`, `h` |
 | `pend` | Pendulum: pivot at a, ball resting at b (rope length = distance a→b; b lies along the rope's `rot`). | `rot`, `speed` (max 3), `amp` |
 | `launch` | Ball launcher at a, aiming towards b. | `every`, `v` |
-| `swing` | Swing platform: ropes from a, platform resting at b (along `rot`, like the pendulum). | `rot`, `tilt`, `speed` (max 3), `w`, `amp` |
-| `missile` | Homing-missile launcher at a, aiming towards b. | `every`, `lock` |
+| `swing` | Swing platform: ropes from a, platform resting at b (along `rot`, like the pendulum). `rot` turns the whole swing, platform included; its `tilt` is on top of that. | `rot`, `tilt`, `speed` (max 3), `w`, `amp` |
+| `missile` | Homing-missile launcher at a, aiming towards b. | `every`, `v`, `lock` |
 | `ferris` | Ferris wheel: hub at a, rim through b. Each gondola's floor is pinned at its middle to a spoke's end. | `tilt`, `speed` (max 3), `dir`, `n` |
 | `slot` | Slot wheel: hub at a, rim through b. | `speed` (max 2.5), `dir` |
 | `mine` | Mine at a. | `power`, `respawn`, `respawnS` |
@@ -123,7 +123,7 @@ plays out the same way for everyone. No motion is saved.
 
 | key | type | range | default | meaning |
 |-----|------|-------|---------|---------|
-| `tilt` | degrees | −90 to 90, whole | 0 | A platform's tilt, clockwise from level: `plat`'s and `swing`'s platform, every `ferris` gondola floor (turning about its middle). |
+| `tilt` | degrees | −90 to 90, whole | 0 | A platform's tilt, clockwise: `plat`'s from level, every `ferris` gondola floor's (turning about its middle) from level, a `swing`'s platform from the swing's `rot`. |
 | `rot` | degrees | −180 to 180, whole | 0 | The whole thing turned clockwise about a: a `gate` from upright (on its side it slides across), a `pend`'s or `swing`'s rope from hanging down (at 180 it stands up and swings round the top). |
 | `speed` | multiplier | 0.1 to the kind's max | 1 | How fast it moves compared with normal. |
 | `w` | px | `plat` 60–400, `swing` 60–300, in 5s | `plat` 160, `swing` 130 | Platform width. |
@@ -132,13 +132,13 @@ plays out the same way for everyone. No motion is saved.
 | `amp` | degrees | `pend` 10–85, `swing` 10–80 | `pend` about 60, `swing` about 52 | How far it swings either side. |
 | `every` | seconds | `launch` 0.75–10, `missile` 1.5–15 | `launch` 2, `missile` 4 | Time between shots. A missile launcher fires two at a time. |
 | `lock` | px | 60–600, in 10s | 170 | How near a rider a missile has to fly to lock on; once locked it keeps turning towards them within 150 px more. |
-| `v` | px/s | 200–1200 | 620 | Ball speed. |
+| `v` | px/s | `launch` 200–1200, `missile` 150–800, in 10s | `launch` 620, `missile` 380 | How fast its balls or missiles fly. A missile bursts at the end of its range or after 3.5 s, whichever comes first. |
 | `dir` | `"cw"`, `"ccw"` | | the way it was drawn | Which way a wheel turns. Left out, it follows how it was placed: b left of a turns anticlockwise; anywhere else (right of, above or below a) clockwise. |
 | `n` | count | 2–12, whole | 6 | Gondolas, capped at as many as fit round the rim. |
 | `dur` | seconds | 1–60 | as listed above | How long a collectable lasts. |
 | `power` | multiplier | 0.25–2.5 | 1 | How strong an item or mine is: a blast's push, how long freeze or zero-G lasts, how big a boost or jump. |
 | `respawn` | `true` / `false` | | `true` | `false`: once taken, it's gone for good. |
-| `respawnS` | seconds | 1–600, whole | the map's | This pickup's own time to come back. Only used while `respawn` is on. |
+| `respawnS` | seconds | 1–120, whole | the map's | This pickup's own time to come back. Only used while `respawn` is on. |
 
 Numbers are rounded to the field's step (whole degrees, 0.05× for speeds and
 power, 0.5 s for durations, and so on) and clamped to the range, so a

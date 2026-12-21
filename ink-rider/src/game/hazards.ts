@@ -24,7 +24,7 @@ import { DT, G } from '../physics/constants';
 import { contentVersion, objOn, rideType } from '../track/content';
 import {
   BALL_LIFE, BALL_R, ballSpeed, bornMs, ferrisN, fireEvery, fireTime, gateBar, GONDOLA_W, gondolaHook, launchDir,
-  MISSILE_R, MISSILE_RANGE, MISSILE_SPEED, missileTime, muzzle, OBJ_INFO, objs, objVersion, pendAt, PEND_R, PLAT_TH, platAt, platW,
+  MISSILE_R, MISSILE_RANGE, missileSpeed, missileTime, muzzle, OBJ_INFO, objs, objVersion, pendAt, PEND_R, PLAT_TH, platAt, platW,
   SLOT_N, slabEnds, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, wheelSpin, type HazardKind, type Obj,
 } from '../track/objects';
 import { closestOnSeg, near, rayToLine, segVersion, trackBounds, type Seg } from '../track/track';
@@ -281,10 +281,12 @@ const FLIGHT_STEP = 2 * DT;
 function flightOf(o: Obj, k: number, j: number): number {
   const key = missileKey(o, k, j), had = flights.get(key);
   if (had && had.o === o && had.seg === segVersion && had.obj === objVersion && had.content === contentVersion) return had.life;
-  const m = muzzle(o), d = launchDir(o), born = missileTime(o, k, j), range = rangeOf(o) / MISSILE_SPEED;
+  const m = muzzle(o), d = launchDir(o), born = missileTime(o, k, j);
+  // Its range at its speed, but no longer than a missile lives: a slow one bursts where its time runs out.
+  const range = Math.min(rangeOf(o) / missileSpeed(o), MISSILE_LIFE);
   let life = range;
   if (hittables().length) for (let a = 0; a < range; a += FLIGHT_STEP) {
-    if (hitsObject(m.x + d.x * MISSILE_SPEED * a, m.y + d.y * MISSILE_SPEED * a, MISSILE_R, born + a)) { life = a; break; }
+    if (hitsObject(m.x + d.x * missileSpeed(o) * a, m.y + d.y * missileSpeed(o) * a, MISSILE_R, born + a)) { life = a; break; }
   }
   if (flights.size > 2000) flights.clear(); // nobody riding prunes them
   flights.set(key, { o, seg: segVersion, obj: objVersion, content: contentVersion, born, life });
@@ -330,7 +332,7 @@ export function eachMissile(o: Obj, t: number, b: Ride | null, fn: (x: number, y
     if (shown.has(key)) continue; // burst already (on someone else)
     const age = t - missileTime(o, k, j);
     if (age < 0 || age > flightOf(o, k, j)) continue;
-    fn(m.x + d.x * MISSILE_SPEED * age, m.y + d.y * MISSILE_SPEED * age, Math.atan2(d.y, d.x));
+    fn(m.x + d.x * missileSpeed(o) * age, m.y + d.y * missileSpeed(o) * age, Math.atan2(d.y, d.x));
   }
 }
 
@@ -364,7 +366,7 @@ export function showMissileBursts(o: Obj, t: number): void {
   const m = muzzle(o), d = launchDir(o);
   eachBurst(o, t, (key, born, life) => {
     markShown(key, born);
-    addBlast(m.x + d.x * MISSILE_SPEED * life, m.y + d.y * MISSILE_SPEED * life, 40);
+    addBlast(m.x + d.x * missileSpeed(o) * life, m.y + d.y * missileSpeed(o) * life, 40);
   });
 }
 
@@ -398,9 +400,9 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
       if (shown.has(key)) continue;
       const age = t - missileTime(o, k, j), life = flightOf(o, k, j);
       if (age < 0 || age > life) continue;
-      const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
+      const x = m.x + d.x * missileSpeed(o) * age, y = m.y + d.y * missileSpeed(o) * age;
       if (b.crashed || (x - c.x) ** 2 + (y - c.y) ** 2 > LOCK * LOCK) continue;
-      h = { x, y, vx: d.x * MISSILE_SPEED * DT, vy: d.y * MISSILE_SPEED * DT, age, dead: false, born: missileTime(o, k, j) };
+      h = { x, y, vx: d.x * missileSpeed(o) * DT, vy: d.y * missileSpeed(o) * DT, age, dead: false, born: missileTime(o, k, j) };
       mine.set(key, h);
     }
     if (h.dead) continue;
@@ -412,7 +414,7 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
       const want = Math.atan2(ty, tx), have = Math.atan2(h.vy, h.vx);
       let da = want - have;
       da = Math.atan2(Math.sin(da), Math.cos(da));
-      const a = have + Math.max(-TURN * DT, Math.min(TURN * DT, da)), sp = MISSILE_SPEED * DT;
+      const a = have + Math.max(-TURN * DT, Math.min(TURN * DT, da)), sp = missileSpeed(o) * DT;
       h.vx = Math.cos(a) * sp; h.vy = Math.sin(a) * sp;
     }
     h.x += h.vx; h.y += h.vy;
@@ -431,7 +433,7 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
     if (mine.has(key) || shown.has(key)) continue;
     const age = t - missileTime(o, k, j);
     if (age < 0 || age > flightOf(o, k, j)) continue;
-    const x = m.x + d.x * MISSILE_SPEED * age, y = m.y + d.y * MISSILE_SPEED * age;
+    const x = m.x + d.x * missileSpeed(o) * age, y = m.y + d.y * missileSpeed(o) * age;
     if (!hits(x, y)) continue;
     const h: Homing = { x, y, vx: 0, vy: 0, age, dead: false, born: missileTime(o, k, j) };
     mine.set(key, h);

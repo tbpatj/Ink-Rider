@@ -120,7 +120,6 @@ export const SLOT_NOTCH = 72;
 export const SLOT_SPIN = 0.6;
 /** The second missile of a pair leaves this much later. */
 export const MISSILE_GAP = 0.3;
-export const MISSILE_SPEED = 380;
 export const MISSILE_RANGE = 900;
 export const MISSILE_R = 6;
 export const MINE_R = 11;
@@ -298,8 +297,12 @@ function pingPong(t: number, period: number): number {
 export const platW = (o: Obj): number => prop(o, 'w');
 export const swingW = platW;
 
-/** A platform's tilt, radians (clockwise on screen from level): a moving platform's, a swing's, a ferris wheel's gondolas'. */
-export const tiltOf = (o: Obj): number => propRad(o, 'tilt');
+/**
+ * A platform's tilt, radians (clockwise on screen from level): a moving
+ * platform's, a ferris wheel's gondolas'. A swing's turns with the whole
+ * swing: its angle, plus its own tilt on top.
+ */
+export const tiltOf = (o: Obj): number => propRad(o, 'tilt') + (o.kind === 'swing' ? propRad(o, 'rot') : 0);
 
 /**
  * A slab (a platform, a swing, a gondola floor) of width w centred at c,
@@ -411,6 +414,9 @@ export const fireEvery = (o: Obj): number => prop(o, 'every');
 
 /** How fast a launcher's balls leave it, px/s. */
 export const ballSpeed = (o: Obj): number => prop(o, 'v');
+
+/** How fast a missile launcher's missiles fly, px/s. */
+export const missileSpeed = (o: Obj): number => prop(o, 'v');
 
 /** When the launcher fires ball k (k = 0, 1, ...). */
 export const fireTime = (o: Obj, k: number): number => 0.5 + k * fireEvery(o);
