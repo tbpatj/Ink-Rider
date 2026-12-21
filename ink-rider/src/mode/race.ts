@@ -117,7 +117,8 @@ export const raceHidden = (id: string | null): boolean =>
 export const raceMapName = (o: RaceOpts = race.opts): string => (o.map === CUSTOM_MAP ? 'Custom map' : o.map ? prettyName(o.map) : 'No map');
 /** The map's name, and the laps when there's more than one. */
 export const raceTitle = (o: RaceOpts = race.opts): string => `${raceMapName(o)}${o.laps > 1 ? ` · ${o.laps} laps` : ''}`;
-export const checkpointCount = (): number => (race.cpN >= 0 ? race.cpN : flags.cps.length);
+/** Checkpoints on the race's map; 0 while nobody we've heard from has it (progress then shows as none). */
+export const checkpointCount = (): number => Math.max(0, race.cpN);
 
 // ---- Progress -------------------------------------------------------------
 // Counted in gates: each lap's checkpoints, then its finish line. With one
@@ -288,7 +289,9 @@ function checkCustomLoaded(): void {
 
 function mapReady(): void {
   race.load = 'ok';
-  race.cpN = flags.cps.length;
+  // A listed map is the same file for everyone. A custom map's flags come from
+  // the host, who counted them as the race began: keep its word over ours.
+  if (race.opts.map !== CUSTOM_MAP || race.cpN < 0) race.cpN = flags.cps.length;
   race.loaded.add(room.me as string);
   gameMsg({ k: 'rload', n: race.n });
   game.saved = null;
@@ -439,8 +442,10 @@ export function onRacePlayerMsg(from: string, d: Record<string, unknown>): boole
   // Only the finish message passes the last gate. Not knowing the map yet, take their word.
   else if (d.k === 'rcp' && Number.isInteger(d.c)) race.progress.set(from, Math.max(progressOf(from), Math.min(d.c as number, race.cpN >= 0 ? totalGates() - 1 : Infinity)));
   else if (d.k === 'finish' && !race.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
-    // Every lap first: an `rcp` for the last line's checkpoints comes ahead of this on the same socket.
-    if (race.cpN >= 0 && progressOf(from) < totalGates() - 1) return true;
+    // Every lap first (an old build would stop after one). Their `rcp`s come
+    // ahead of this on the same socket; allow a lap's slack, so a count we
+    // have a little wrong, or an `rcp` missed while joining, never loses a real finish.
+    if (race.cpN >= 0 && progressOf(from) < totalGates() - gatesPerLap()) return true;
     // No faster than the time since "go" (plus a little for the trip).
     race.done.set(from, Math.min(Math.max(0, d.t), r1((performance.now() - race.go) / 1000 + 2)));
     race.progress.set(from, totalGates());

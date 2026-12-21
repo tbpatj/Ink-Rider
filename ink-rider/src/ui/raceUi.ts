@@ -31,6 +31,7 @@ let cardKey = '';
  * `cpWord` names the checkpoints part ("1/4 checkpoints").
  */
 function progressText(id: string, cpWord = ''): string {
+  if (race.cpN < 0) return ''; // nobody we've heard from has the map: no telling
   const n = checkpointCount(), laps = race.opts.laps, { lap, cp } = splitProgress(progressOf(id));
   return [laps > 1 ? `lap ${lap}/${laps}` : '', n ? `${cp}/${n}${cpWord}` : ''].filter(Boolean).join(' · ');
 }

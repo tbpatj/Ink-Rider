@@ -72,7 +72,11 @@ structure/UI. What changed is noted inline.)
   toast `Lap 2 of 3 · 1:02.3` (`Final lap` on the last), `'go-on'`.
 - Receiving: `rcp` clamped to `totalGates() - 1`; `finish` sets it to
   `totalGates()` and, when the count is known, is refused unless the sender's
-  progress is at least `totalGates() - 1` (review #7: an old build finishing after one lap).
+  progress is within a lap of it (review #7: an old build finishing after one
+  lap; a lap's slack so a slightly wrong count or an `rcp` missed while
+  joining never loses a real finish).
+- The count: a custom map keeps the host's `cc` over our own flags; with no
+  count known, progress text shows nothing rather than guessing.
 - Banner: "back to your last checkpoint or the start".
 
 ### Accepted limits
