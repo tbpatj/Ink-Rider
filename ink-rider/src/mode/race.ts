@@ -329,7 +329,7 @@ export const clock = (s: number): string => {
 /** The rules for where the race is now, for us. */
 function applyPhaseRules(): void {
   // The race's banner either way: once you're done, "ride again" would be wrong.
-  const base = { draw: false, flags: false, lineTypes: false, objects: false, banner, coins: 'hide' } as const;
+  const base = { draw: false, flags: false, lineTypes: false, objects: false, select: false, banner, coins: 'hide' } as const;
   const riding = race.phase === 'race' && inRace() && race.load === 'ok' && !amDone();
   if (riding) setRules({ ...base, ride: 'race', raceStart: race.go, canFinish, onCheckpoint, onFinish, onLost });
   else setRules({ ...base, ride: 'off' });

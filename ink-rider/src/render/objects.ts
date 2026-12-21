@@ -3,15 +3,21 @@
 // new kind must have one); pickups all share one look, a bobbing outlined badge
 // with their picture (render/pickupArt.ts): round for collectables, a box for items.
 import { ctx } from '../dom';
+import { editor } from '../editor/editor';
+import { sel } from '../editor/select';
 import { ballPopped, eachBall, eachMissile, showMissileBursts } from '../game/hazards';
 import { pickupThere } from '../game/pickups';
+import { rideRunning } from '../game/ride';
+import { rules } from '../mode/rules';
 import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import {
-  BALL_R, FERRIS_N, GATE_H, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, PEND_AMP, pendAt,
-  pendLen, PEND_R, PLAT_LEN, PLAT_TH, platAt, SLOT_N, slotNotch, SWING_AMP, SWING_W, swingAt, wheelAngle, wheelR, type HazardKind, type Obj,
+  BALL_R, ferrisN, gateH, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, pendAt,
+  pendLen, PEND_R, PLAT_TH, platAt, platW, SLOT_N, slabEnds, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, type HazardKind, type Obj,
 } from '../track/objects';
+import { propRad } from '../track/objProps';
 import { COLLECTS, ITEMS, PICKUP_BADGE_R, PICKUP_BOB, type CollectId, type ItemId, type PickupId } from '../track/pickups';
+import { drawGate } from './gate';
 import { ART_IDS, artSprite } from './pickupArt';
 import { cam, viewBounds } from './camera';
 
@@ -61,32 +67,19 @@ function dashed(ax: number, ay: number, bx: number, by: number, color: string): 
 
 function platform(o: Obj, t: number): void {
   dashed(o.x1, o.y1, o.x2, o.y2, 'rgba(15,118,110,0.35)');
-  slab(platAt(o, t), PLAT_LEN);
+  slab(platAt(o, t), platW(o), tiltOf(o));
 }
 
-/** A level platform of width w centred at c, teal with light studs. */
-function slab(c: { x: number; y: number }, w: number, fill = '#0f766e', studs = '#5eead4'): void {
+/** A platform of width w centred at c, tilted by `tilt` (slabEnds), teal with light studs. */
+function slab(c: { x: number; y: number }, w: number, tilt: number, fill = '#0f766e', studs = '#5eead4'): void {
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  if (tilt) ctx.rotate(tilt);
   ctx.fillStyle = fill;
-  ctx.beginPath(); ctx.roundRect(c.x - w / 2, c.y - PLAT_TH, w, PLAT_TH * 2, PLAT_TH); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-w / 2, -PLAT_TH, w, PLAT_TH * 2, PLAT_TH); ctx.fill();
   ctx.fillStyle = studs;
-  for (let x = -w / 2 + 12; x < w / 2 - 8; x += 22) ctx.fillRect(c.x + x, c.y - 1.5, 8, 3);
-}
-
-function gate(o: Obj, t: number): void {
-  // The rails it slides on, then the bar: striped like a level crossing.
-  ctx.strokeStyle = '#d4d4d8';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(o.x1 - 7, o.y1); ctx.lineTo(o.x1 - 7, o.y1 - GATE_H * 2); ctx.moveTo(o.x1 + 7, o.y1); ctx.lineTo(o.x1 + 7, o.y1 - GATE_H * 2); ctx.stroke();
-  const [x1, y1, , y2] = gateBar(o, t);
-  ctx.lineCap = 'butt';
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = '#dc2626';
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1, y2); ctx.stroke();
-  ctx.strokeStyle = '#fff';
-  ctx.setLineDash([10, 10]);
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1, y2); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.lineCap = 'round';
+  for (let x = -w / 2 + 12; x < w / 2 - 8; x += 22) ctx.fillRect(x, -1.5, 8, 3);
+  ctx.restore();
 }
 
 const pivot = (x: number, y: number): void => { ctx.fillStyle = '#3f3f46'; ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill(); };
@@ -103,17 +96,17 @@ function pendulum(o: Obj, t: number): void {
   ctx.beginPath(); ctx.arc(c.x - 5, c.y - 5, 5, 0, TAU); ctx.fill();
 }
 
-/** A swing: two ropes from the pivot to the platform's ends, which stays level. */
+/** A swing: two ropes from the pivot to the platform's ends; the platform keeps its tilt (level unless set). */
 function swing(o: Obj, t: number): void {
-  const c = swingAt(o, t);
+  const c = swingAt(o, t), tilt = tiltOf(o), e = slabEnds(c, platW(o) - 12, tilt);
   ctx.strokeStyle = '#78716c';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(o.x1, o.y1); ctx.lineTo(c.x - SWING_W / 2 + 6, c.y);
-  ctx.moveTo(o.x1, o.y1); ctx.lineTo(c.x + SWING_W / 2 - 6, c.y);
+  ctx.moveTo(o.x1, o.y1); ctx.lineTo(e[0], e[1]);
+  ctx.moveTo(o.x1, o.y1); ctx.lineTo(e[2], e[3]);
   ctx.stroke();
   pivot(o.x1, o.y1);
-  slab(c, SWING_W, '#92400e', '#fbbf24');
+  slab(c, platW(o), tilt, '#92400e', '#fbbf24');
 }
 
 /** A launcher's body: a round base and a barrel along its aim. */
@@ -134,7 +127,7 @@ function launcher(o: Obj, t: number): void {
   ctx.strokeStyle = '#65a30d';
   ctx.lineWidth = 1.5;
   eachBall(o, t, (k, x, y) => {
-    if (ballPopped(o.id, k)) return;
+    if (ballPopped(o, k)) return;
     ctx.beginPath(); ctx.arc(x, y, BALL_R, 0, TAU); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.arc(x, y, BALL_R * 0.55, -0.6, 0.9); ctx.stroke();
   });
@@ -159,7 +152,7 @@ function missiles(o: Obj, t: number, ride: Ride | null): void {
   });
 }
 
-/** The ferris wheel: rim and spokes (not solid), gondolas hanging level from the spoke ends. */
+/** The ferris wheel: rim and spokes (not solid), each gondola's floor pinned at its middle to a spoke's end. */
 function ferris(o: Obj, t: number): void {
   const R = wheelR(o);
   ctx.strokeStyle = '#a1a1aa';
@@ -167,16 +160,17 @@ function ferris(o: Obj, t: number): void {
   ctx.beginPath(); ctx.arc(o.x1, o.y1, R, 0, TAU); ctx.stroke();
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  for (let i = 0; i < FERRIS_N; i++) { const h = gondolaHook(o, t, i); ctx.moveTo(o.x1, o.y1); ctx.lineTo(h.x, h.y); }
+  const n = ferrisN(o), tilt = tiltOf(o);
+  for (let i = 0; i < n; i++) { const h = gondolaHook(o, t, i); ctx.moveTo(o.x1, o.y1); ctx.lineTo(h.x, h.y); }
   ctx.stroke();
   ctx.fillStyle = '#52525b';
   ctx.beginPath(); ctx.arc(o.x1, o.y1, 9, 0, TAU); ctx.fill();
-  for (let i = 0; i < FERRIS_N; i++) {
-    const h = gondolaHook(o, t, i), c = { x: h.x, y: h.y + GONDOLA_DROP };
-    ctx.strokeStyle = '#71717a';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(c.x - GONDOLA_W / 2 + 5, c.y); ctx.moveTo(h.x, h.y); ctx.lineTo(c.x + GONDOLA_W / 2 - 5, c.y); ctx.stroke();
-    slab(c, GONDOLA_W, ['#dc2626', '#2563eb', '#16a34a'][i % 3], 'rgba(255,255,255,0.6)');
+  for (let i = 0; i < n; i++) {
+    const c = gondolaHook(o, t, i);
+    slab(c, GONDOLA_W, tilt, ['#dc2626', '#2563eb', '#16a34a'][i % 3], 'rgba(255,255,255,0.6)');
+    // The pin through the floor's middle, on the spoke's end: the hub's grey.
+    ctx.fillStyle = '#52525b';
+    ctx.beginPath(); ctx.arc(c.x, c.y, 3.5, 0, TAU); ctx.fill();
   }
 }
 
@@ -231,13 +225,13 @@ interface Drawing {
 
 const DRAW: Record<HazardKind, Drawing> = {
   spike: { draw: spikes, r: () => 20 },
-  plat: { draw: platform, r: () => PLAT_LEN / 2 + 10 },
-  gate: { draw: gate, r: () => GATE_H * 2 + 10 },
+  plat: { draw: platform, r: (o) => platW(o) / 2 + 10 },
+  gate: { draw: drawGate, r: (o) => gateH(o) * 2 + 10 },
   pend: { draw: pendulum, r: (o) => pendLen(o) + PEND_R },
   launch: { draw: launcher, r: () => Infinity },
-  swing: { draw: swing, r: (o) => pendLen(o) + SWING_W / 2 },
+  swing: { draw: swing, r: (o) => pendLen(o) + platW(o) / 2 },
   missile: { draw: missiles, r: () => Infinity },
-  ferris: { draw: ferris, r: (o) => wheelR(o) + GONDOLA_DROP + GONDOLA_W },
+  ferris: { draw: ferris, r: (o) => wheelR(o) + GONDOLA_W / 2 + PLAT_TH },
   slot: { draw: slotWheel, r: (o) => wheelR(o) + 10 },
   mine: { draw: mine, r: () => 20 },
 };
@@ -281,8 +275,27 @@ export function drawObjects(t: number, ride: Ride | null): void {
     if (!objOn(o.kind) || (o.kind === 'mine' && !pickupThere(o))) continue;
     if (OBJ_INFO[o.kind].cat !== 'object') { if (visible(o, 30) && pickupThere(o)) drawPickup(o, t); continue; }
     const d = DRAW[o.kind as HazardKind], r = d.r(o);
-    if (r === Infinity || visible(o, r)) d.draw(o, t, ride);
+    if (r !== Infinity && !visible(o, r)) continue;
+    if (heldStill(o)) atRest(o); else d.draw(o, t, ride);
   }
+}
+
+/**
+ * A pendulum or swing being edited with the select tool stays still at rest,
+ * so turning it or changing its swing shows exactly where it points.
+ */
+const heldStill = (o: Obj): boolean =>
+  (o.kind === 'pend' || o.kind === 'swing') && sel.objs.has(o.id) && editor.tool === 'select' && rules.select && !rideRunning();
+
+/** A pendulum or swing at rest, with how far it swings marked. */
+function atRest(o: Obj): void {
+  const L = pendLen(o), amp = propRad(o, 'amp'), mid = Math.PI / 2 + propRad(o, 'rot');
+  ctx.strokeStyle = '#a1a1aa';
+  ctx.lineWidth = 1.5 / cam.zoom;
+  ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
+  ctx.beginPath(); ctx.arc(o.x1, o.y1, L, mid - amp, mid + amp); ctx.stroke();
+  ctx.setLineDash([]);
+  DRAW[o.kind as HazardKind].draw(o, 0, null);
 }
 
 /**
@@ -293,18 +306,11 @@ export function drawObjects(t: number, ride: Ride | null): void {
  */
 export function drawObjGhost(o: Obj, t: number): void {
   ctx.globalAlpha = 0.5;
-  if (o.kind === 'pend' || o.kind === 'swing') {
-    const L = pendLen(o), amp = o.kind === 'pend' ? PEND_AMP : SWING_AMP;
-    ctx.strokeStyle = '#a1a1aa';
-    ctx.lineWidth = 1.5 / cam.zoom;
-    ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
-    ctx.beginPath(); ctx.arc(o.x1, o.y1, L, Math.PI / 2 - amp, Math.PI / 2 + amp); ctx.stroke();
-    ctx.setLineDash([]);
-    DRAW[o.kind].draw(o, 0, null);
-  } else if (o.kind === 'plat') {
+  if (o.kind === 'pend' || o.kind === 'swing') atRest(o);
+  else if (o.kind === 'plat') {
     platform(o, 0);
     ctx.globalAlpha = 0.25;
-    slab({ x: o.x2, y: o.y2 }, PLAT_LEN);
+    slab({ x: o.x2, y: o.y2 }, platW(o), tiltOf(o));
   } else drawObj(o, t, null);
   ctx.globalAlpha = 1;
 }

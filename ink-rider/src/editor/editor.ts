@@ -13,7 +13,7 @@ import { addSeg, clearSegs, closestOnSeg, near, noteMapType, removeSeg, segs, ty
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
 
-export type Tool = 'pan' | 'draw' | 'line' | 'erase' | 'replace' | 'flag' | 'object';
+export type Tool = 'pan' | 'draw' | 'line' | 'erase' | 'replace' | 'flag' | 'object' | 'select';
 
 /** A line being drawn: freehand, or straight from `start` to the pointer. */
 export interface Stroke {
@@ -225,7 +225,7 @@ const replaceCost = (s: Seg, t: LineTypeId): number => segLen(s) * (t === 'n' &&
 export const canReplace = (s: Seg, t: LineTypeId): boolean => !rules.ink || replaceCost(s, t) <= rules.ink.left;
 
 /** Remove segments (and objects) by id, here and for everyone. */
-function eraseIds(gone: Set<string>): void {
+export function eraseIds(gone: Set<string>): void {
   for (const id of gone) { removeSeg(id); removeObj(id); }
   editor.pending = editor.pending.filter((s) => !gone.has(s.id));
   if (gone.size) gameMsg({ k: 'erase', ids: [...gone] });
@@ -313,7 +313,7 @@ let sameToastFor: Set<string> | null = null;
  * but not in the keep-clear zones round the start and the finish.
  */
 export function replaceAt(x: number, y: number, done: Set<string>, all: boolean): void {
-  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), ink = rules.ink, spots = clearSpots();
+  const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), spots = clearSpots();
   const hits: [Seg, number][] = [];
   let zoned = false, same = false;
   near(x, y, reach, (s) => {
@@ -335,26 +335,40 @@ export function replaceAt(x: number, y: number, done: Set<string>, all: boolean)
     toast(rules.lineTypes || rules.forceType ? `That's ${what} already` : `That's ${what} already: a line item lets you replace it with something else`);
   }
   if (!all && hits.length > 1) hits.sort((a, b) => a[1] - b[1]).length = 1;
-  let short: Seg | null = null;
-  for (const [s] of hits) {
+  retypeSegs(hits.map(([s]) => s), t, done);
+}
+
+/**
+ * Give lines type t, keeping their shape, id and author, here and (with the
+ * next flush) for everyone: the replace tool's and the select tool's. With an
+ * ink limit each costs replaceCost, and one that costs more than the ink left
+ * stays. Each line changed goes into `done`. Returns how many changed.
+ */
+export function retypeSegs(list: Iterable<Seg>, t: LineTypeId, done = new Set<string>()): number {
+  const ink = rules.ink;
+  let short: Seg | null = null, n = 0;
+  for (const s of list) {
+    if (s.type === t) continue;
     if (ink) {
       const l = replaceCost(s, t);
       if (l > ink.left) { short = s; continue; }
       spendInk(l);
     }
     done.add(s.id);
-    const n: Seg = { ...s, type: t };
-    addSeg(n);
+    n++;
+    const ns: Seg = { ...s, type: t };
+    addSeg(ns);
     if (ink && s.by === MAP_OWNER) noteMapType(s.id, t); // versus (the only ink limit): for late joiners
     const i = editor.pending.indexOf(s);
-    if (i >= 0) editor.pending[i] = n; // not sent yet: it goes with its new type
+    if (i >= 0) editor.pending[i] = ns; // not sent yet: it goes with its new type
     else editor.retyped.set(s.id, t);
   }
   if (short) toast(replaceCost(short, t) > segLen(short) ? 'Not enough ink left: turning special lines into track takes double ink' : 'Not enough ink left to replace that');
+  return n;
 }
 
 /** Squared distance from (x, y) to an object: along its strip, trip, rope or bar, inside its wheel, or to its spot. */
-const objDist2 = (o: Obj, x: number, y: number): number => OBJ_INFO[o.kind].dist2(o, x, y);
+export const objDist2 = (o: Obj, x: number, y: number): number => OBJ_INFO[o.kind].dist2(o, x, y);
 
 /** The object kind to put down now. */
 export const objKindNow = (): ObjKind => rules.place ?? editor.objKind;

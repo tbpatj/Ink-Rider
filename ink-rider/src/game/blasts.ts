@@ -13,7 +13,7 @@ export const blasts: Blast[] = [];
 
 /**
  * Told when someone else's blast was one of the missiles (its key,
- * "launcher:k:j"): game/hazards.ts sets it, so that missile stops flying for us too.
+ * "launcher:bornMs", its launch time in ms): game/hazards.ts sets it, so that missile stops flying for us too.
  */
 export const missileBlasts = { on: (_key: string): void => {} };
 

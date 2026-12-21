@@ -3,10 +3,10 @@ import { $ } from '../dom';
 import { editor } from '../editor/editor';
 import { game, spawn } from '../game/ride';
 import { gameMsg } from '../net/socket';
-import { paced } from '../net/sync';
+import { objBatches, paced, sync } from '../net/sync';
 import { room } from '../state';
 import { applyFlags, flagsMsg, resetFlags } from '../track/flags';
-import { exportMap, importMap, type ImportedMap } from '../track/mapFormat';
+import { exportMap, freshObjIds, importMap, type ImportedMap } from '../track/mapFormat';
 import { addObj, objs, objWire } from '../track/objects';
 import { addSeg, clearSegs, segs } from '../track/track';
 import { chunked } from '../track/wire';
@@ -36,12 +36,15 @@ function loadForEveryone(): void {
   btn.textContent = LOAD_LABEL;
   clearSegs();
   editor.pending = [];
+  freshObjIds(map.objs, `${room.me}.${(++room.seq).toString(36)}`);
   for (const s of list) addSeg(s);
   for (const o of map.objs) addObj(o, false);
-  // The objects ride on the last chunks, after the first (which clears the track) has landed.
-  const chunks = chunked(list), ow = map.objs.map(objWire);
-  paced(chunks, (s, i) => ({ k: 'load', s, first: i === 0, ...(i === chunks.length - 1 && ow.length ? { o: ow.slice(0, 50) } : {}) }));
-  for (let i = 50; i < ow.length; i += 50) setTimeout(() => gameMsg({ k: 'load', s: [], o: ow.slice(i, i + 50) }), (chunks.length + i / 50) * 100);
+  // The objects go after the lines (the first chunk clears the track), in messages of their own: a
+  // line chunk is already near the size limit, and objects with settings are long.
+  const chunks = chunked(list), batches = objBatches(map.objs.map(objWire));
+  paced(chunks, (s, i) => ({ k: 'load', s, first: i === 0 }));
+  batches.forEach((o, i) => setTimeout(() => gameMsg({ k: 'load', s: [], o }), (chunks.length + i) * 100));
+  sync.sendingUntil = Math.max(sync.sendingUntil, performance.now() + (chunks.length + batches.length) * 100);
   if (!applyFlags(map.flags)) resetFlags();
   gameMsg(flagsMsg());
   $('mapBox').hidden = true;

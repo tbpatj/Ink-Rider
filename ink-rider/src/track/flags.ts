@@ -22,7 +22,7 @@ export interface TrackOpts {
 
 /** Shortest and longest respawn a map may ask for, in seconds (sooner, and one you sit on would be taken every step). */
 const MIN_RESPAWN = 1;
-const MAX_RESPAWN = 600;
+const MAX_RESPAWN = 120;
 
 export const flags = {
   start: { x: START.x, y: START.y } as Vec,

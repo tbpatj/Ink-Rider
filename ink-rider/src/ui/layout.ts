@@ -9,6 +9,7 @@ import { grantObj, grantUse, inRound, myItem, vs } from '../mode/versus';
 import { room } from '../state';
 import { closeMenus, updateRideUi } from './rideUi';
 import { fitToolbar, setTool } from './toolbar';
+import { clearSelection } from '../editor/select';
 
 export function layout(): void {
   if (!room.code) return; // the lobby is up: it hides everything itself
@@ -23,6 +24,7 @@ export function layout(): void {
   // Versus keeps only what drawing needs: no line types, flags, map, clear or settings
   // ("more" shows there only for tools that don't fit: fitToolbar decides it).
   for (const id of ['flagBtn', 'objBtn', 'typeBtn', 'settingsBtn']) $(id).hidden = !free;
+  for (const el of document.querySelectorAll<HTMLElement>('#tools [data-tool="select"]')) el.hidden = !free;
   for (const el of document.querySelectorAll<HTMLElement>('#tools .sep')) el.hidden = !free;
   $('ride').hidden = !free;
   // Vehicles are picked in the menus, and between rounds (V works while drawing too).
@@ -36,7 +38,8 @@ export function layout(): void {
   if (!free) {
     closeMenus();
     $('clearBox').hidden = true;
-    if (editor.tool === 'flag' || (editor.tool === 'object' && !rules.place)) setTool('draw');
+    if (editor.tool === 'flag' || editor.tool === 'select' || (editor.tool === 'object' && !rules.place)) setTool('draw');
+    clearSelection();
     if (rules.place && editor.tool !== 'object') setTool('object');
     $('typeMenu').hidden = true;
     // The map card stays open where it was opened from a menu (load a map, or a custom race or versus map).

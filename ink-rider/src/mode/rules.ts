@@ -34,6 +34,8 @@ export interface Rules {
   forceType: LineTypeId | null;
   /** Putting down objects: free draw's object tool. */
   objects: boolean;
+  /** The select tool: picking objects and lines to move, re-set, retype or delete them (free draw). Others' edits count only then too. */
+  select: boolean;
   /**
    * No new lines and no objects within this distance of the start and the
    * finish (versus drawing); null for no such zone. Erase and replace still work there.
@@ -88,7 +90,7 @@ export interface Rules {
 }
 
 const FREE: Rules = {
-  draw: true, flags: true, lineTypes: true, forceType: null, objects: true, keepClear: null, fixedMapScenery: false, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
+  draw: true, flags: true, lineTypes: true, forceType: null, objects: true, select: true, keepClear: null, fixedMapScenery: false, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
   onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null, respawn: undefined, crashBack: null,
 };
 

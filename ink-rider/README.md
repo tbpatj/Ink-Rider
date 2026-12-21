@@ -21,8 +21,18 @@ jump) are picked up and used with E, a click or a tap. The host can switch
 off usable items, or any line type, object or pickup, for a race or versus
 match (Settings → Choose what's in play).
 
+In free draw the select tool (8, or the pointer button; on a phone it's in
+the ⋯ menu) picks objects and lines: tap one, Shift-click to add more, or drag
+a box round several. A panel (a sheet on a phone) shows what's picked, with
+settings for each: a platform's or gondolas' tilt, speeds, sizes, which way a
+wheel turns, how long a taco lasts, how strong an item is, whether a pickup
+comes back and when. Picked lines can be changed to another type; Delete
+removes what's picked. On the map, handles move an object and a knob tilts it.
+Settings are saved in the map and sent to everyone in the room.
+
 A map can say how long a taken pickup takes to come back: `"o": {"respawn": 20}`
-in its `flags` (seconds; `null` for never; left out, 8 s). A game mode can
+in its `flags` (seconds; `null` for never; left out, 8 s), and a pickup can
+have its own time, or not come back at all. A game mode can
 override it: in versus a pickup is there once per round. Versus's item button
 can also hand you a usable item outright: you're ready for the round, and it
 stays in your hands, round after round, until you use it.
@@ -89,6 +99,10 @@ the room has, loaded from a map file.
 Draw a map's picture with `node dev/mapThumbs.mjs path/to/<name>.json` (writes
 `<name>.png` next to it).
 
+What's in a map file (lines and their types, flags, objects and every
+object's settings, with ranges and defaults) is in
+[docs/map-format.md](docs/map-format.md).
+
 Resources only load inside `/games/ink-rider`, which fetches them for the
 sandboxed game. `pnpm dev` and `pnpm preview` stand in for that page
 (`dev/resources.ts`): they serve `dev/resources/` (gitignored, laid out like
@@ -103,7 +117,7 @@ src/loop.ts           the frame loop: gameplay tick (fixed physics steps), camer
 src/config.ts         game id, default start point, limits
 src/settings.ts       the player's preferences (grid, names, onion skin), kept if storage allows
 src/state.ts          the room: who we are, the host, the other players
-src/track/            segments + spatial grid, line types, flags, objects and pickups (tables), content filters, wire format, .wsgame maps
+src/track/            segments + spatial grid, line types, flags, objects and pickups (tables), object settings (objProps.ts), content filters, wire format, .wsgame maps
 src/physics/          Verlet points and sticks, vehicles, crash ragdoll, rider joints
 src/mode/rules.ts     what the player may do now (free draw = everything); the rest of the code checks it
 src/mode/menu.ts      the room's screen ("main-menu:1", "versus:maps", ...), synced from the host
@@ -113,16 +127,17 @@ src/maps/             the built-in versus map; library.ts lists and fetches map 
 src/game/ride.ts      the player's ride: spawn, play/pause/restart, jump, checkpoints, onion trail, fixed-step loop
 src/game/hazards.ts   objects' motion as physics movers, ball and missile paths
 src/game/pickups.ts   collectables, held items, mines; effects.ts the effects on our ride; items.ts shots and bombs
-src/net/              socket + reconnect, server/room messages, sending, other players; claims.ts shared pickups, mines, traps, balls
+src/net/              socket + reconnect, server/room messages, sending, other players; claims.ts shared pickups, mines, traps, balls; objEdits.ts object edits
 src/game/claims.ts    what the claims mean: keys, how long each thing stays gone, rounds, whose claim to believe
 src/editor/editor.ts  drawing, erasing, snapping, placing flags, clearing
+src/editor/select.ts  the select tool: picking, the box, handles, editing and deleting what's picked
 src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch buttons
 src/render/           camera, drawing a frame (scene.ts), track, vehicles, riders, cursors
-src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, race HUD and results, screen layout, room panel, toolbar and its menus, ride controls, map and clear cards, icons, toast
+src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, race HUD and results, screen layout, room panel, toolbar and its menus, ride controls, map and clear cards, the select panel, icons, toast
 src/styles/           CSS, split in its original cascade order
 dev/mockRooms.ts      dev-only rooms server
 dev/resources.ts      dev-only stand-in for the /games page's resources; dev/mapThumbs.mjs draws map pictures
-docs/                 design notes (the main menu and versus plan, the race plan, multiplayer sync)
+docs/                 the map file format (map-format.md); design notes (the main menu and versus plan, the race plan, multiplayer sync, the select tool)
 ```
 
 Modules have no side effects on import; `main.ts` calls each `init*()` in

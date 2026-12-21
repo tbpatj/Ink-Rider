@@ -6,7 +6,10 @@
 // everyone, as a claim (net/claims.ts, keys in game/claims.ts). It shows at
 // once here; if someone else turns out to have taken it first, what it did
 // is undone. It comes back after respawnMs() for everyone at once, worked out
-// from when it was taken, with nothing sent. Coins count in versus only
+// from when it was taken, with nothing sent. A pickup's own settings
+// (track/objProps.ts) can say how long it lasts, how strong it is, and whether
+// and when it comes back; the respawn goes into its claim key (game/claims.ts),
+// so every client agrees on it even before it has the object. Coins count in versus only
 // (rules.coins), each for whoever took it first, once per round. A mine
 // that went off in a race is gone for the rest of it, in versus for the round. Either
 // way it stays on the track, hidden, so nothing a player put down is lost.
@@ -17,6 +20,7 @@ import { nameOf } from '../state';
 import { rideTouches, type Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import { MINE_R, OBJ_INFO, objs, pickupOf, type Obj } from '../track/objects';
+import { prop } from '../track/objProps';
 import { COLLECTS, ITEMS, PICKUP_R, type CollectId, type ItemId } from '../track/pickups';
 import { toast } from '../ui/toast';
 import { addBlast } from './blasts';
@@ -28,17 +32,18 @@ const DEFAULT_RESPAWN = 8;
 
 /**
  * Milliseconds until a pickup taken (or a free-draw mine gone off) is back,
- * or Infinity for never: the mode's rule, else the map's, else the default.
- * Coins never come back within a round.
+ * or Infinity for never: the mode's rule, else the pickup's own (`own`, from
+ * its key: seconds, null for never, undefined for none), else the map's,
+ * else the default. Coins never come back within a round.
  */
-export function respawnMs(): number {
-  const s = rules.respawn !== undefined ? rules.respawn : flags.opts.respawn !== undefined ? flags.opts.respawn : DEFAULT_RESPAWN;
+export function respawnMs(own?: number | null): number {
+  const s = rules.respawn !== undefined ? rules.respawn : own !== undefined ? own : flags.opts.respawn !== undefined ? flags.opts.respawn : DEFAULT_RESPAWN;
   return s === null ? Infinity : s * 1000;
 }
 const MINE_POWER = 1100;
 
-/** What's in our hands. */
-export const hands = { held: null as ItemId | null, changed: (): void => {} };
+/** What's in our hands, and how strong it is (its pickup's power setting, × the usual). */
+export const hands = { held: null as ItemId | null, power: 1, changed: (): void => {} };
 
 /** Is this pickup (or mine) there for us now? (For drawing too.) */
 export function pickupThere(o: Obj): boolean {
@@ -47,7 +52,8 @@ export function pickupThere(o: Obj): boolean {
   return isFree(pickupKey(o));
 }
 
-export function setHeld(id: ItemId | null): void {
+export function setHeld(id: ItemId | null, power = 1): void {
+  hands.power = id ? power : 1;
   if (hands.held === id) return;
   hands.held = id;
   hands.changed();
@@ -58,9 +64,9 @@ const gotFirst = (by: string, what: string): void => toast(`${nameOf(by)} got th
 
 /** What each collectable does to us, and how to take it back (null: it did nothing). */
 const COLLECT: Record<CollectId, (b: Ride, o: Obj) => (() => void) | null> = {
-  taco: (b) => addFx(b, 'invincible'),
-  zerog: (b) => addFx(b, 'zerog'),
-  reverse: (b) => addFx(b, 'reverse'),
+  taco: (b, o) => addFx(b, 'invincible', prop(o, 'dur')),
+  zerog: (b, o) => addFx(b, 'zerog', prop(o, 'dur')),
+  reverse: (b, o) => addFx(b, 'reverse', prop(o, 'dur')),
   coin: (_b, o) => (rules.coins === 'collect' && rules.onCoin ? rules.onCoin(o.id) : null),
 };
 
@@ -79,7 +85,7 @@ function take(b: Ride, o: Obj): void {
     if (hands.held) return; // hands full: leave it
     const i = p.i;
     if (!claim(key, (by) => { if (hands.held === i) setHeld(null); gotFirst(by, ITEMS[i].name.toLowerCase()); })) return;
-    setHeld(i);
+    setHeld(i, prop(o, 'power'));
     toast(`${ITEMS[i].name}: ${ITEMS[i].aim ? 'tap where to shoot' : 'tap to use'} (E)`, i);
   }
 }
@@ -88,7 +94,7 @@ function take(b: Ride, o: Obj): void {
 function mineGoesOff(o: Obj, b: Ride): void {
   if (!claim(pickupKey(o))) return; // already gone
   addBlast(o.x1, o.y1, 70);
-  hurt(b, { crash: true, from: { x: o.x1, y: o.y1 }, power: MINE_POWER, lift: TOUCH_LIFT });
+  hurt(b, { crash: true, from: { x: o.x1, y: o.y1 }, power: MINE_POWER * prop(o, 'power'), lift: TOUCH_LIFT });
 }
 
 /** Each physics step, after the physics: what our ride touched. */

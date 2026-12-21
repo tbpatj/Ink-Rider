@@ -22,6 +22,7 @@
 //   rload  {n}                              race: my map is loaded
 //   rcp    {n, c}                           race: I've passed c checkpoints
 //   took   {e, l:[key, at, ...]}            pickups, mines, trap lines, balls used up (net/claims.ts)
+//   obj / objs / oedit                     objects put down, passed on, moved or re-set (track/objects.ts, net/objEdits.ts)
 //   fire / hit / bomb / bboom               shots and bombs (game/items.ts)
 //   blast  {x, y, r}                        an explosion to show (a missile on me)
 import { editor } from '../editor/editor';
@@ -36,7 +37,15 @@ import { VEHICLES, isVehicleId } from '../physics/vehicles';
 import { applyFlags, flags, flagsMsg } from '../track/flags';
 import { room, nameOf } from '../state';
 import { isLineType } from '../track/lineTypes';
-import { addObj, MAX_MAP_OBJS, objs, parseObj, removeObj, removeObjsBy } from '../track/objects';
+import { MAX_MAP_OBJS, mergeObj, objs, parseObj, removeObj, removeObjsBy, type Obj } from '../track/objects';
+import { applyParked, onObjEditMsg, resendObjEdits } from './objEdits';
+
+/** A copy of an object from the wire: merged by revision, then any edit that was waiting for it. */
+function landObj(o: Obj, capEach: boolean): boolean {
+  const added = mergeObj(o, capEach);
+  applyParked(o.id);
+  return added;
+}
 
 /** Objects each player's map load may still add (set when its first chunk arrives). */
 const mapLoads = new Map<string, number>();
@@ -131,7 +140,7 @@ export function onMessage(m: ServerMessage): void {
     }
     case 'throttled':
       sync.sendMs = Math.min(400, sync.sendMs * 2);
-      if (m.dropped) resendClaims(); // a claim may have been one of them
+      if (m.dropped) { resendClaims(); resendObjEdits(); } // a claim or an edit may have been one of them
       break;
   }
   renderHud();
@@ -159,11 +168,14 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       break;
     case 'objs':
       // The host passing on the track's objects (to a joiner): each as its author's.
-      if (from === room.host && typeof d.by === 'string' && Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, d.by); if (o) addObj(o, false); }
+      if (from === room.host && typeof d.by === 'string' && Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, d.by); if (o) landObj(o, false); }
       break;
     case 'obj':
       // Objects someone put down: each checked, and only their own.
-      if (Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, from); if (o) addObj(o); }
+      if (Array.isArray(d.o)) for (const a of d.o.slice(0, 50)) { const o = parseObj(a, from); if (o) landObj(o, true); }
+      break;
+    case 'oedit':
+      onObjEditMsg(from, d);
       break;
     case 'retype': {
       // Lines someone replaced: same shape and id, a new type. Only lines we have.
@@ -225,7 +237,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       // only as part of a load that started (first) and no more than a map holds.
       if (Array.isArray(d.o)) {
         let left = mapLoads.get(from) ?? 0;
-        for (const a of d.o.slice(0, Math.min(50, left))) { const o = parseObj(a, from); if (o && addObj(o, false)) left--; }
+        for (const a of d.o.slice(0, Math.min(50, left))) { const o = parseObj(a, from); if (o && landObj(o, false)) left--; }
         mapLoads.set(from, left);
       }
       break;

@@ -10,6 +10,7 @@ import { chunked, type SegWire } from '../track/wire';
 import { r1 } from '../util/math';
 import type { VehicleId } from '../physics/vehicles';
 import { gameMsg, type GameMessage } from './socket';
+import { flushObjEdits, pruneParked } from './objEdits';
 
 export const sync = {
   /** Cursor and pose rate in ms; doubles if the server throttles us. */
@@ -41,6 +42,22 @@ export function paced(chunks: SegWire[][], make: (s: SegWire[], i: number) => Ga
   if (!to) sync.sendingUntil = Math.max(sync.sendingUntil, performance.now() + chunks.length * 100);
 }
 
+/**
+ * Objects on the wire, split into messages a receiver takes whole: at most 50
+ * each, and well under the server's 16 KB (settings make some objects longer).
+ */
+export function objBatches<T>(list: T[]): T[][] {
+  const out: T[][] = [];
+  let o: T[] = [], size = 0;
+  for (const w of list) {
+    const n = JSON.stringify(w).length + 1;
+    if (o.length && (o.length >= 50 || size + n > 10000)) { out.push(o); o = []; size = 0; }
+    o.push(w); size += n;
+  }
+  if (o.length) out.push(o);
+  return out;
+}
+
 /** Send the whole track (or the lines and objects `keep` lets through, by author), to one player or everyone. */
 export function sendState(to?: string, keep?: (s: { by: string }) => boolean): void {
   paced(chunked(keep ? [...segs.values()].filter(keep) : segs.values()), (s) => ({ k: 'state', s }), to);
@@ -54,13 +71,14 @@ export function sendState(to?: string, keep?: (s: { by: string }) => boolean): v
       (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
     }
     const msgs: GameMessage[] = [];
-    for (const [by, o] of byAuthor) for (let i = 0; i < o.length; i += 50) msgs.push({ k: 'objs', by, o: o.slice(i, i + 50) });
+    for (const [by, list] of byAuthor) for (const o of objBatches(list)) msgs.push({ k: 'objs', by, o });
     msgs.forEach((m, i) => setTimeout(() => gameMsg(m, to), i * 50));
   }, after);
 }
 
-/** Send the lines drawn since the last flush. */
+/** Send the lines drawn, retyped and the objects edited since the last flush. */
 export function flush(): void {
+  flushObjEdits();
   if (editor.pending.length) {
     for (const s of chunked(editor.pending)) gameMsg({ k: 'add', s });
     editor.pending = [];
@@ -124,6 +142,7 @@ export function initPoseLoop(): void {
 
 export function initFlushLoop(): void {
   setInterval(flush, 80);
+  setInterval(pruneParked, 1000);
 }
 
 let lastCursor = 0;
