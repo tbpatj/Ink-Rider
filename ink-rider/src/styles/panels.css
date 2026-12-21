@@ -26,7 +26,12 @@
 #status { top:12px; right:12px; z-index:5; padding:6px 10px; font-size:12px; color:var(--muted); }
 #status b { color:var(--ink); }
 .bar { left:50%; transform:translateX(-50%); display:flex; gap:4px; padding:5px; border-radius:999px; }
-#tools { top:12px; }
+/* Centred, never wider than the screen less a margin: what doesn't fit goes
+   into "more" (fitToolbar in toolbar.ts), so the buttons must not shrink. */
+#tools { top:12px; left:0; right:0; margin-inline:auto; transform:none; width:max-content;
+  max-width:calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+.bar > * { flex:none; }
+#tools .overflowed { display:none; }
 #ride { bottom:14px; }
 .sep { width:1px; background:var(--line); margin:4px 3px; }
 .bar button { width:40px; height:40px; padding:0; display:grid; place-items:center; }
@@ -39,7 +44,7 @@ button.on { background:var(--accentBg); color:var(--accent); }
 button.go { background:#14532d; color:#fff; }
 button.pause { background:#92400e; color:#fff; }
 /* Drop-down menus under the toolbar: more (map, clear), flags, settings. */
-.menu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:250px; z-index:2; }
+.menu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:250px; z-index:2; max-width:calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
 #typeMenu { z-index:2; }
 #settingsMenu { width:280px; }
 .menu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:7px 10px; white-space:normal; }
@@ -57,7 +62,7 @@ button.pause { background:#92400e; color:#fff; }
 .menu .choices { display:flex; align-items:center; gap:3px; padding:4px 10px; }
 .menu .choices span { flex:1; color:var(--muted); font-size:12px; }
 .menu .choices button { padding:4px 8px; border-radius:6px; font-size:12px; }
-#typeMenu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:260px; }
+#typeMenu { top:64px; left:50%; transform:translateX(-50%); padding:6px; display:grid; gap:2px; width:260px; max-width:calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
 #typeMenu button { display:flex; align-items:center; gap:10px; border-radius:8px; text-align:left; padding:6px 10px; white-space:normal; }
 #typeMenu i { width:24px; height:5px; border-radius:3px; flex:none; }
 #typeMenu small { display:block; color:var(--muted); font-size:11px; }
