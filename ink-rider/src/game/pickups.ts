@@ -14,7 +14,7 @@ import { rules } from '../mode/rules';
 import { flags } from '../track/flags';
 import { claim, isFree } from '../net/claims';
 import { nameOf } from '../state';
-import { type Ride } from '../physics/body';
+import { rideTouches, type Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import { MINE_R, OBJ_INFO, objs, pickupOf, type Obj } from '../track/objects';
 import { COLLECTS, ITEMS, PICKUP_R, type CollectId, type ItemId } from '../track/pickups';
@@ -101,7 +101,7 @@ export function checkTouches(b: Ride): void {
     // Nothing on a ride can reach further than this from its first point.
     if ((o.x1 - p0.x) ** 2 + (o.y1 - p0.y) ** 2 > 150 * 150) continue;
     const r = o.kind === 'mine' ? MINE_R : PICKUP_R;
-    if (!b.pts.some((p) => (p.x - o.x1) ** 2 + (p.y - o.y1) ** 2 < (p.r + r) ** 2)) continue;
+    if (!rideTouches(b, r, o.x1, o.y1)) continue;
     if (o.kind === 'mine') {
       if (!pickupThere(o)) continue;
       mineGoesOff(o, b);

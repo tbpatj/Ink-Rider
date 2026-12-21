@@ -17,7 +17,7 @@
 // and the drawing (render/objects.ts) each have their own table, typed by
 // ObjKind, so a new kind can't be forgotten by either.
 import { MAP_OWNER } from '../config';
-import { r1, type Vec } from '../util/math';
+import { r1, segDist2, type Vec } from '../util/math';
 import { COLLECTS, ITEMS, type CollectId, type ItemId, type PickupId } from './pickups';
 
 export type HazardKind = 'spike' | 'plat' | 'gate' | 'pend' | 'launch' | 'swing' | 'missile' | 'ferris' | 'slot' | 'mine';
@@ -99,14 +99,6 @@ export const MISSILE_SPEED = 380;
 export const MISSILE_RANGE = 900;
 export const MISSILE_R = 6;
 export const MINE_R = 11;
-
-/** Squared distance from (x, y) to the segment a-b. */
-export function segDist2(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
-  const ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
-  let t = l2 ? ((x - ax) * ex + (y - ay) * ey) / l2 : 0;
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return (ax + ex * t - x) ** 2 + (ay + ey * t - y) ** 2;
-}
 
 const len = (o: Obj): number => Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
 const toA = (o: Obj, x: number, y: number): number => (o.x1 - x) ** 2 + (o.y1 - y) ** 2;
