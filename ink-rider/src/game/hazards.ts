@@ -23,12 +23,13 @@ import { BALL, centre, DISC, movers, rideTouches, SEG, type Mover, type Ride } f
 import { DT, G } from '../physics/constants';
 import { contentVersion, objOn, rideType } from '../track/content';
 import {
-  BALL_LIFE, BALL_R, ballSpeed, bornMs, ferrisN, fireEvery, fireTime, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, launchDir,
+  BALL_LIFE, BALL_R, ballSpeed, bornMs, ferrisN, fireEvery, fireTime, gateBar, GONDOLA_W, gondolaHook, launchDir,
   MISSILE_R, MISSILE_RANGE, MISSILE_SPEED, missileTime, muzzle, OBJ_INFO, objs, objVersion, pendAt, PEND_R, PLAT_TH, platAt, platW,
   SLOT_N, slabEnds, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, wheelSpin, type HazardKind, type Obj,
 } from '../track/objects';
 import { closestOnSeg, near, rayToLine, segVersion, trackBounds, type Seg } from '../track/track';
 import type { Vec } from '../util/math';
+import { prop } from '../track/objProps';
 import { addBlast, missileBlasts } from './blasts';
 import { claim, isFree, sharedNow } from '../net/claims';
 import { ballKey } from './claims';
@@ -91,7 +92,7 @@ function hittables(): Hittable[] {
   for (const o of objs.values()) {
     if (!HITTABLE.has(o.kind) || !objOn(o.kind)) continue;
     let r: number;
-    if (o.kind === 'ferris') r = wheelR(o) + GONDOLA_DROP + GONDOLA_W / 2 + PLAT_TH;
+    if (o.kind === 'ferris') r = wheelR(o) + GONDOLA_W / 2 + PLAT_TH;
     else if (o.kind === 'slot') r = wheelR(o);
     else {
       // Round the hub (a): b and every point the editor says it reaches, plus its thickness.
@@ -125,7 +126,7 @@ function hitsObject(x: number, y: number, r: number, t: number): boolean {
       case 'ferris': {
         const n = ferrisN(o), tilt = tiltOf(o);
         for (let i = 0; i < n; i++) {
-          const h = gondolaHook(o, t, i), e = slabEnds({ x: h.x, y: h.y + GONDOLA_DROP }, GONDOLA_W, tilt);
+          const e = slabEnds(gondolaHook(o, t, i), GONDOLA_W, tilt);
           if (segNear(x, y, e[0], e[1], e[2], e[3], r + PLAT_TH)) return true;
         }
         break;
@@ -239,10 +240,8 @@ export function eachBall(o: Obj, t: number, fn: (k: number, x: number, y: number
 
 // ---- Missiles
 
-/** Closer than this to our rider, a missile locks on... */
-const LOCK = 170;
-/** ...and keeps turning towards us while we're within this. */
-const KEEP = 320;
+/** Once locked, a missile keeps turning towards us while we're within its lock-on range (its `lock` setting) and this much more. */
+const KEEP_MORE = 150;
 /** How fast a locked missile turns, radians a second. */
 const TURN = 3;
 /** Longest a missile flies, s. */
@@ -384,6 +383,7 @@ function eachBurst(o: Obj, t: number, fn: (key: string, born: number, life: numb
 function stepMissiles(o: Obj, t: number, b: Ride): void {
   const mine = homing;
   const m = muzzle(o), d = launchDir(o), c = centre(b.pts);
+  const LOCK = prop(o, 'lock'), KEEP = LOCK + KEEP_MORE;
   const [k0, k1] = salvos(o, t, MISSILE_LIFE);
   const hits = (x: number, y: number): boolean => rideTouches(b, MISSILE_R, x, y);
   const boom = (h: Homing | null, x: number, y: number, onUs: boolean, key?: string): void => {
@@ -509,8 +509,7 @@ const MOVERS: Record<HazardKind, (o: Obj, t0: number, t1: number, b: Ride) => vo
   ferris: (o, t0, t1) => {
     const n = ferrisN(o), tilt = tiltOf(o);
     for (let i = 0; i < n; i++) {
-      const c = gondolaHook(o, t1, i), p = gondolaHook(o, t0, i);
-      level({ x: c.x, y: c.y + GONDOLA_DROP }, { x: p.x, y: p.y + GONDOLA_DROP }, GONDOLA_W, tilt);
+      level(gondolaHook(o, t1, i), gondolaHook(o, t0, i), GONDOLA_W, tilt);
     }
   },
   slot: (o, _t0, t1) => {

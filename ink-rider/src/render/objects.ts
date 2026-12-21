@@ -8,11 +8,12 @@ import { pickupThere } from '../game/pickups';
 import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import {
-  BALL_R, ferrisN, gateBar, gateH, GONDOLA_DROP, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, pendAt,
+  BALL_R, ferrisN, gateH, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, pendAt,
   pendLen, PEND_R, PLAT_TH, platAt, platW, SLOT_N, slabEnds, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, type HazardKind, type Obj,
 } from '../track/objects';
 import { propRad } from '../track/objProps';
 import { COLLECTS, ITEMS, PICKUP_BADGE_R, PICKUP_BOB, type CollectId, type ItemId, type PickupId } from '../track/pickups';
+import { drawGate } from './gate';
 import { ART_IDS, artSprite } from './pickupArt';
 import { cam, viewBounds } from './camera';
 
@@ -75,23 +76,6 @@ function slab(c: { x: number; y: number }, w: number, tilt: number, fill = '#0f7
   ctx.fillStyle = studs;
   for (let x = -w / 2 + 12; x < w / 2 - 8; x += 22) ctx.fillRect(x, -1.5, 8, 3);
   ctx.restore();
-}
-
-function gate(o: Obj, t: number): void {
-  // The rails it slides on, then the bar: striped like a level crossing.
-  ctx.strokeStyle = '#d4d4d8';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(o.x1 - 7, o.y1); ctx.lineTo(o.x1 - 7, o.y1 - gateH(o) * 2); ctx.moveTo(o.x1 + 7, o.y1); ctx.lineTo(o.x1 + 7, o.y1 - gateH(o) * 2); ctx.stroke();
-  const [x1, y1, , y2] = gateBar(o, t);
-  ctx.lineCap = 'butt';
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = '#dc2626';
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1, y2); ctx.stroke();
-  ctx.strokeStyle = '#fff';
-  ctx.setLineDash([10, 10]);
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1, y2); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.lineCap = 'round';
 }
 
 const pivot = (x: number, y: number): void => { ctx.fillStyle = '#3f3f46'; ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill(); };
@@ -164,7 +148,7 @@ function missiles(o: Obj, t: number, ride: Ride | null): void {
   });
 }
 
-/** The ferris wheel: rim and spokes (not solid), gondolas hanging level from the spoke ends. */
+/** The ferris wheel: rim and spokes (not solid), each gondola's floor pinned at its middle to a spoke's end. */
 function ferris(o: Obj, t: number): void {
   const R = wheelR(o);
   ctx.strokeStyle = '#a1a1aa';
@@ -178,11 +162,13 @@ function ferris(o: Obj, t: number): void {
   ctx.fillStyle = '#52525b';
   ctx.beginPath(); ctx.arc(o.x1, o.y1, 9, 0, TAU); ctx.fill();
   for (let i = 0; i < n; i++) {
-    const h = gondolaHook(o, t, i), c = { x: h.x, y: h.y + GONDOLA_DROP }, e = slabEnds(c, GONDOLA_W - 10, tilt);
-    ctx.strokeStyle = '#71717a';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(e[0], e[1]); ctx.moveTo(h.x, h.y); ctx.lineTo(e[2], e[3]); ctx.stroke();
+    const c = gondolaHook(o, t, i);
     slab(c, GONDOLA_W, tilt, ['#dc2626', '#2563eb', '#16a34a'][i % 3], 'rgba(255,255,255,0.6)');
+    // The mount: a bracket on the spoke's end, its pin through the floor's middle.
+    ctx.fillStyle = '#3f3f46';
+    ctx.beginPath(); ctx.arc(c.x, c.y, PLAT_TH + 3, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#d4d4d8';
+    ctx.beginPath(); ctx.arc(c.x, c.y, 2.2, 0, TAU); ctx.fill();
   }
 }
 
@@ -238,12 +224,12 @@ interface Drawing {
 const DRAW: Record<HazardKind, Drawing> = {
   spike: { draw: spikes, r: () => 20 },
   plat: { draw: platform, r: (o) => platW(o) / 2 + 10 },
-  gate: { draw: gate, r: (o) => gateH(o) * 2 + 10 },
+  gate: { draw: drawGate, r: (o) => gateH(o) * 2 + 10 },
   pend: { draw: pendulum, r: (o) => pendLen(o) + PEND_R },
   launch: { draw: launcher, r: () => Infinity },
   swing: { draw: swing, r: (o) => pendLen(o) + platW(o) / 2 },
   missile: { draw: missiles, r: () => Infinity },
-  ferris: { draw: ferris, r: (o) => wheelR(o) + GONDOLA_DROP + GONDOLA_W },
+  ferris: { draw: ferris, r: (o) => wheelR(o) + GONDOLA_W / 2 + PLAT_TH },
   slot: { draw: slotWheel, r: (o) => wheelR(o) + 10 },
   mine: { draw: mine, r: () => 20 },
 };
@@ -300,11 +286,11 @@ export function drawObjects(t: number, ride: Ride | null): void {
 export function drawObjGhost(o: Obj, t: number): void {
   ctx.globalAlpha = 0.5;
   if (o.kind === 'pend' || o.kind === 'swing') {
-    const L = pendLen(o), amp = propRad(o, 'amp');
+    const L = pendLen(o), amp = propRad(o, 'amp'), mid = Math.PI / 2 + propRad(o, 'rot');
     ctx.strokeStyle = '#a1a1aa';
     ctx.lineWidth = 1.5 / cam.zoom;
     ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
-    ctx.beginPath(); ctx.arc(o.x1, o.y1, L, Math.PI / 2 - amp, Math.PI / 2 + amp); ctx.stroke();
+    ctx.beginPath(); ctx.arc(o.x1, o.y1, L, mid - amp, mid + amp); ctx.stroke();
     ctx.setLineDash([]);
     DRAW[o.kind].draw(o, 0, null);
   } else if (o.kind === 'plat') {

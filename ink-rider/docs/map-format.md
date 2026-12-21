@@ -95,12 +95,12 @@ plays out the same way for everyone. No motion is saved.
 |------|---------|----------|
 | `spike` | A strip of spikes from a to b. | none |
 | `plat` | Moving platform: travels between a and b. | `tilt`, `speed` (max 4), `w` |
-| `gate` | Gate standing at a. | `period`, `h` |
-| `pend` | Pendulum: pivot at a, ball resting at b (rope length = distance a→b). | `speed` (max 3), `amp` |
+| `gate` | Gate standing at a. | `rot`, `period`, `h` |
+| `pend` | Pendulum: pivot at a, ball resting at b (rope length = distance a→b; b lies along the rope's `rot`). | `rot`, `speed` (max 3), `amp` |
 | `launch` | Ball launcher at a, aiming towards b. | `every`, `v` |
-| `swing` | Swing platform: ropes from a, platform resting at b. | `tilt`, `speed` (max 3), `w`, `amp` |
-| `missile` | Homing-missile launcher at a, aiming towards b. | `every` |
-| `ferris` | Ferris wheel: hub at a, rim through b. | `tilt`, `speed` (max 3), `dir`, `n` |
+| `swing` | Swing platform: ropes from a, platform resting at b (along `rot`, like the pendulum). | `rot`, `tilt`, `speed` (max 3), `w`, `amp` |
+| `missile` | Homing-missile launcher at a, aiming towards b. | `every`, `lock` |
+| `ferris` | Ferris wheel: hub at a, rim through b. Each gondola's floor is pinned at its middle to a spoke's end. | `tilt`, `speed` (max 3), `dir`, `n` |
 | `slot` | Slot wheel: hub at a, rim through b. | `speed` (max 2.5), `dir` |
 | `mine` | Mine at a. | `power`, `respawn`, `respawnS` |
 
@@ -123,13 +123,15 @@ plays out the same way for everyone. No motion is saved.
 
 | key | type | range | default | meaning |
 |-----|------|-------|---------|---------|
-| `tilt` | degrees | −60 to 60, whole | 0 | Clockwise from level. For `plat` and `swing` it's the platform; for `ferris` every gondola floor. |
+| `tilt` | degrees | −90 to 90, whole | 0 | A platform's tilt, clockwise from level: `plat`'s and `swing`'s platform, every `ferris` gondola floor (turning about its middle). |
+| `rot` | degrees | −180 to 180, whole | 0 | The whole thing turned clockwise about a: a `gate` from upright (on its side it slides across), a `pend`'s or `swing`'s rope from hanging down (at 180 it stands up and swings round the top). |
 | `speed` | multiplier | 0.1 to the kind's max | 1 | How fast it moves compared with normal. |
 | `w` | px | `plat` 60–400, `swing` 60–300, in 5s | `plat` 160, `swing` 130 | Platform width. |
 | `period` | seconds | 1.5–12 | 4 | A gate's whole cycle: shut, rising, open, falling. |
 | `h` | px | 40–200 | 90 | A gate's bar height. |
 | `amp` | degrees | `pend` 10–85, `swing` 10–80 | `pend` about 60, `swing` about 52 | How far it swings either side. |
 | `every` | seconds | `launch` 0.75–10, `missile` 1.5–15 | `launch` 2, `missile` 4 | Time between shots. A missile launcher fires two at a time. |
+| `lock` | px | 60–600, in 10s | 170 | How near a rider a missile has to fly to lock on; once locked it keeps turning towards them within 150 px more. |
 | `v` | px/s | 200–1200 | 620 | Ball speed. |
 | `dir` | `"cw"`, `"ccw"` | | the way it was drawn | Which way a wheel turns. Left out, it follows how it was placed: b left of a turns anticlockwise; anywhere else (right of, above or below a) clockwise. |
 | `n` | count | 2–12, whole | 6 | Gondolas, capped at as many as fit round the rim. |
@@ -140,7 +142,7 @@ plays out the same way for everyone. No motion is saved.
 
 Numbers are rounded to the field's step (whole degrees, 0.05× for speeds and
 power, 0.5 s for durations, and so on) and clamped to the range, so a
-`"tilt": 999` loads as 60. Unknown keys and wrong types are dropped. A value
+`"tilt": 999` loads as 90. Unknown keys and wrong types are dropped. A value
 equal to the default is left out when the map is saved.
 
 **When a taken pickup comes back**, checked in this order:

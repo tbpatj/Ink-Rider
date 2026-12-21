@@ -1,5 +1,6 @@
 // The select tool on screen (editor/select.ts): what's selected lit up, the
 // one object's handles, and the rectangle being dragged.
+import { prop } from '../track/objProps';
 import { coarsePointer, ctx } from '../dom';
 import { editor } from '../editor/editor';
 import { ARM_PX, handleObj, handlesOf, pruneSelection, sel, selectedObjs, selectedSegs, type Handle } from '../editor/select';
@@ -27,6 +28,12 @@ export function drawSelection(): void {
   for (const o of selectedObjs()) {
     ctx.beginPath(); ctx.arc(o.x1, o.y1, 20 / z, 0, TAU); ctx.stroke();
     if (o.x2 !== o.x1 || o.y2 !== o.y1) { ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x2, o.y2); ctx.stroke(); }
+    // A missile launcher: how near its missiles lock on.
+    if (o.kind === 'missile') {
+      ctx.strokeStyle = 'rgba(220,38,38,0.55)';
+      ctx.beginPath(); ctx.arc(o.x1, o.y1, prop(o, 'lock'), 0, TAU); ctx.stroke();
+      ctx.strokeStyle = BLUE;
+    }
   }
   ctx.setLineDash([]);
   if (editor.tool === 'select' && rules.select && !rideRunning()) drawHandles();

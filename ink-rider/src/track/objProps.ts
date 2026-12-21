@@ -42,7 +42,9 @@ export interface PropDef {
 const DEG = 180 / Math.PI;
 
 const speed = (max: number): PropDef => ({ key: 'speed', label: 'Speed', kind: 'num', min: 0.1, max, step: 0.05, unit: '×', log: true, def: 1, tip: 'How fast it moves, against the usual' });
-const tilt = (label = 'Tilt'): PropDef => ({ key: 'tilt', label, kind: 'angle', min: -60, max: 60, step: 1, unit: '°', def: 0, tip: 'Clockwise from level' });
+const tilt = (max = 90): PropDef => ({ key: 'tilt', label: 'Platform tilt', kind: 'angle', min: -max, max, step: 1, unit: '°', def: 0, tip: 'Clockwise from level' });
+/** The whole object turned about a, clockwise: a gate from upright, a pendulum's or swing's rope from hanging down. */
+const rot = (tip: string): PropDef => ({ key: 'rot', label: 'Angle', kind: 'angle', min: -180, max: 180, step: 1, unit: '°', def: 0, tip });
 // Left out, a wheel turns the way it was dragged out (wheelDir): the panel shows that as the choice.
 const dir: PropDef = { key: 'dir', label: 'Turns', kind: 'choice', def: null, choices: [['cw', 'Clockwise'], ['ccw', 'Anticlockwise']] };
 const respawn: PropDef[] = [
@@ -55,20 +57,24 @@ const power = (tip: string): PropDef => ({ key: 'power', label: 'Power', kind: '
 /** Every kind's settings, in the panel's order. */
 export const PROPS: Record<ObjKind, PropDef[]> = {
   spike: [],
-  plat: [tilt('Platform tilt'), speed(4), { key: 'w', label: 'Platform width', kind: 'num', min: 60, max: 400, step: 5, unit: 'px', def: 160 }],
+  plat: [tilt(), speed(4), { key: 'w', label: 'Platform width', kind: 'num', min: 60, max: 400, step: 5, unit: 'px', def: 160 }],
   gate: [
+    rot('Clockwise from upright: on its side it slides across'),
     { key: 'period', label: 'Cycle', kind: 'num', min: 1.5, max: 12, step: 0.1, unit: 's', def: 4, tip: 'Shut, up, open, down: one whole round' },
     { key: 'h', label: 'Bar height', kind: 'num', min: 40, max: 200, step: 5, unit: 'px', def: 90 },
   ],
-  pend: [speed(3), { key: 'amp', label: 'Swing', kind: 'angle', min: 10, max: 85, step: 1, unit: '°', def: 1.05 * DEG, tip: 'How far either side it swings' }],
+  pend: [rot('Clockwise from hanging down: upside down it swings round the top'), speed(3), { key: 'amp', label: 'Swing', kind: 'angle', min: 10, max: 85, step: 1, unit: '°', def: 1.05 * DEG, tip: 'How far either side it swings' }],
   launch: [
     { key: 'every', label: 'Fires every', kind: 'num', min: 0.75, max: 10, step: 0.05, unit: 's', def: 2 },
     { key: 'v', label: 'Ball speed', kind: 'num', min: 200, max: 1200, step: 10, unit: 'px/s', def: 620 },
   ],
-  swing: [tilt('Platform tilt'), speed(3), { key: 'w', label: 'Platform width', kind: 'num', min: 60, max: 300, step: 5, unit: 'px', def: 130 },
+  swing: [rot('The ropes, clockwise from hanging down'), tilt(), speed(3), { key: 'w', label: 'Platform width', kind: 'num', min: 60, max: 300, step: 5, unit: 'px', def: 130 },
     { key: 'amp', label: 'Swing', kind: 'angle', min: 10, max: 80, step: 1, unit: '°', def: 0.9 * DEG, tip: 'How far either side it swings' }],
-  missile: [{ key: 'every', label: 'Fires every', kind: 'num', min: 1.5, max: 15, step: 0.1, unit: 's', def: 4, tip: 'Two missiles each time' }],
-  ferris: [tilt('Gondola tilt'), speed(3), dir, { key: 'n', label: 'Gondolas', kind: 'num', min: 2, max: 12, step: 1, def: 6, tip: 'As many as fit round the wheel' }],
+  missile: [
+    { key: 'every', label: 'Fires every', kind: 'num', min: 1.5, max: 15, step: 0.1, unit: 's', def: 4, tip: 'Two missiles each time' },
+    { key: 'lock', label: 'Locks on within', kind: 'num', min: 60, max: 600, step: 10, unit: 'px', def: 170, tip: 'How near a rider a missile has to fly to lock on; once locked it keeps turning towards them within 150 px more' },
+  ],
+  ferris: [tilt(), speed(3), dir, { key: 'n', label: 'Gondolas', kind: 'num', min: 2, max: 12, step: 1, def: 6, tip: 'As many as fit round the wheel' }],
   slot: [speed(2.5), dir],
   mine: [power('How hard it throws you'), ...respawn],
   'c-taco': [dur(10), ...respawn],

@@ -16,8 +16,8 @@ import { coarsePointer } from '../dom';
 import { queueObjEdit } from '../net/objEdits';
 import { cam, toScreen, toWorld } from '../render/camera';
 import { room } from '../state';
-import { addObj, clampDrag, OBJ_INFO, objs, objVersion, pendLen, tiltOf, wheelDir, type Obj } from '../track/objects';
-import { prop, PROPS, sameProps, sanitizeProps, type ObjProps, type PropValue } from '../track/objProps';
+import { addObj, clampDrag, OBJ_INFO, objs, objVersion, pendLen, ropeDir, wheelDir, type Obj } from '../track/objects';
+import { prop, PROPS, propRad, sameProps, sanitizeProps, type ObjProps, type PropValue } from '../track/objProps';
 import { closestOnSeg, near, segs, segVersion, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -212,6 +212,14 @@ export function editObj(o: Obj, change: Partial<Pick<Obj, 'x1' | 'y1' | 'x2' | '
   });
   const want = 'p' in change ? change.p : cur.p;
   const p = sanitizeProps(cur.kind, opts.exact ? want : pinDir(cur, pts, want));
+  if (OBJ_INFO[cur.kind].hangs) {
+    // b is where it rests: along its rope from a, whichever way the rope is turned.
+    // Kept a hair inside the rope's limits, so rounding b can't take it past
+    // them: a receiver's clampDrag then leaves it exactly as we have it.
+    const { minDrag, maxDrag } = OBJ_INFO[cur.kind];
+    const L = Math.min(maxDrag - 0.1, Math.max(minDrag + 0.1, Math.hypot(pts.x2 - pts.x1, pts.y2 - pts.y1))), d = ropeDir({ ...pts, p });
+    pts.x2 = r1(pts.x1 + d.x * L); pts.y2 = r1(pts.y1 + d.y * L);
+  }
   // Nothing changes: nothing to send (a field left as it was, a handle held still).
   if (pts.x1 === cur.x1 && pts.y1 === cur.y1 && pts.x2 === cur.x2 && pts.y2 === cur.y2 && sameProps(p, cur.p)) return cur;
   const n: Obj = { ...pts, ...(p ? { p } : {}), r: (cur.r ?? 0) + 1, w: room.me as string };
@@ -232,10 +240,10 @@ export function setProp(o: Obj, key: string, v: number | boolean | string | null
 /** Its size, as the panel shows it: b's distance from a (a rope's length, a wheel's radius). */
 export const sizeOf = (o: Obj): number => (OBJ_INFO[o.kind].hangs ? pendLen(o) : Math.hypot(o.x2 - o.x1, o.y2 - o.y1));
 
-/** Resize: b moves along its spoke; a hanging one keeps where it rests (b) and its top (a) goes up or down. */
+/** Resize: b moves along its spoke; a hanging one keeps where it rests (b) and its pivot (a) moves along the rope. */
 export function setSize(o: Obj, v: number): Obj {
   const cur = objs.get(o.id) ?? o;
-  if (OBJ_INFO[cur.kind].hangs) return editObj(cur, { x1: cur.x2, y1: cur.y2 - v }, { guard: true });
+  if (OBJ_INFO[cur.kind].hangs) { const d = ropeDir(cur); return editObj(cur, { x1: cur.x2 - d.x * v, y1: cur.y2 - d.y * v, x2: cur.x2, y2: cur.y2 }, { guard: true }); }
   const dx = cur.x2 - cur.x1, dy = cur.y2 - cur.y1, l = Math.hypot(dx, dy);
   const ux = l > 1e-6 ? dx / l : 0, uy = l > 1e-6 ? dy / l : -1;
   return editObj(cur, { x2: cur.x1 + ux * v, y2: cur.y1 + uy * v }, { guard: true });
@@ -250,7 +258,13 @@ export const sizeRange = (o: Obj): [number, number] => [OBJ_INFO[o.kind].minDrag
 const handlePx = (): number => (coarsePointer() ? 22 : 10);
 /** How far the axis arrows sit from the anchor, screen px; the knob this many times further. */
 export const ARM_PX = 56;
-const KNOB_ARM = 1.4;
+const KNOB_ARM = 1.8;
+
+/**
+ * Where the knob points from a, beyond its angle setting: a slab's knob at its
+ * left end (π), a gate's up its axis (−π/2), a rope's along it (π/2).
+ */
+const knobBase = (o: Obj): number => (OBJ_INFO[o.kind].knob === 'tilt' ? Math.PI : OBJ_INFO[o.kind].hangs ? Math.PI / 2 : -Math.PI / 2);
 
 /** Does this kind have an end handle (a second point that isn't a hanging rope's)? */
 const hasEnd = (o: Obj): boolean => OBJ_INFO[o.kind].maxDrag > 0 && !OBJ_INFO[o.kind].hangs;
@@ -259,9 +273,10 @@ const hasEnd = (o: Obj): boolean => OBJ_INFO[o.kind].maxDrag > 0 && !OBJ_INFO[o.
 export function handlesOf(o: Obj): Partial<Record<Handle, Vec>> {
   const arm = ARM_PX / cam.zoom, out: Partial<Record<Handle, Vec>> = { move: { x: o.x1, y: o.y1 }, x: { x: o.x1 + arm, y: o.y1 }, y: { x: o.x1, y: o.y1 - arm } };
   if (hasEnd(o)) out.end = { x: o.x2, y: o.y2 };
-  if (OBJ_INFO[o.kind].knob === 'tilt') {
-    // Out along the platform's left end, further than the arrows: at any tilt (±60°) it stays clear of them.
-    const a = tiltOf(o) + Math.PI;
+  const key = OBJ_INFO[o.kind].knob;
+  if (key) {
+    // Further out than the arrows, so it stays clear of them at any angle.
+    const a = propRad(o, key) + knobBase(o);
     out.knob = { x: o.x1 + Math.cos(a) * arm * KNOB_ARM, y: o.y1 + Math.sin(a) * arm * KNOB_ARM };
   }
   return out;
@@ -299,12 +314,16 @@ export function moveHandle(w: Vec, shift: boolean): void {
     case 'y': editObj(o, { y1: was.y1 + dy, y2: was.y2 + dy }); break;
     case 'end': editObj(o, { x2: was.x2 + dx, y2: was.y2 + dy }); break;
     case 'knob': {
-      // The knob sits opposite the tilt (along the left end): its angle from the anchor, turned back, snapped.
-      const snap = shift ? 15 : 5, def = PROPS[o.kind].find((p) => p.key === 'tilt');
-      let a = (Math.atan2(w.y - o.y1, w.x - o.x1) - Math.PI) * DEG;
-      a = ((a + 540) % 360) - 180;
-      a = Math.max(def?.min ?? -60, Math.min(def?.max ?? 60, Math.round(a / snap) * snap));
-      if (a !== prop(o, 'tilt')) setProp(o, 'tilt', a);
+      // Its angle from the anchor, less where the knob sits at 0, snapped. A slab
+      // looks the same turned half round, so its tilt folds into ±90: the knob works from either end.
+      const key = OBJ_INFO[o.kind].knob;
+      if (!key) break;
+      const snap = shift ? 15 : 5, def = PROPS[o.kind].find((p) => p.key === key);
+      let a = (Math.atan2(w.y - o.y1, w.x - o.x1) - knobBase(o)) * DEG;
+      a = ((((a + 180) % 360) + 360) % 360) - 180;
+      if (key === 'tilt') a = a > 90 ? a - 180 : a < -90 ? a + 180 : a;
+      a = Math.max(def?.min ?? -180, Math.min(def?.max ?? 180, Math.round(a / snap) * snap));
+      if (a !== prop(o, key)) setProp(o, key, a);
       break;
     }
   }
