@@ -6,7 +6,7 @@ import { gameMsg } from '../net/socket';
 import { cam } from '../render/camera';
 import { room } from '../state';
 import { flags, flagsMsg, MAX_CPS, poleDist2, type FlagKind } from '../track/flags';
-import type { LineTypeId } from '../track/lineTypes';
+import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
 import { objOn } from '../track/content';
 import { addObj, clampDrag, dragLen, OBJ_INFO, objs, objWire, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { addSeg, clearSegs, closestOnSeg, near, noteMapType, removeSeg, segs, type Seg } from '../track/track';
@@ -209,10 +209,16 @@ function eraseIds(gone: Set<string>): void {
 }
 
 /**
+ * Can this line be erased? Anyone's can, whoever drew it; with an ink limit
+ * (versus) the map's lines stay (they can still be retyped).
+ */
+export const erasable = (s: Seg): boolean => !rules.ink || s.by !== MAP_OWNER;
+
+/**
  * Erase every line within 8 screen px of (x, y), and any checkpoint or finish
- * flag there, and objects. With an ink limit only your own lines can go
- * (never the map's), each costs its length, and one longer than the ink left
- * stays; an object costs the whole ink bar and needs it untouched.
+ * flag there, and objects. With an ink limit any player's line can go (never
+ * the map's: erasable()), each costs its length, and one longer than the ink
+ * left stays; an object costs the whole ink bar and needs it untouched.
  */
 export function eraseAt(x: number, y: number): void {
   const reach = 8 / cam.zoom, gone = new Set<string>(), ink = rules.ink;
@@ -233,9 +239,8 @@ export function eraseAt(x: number, y: number): void {
   near(x, y, reach, (s) => {
     if (gone.has(s.id)) return;
     const [qx, qy] = closestOnSeg(x, y, s);
-    if ((qx - x) ** 2 + (qy - y) ** 2 >= reach * reach) return;
+    if ((qx - x) ** 2 + (qy - y) ** 2 >= reach * reach || !erasable(s)) return;
     if (ink) {
-      if (s.by !== room.me) return;
       const l = segLen(s);
       if (l > ink.left) { short = true; return; }
       spendInk(l);
@@ -270,7 +275,9 @@ const mapLineInZone = (s: Seg, spots: ClearZone[]): boolean =>
 export const replaceable = (s: Seg, t: LineTypeId, spots: ClearZone[]): boolean =>
   s.type !== t && !mapLineInZone(s, spots);
 
-let zoneToastAt = 0;
+let zoneToastAt = 0, sameToastAt = 0;
+/** The drag (its `done` set) the "already that type" toast last showed for: once a drag. */
+let sameToastFor: Set<string> | null = null;
 
 /**
  * Replace: turn lines near (x, y) into the current type, keeping their shape,
@@ -283,17 +290,24 @@ let zoneToastAt = 0;
 export function replaceAt(x: number, y: number, done: Set<string>, all: boolean): void {
   const reach = REPLACE_REACH / cam.zoom, t = lineTypeNow(), ink = rules.ink, spots = clearSpots();
   const hits: [Seg, number][] = [];
-  let zoned = false;
+  let zoned = false, same = false;
   near(x, y, reach, (s) => {
     if (done.has(s.id) || hits.some(([h]) => h === s)) return;
     const [qx, qy] = closestOnSeg(x, y, s), d = (qx - x) ** 2 + (qy - y) ** 2;
-    if (d >= reach * reach || s.type === t) return;
-    if (mapLineInZone(s, spots)) zoned = true;
+    if (d >= reach * reach) return;
+    if (s.type === t) same = true;
+    else if (mapLineInZone(s, spots)) zoned = true;
     else hits.push([s, d]);
   });
-  if (zoned && !hits.length && performance.now() - zoneToastAt > 2500) {
-    zoneToastAt = performance.now();
-    toast("The map's lines near the start and the finish stay as they are");
+  const now = performance.now();
+  if (zoned && !hits.length) {
+    if (now - zoneToastAt > 2500) { zoneToastAt = now; toast("The map's lines near the start and the finish stay as they are"); }
+  } else if (same && !hits.length && !done.size && sameToastFor !== done && now - sameToastAt > 2500) {
+    // Nothing to change: say so, rather than seem not to work (versus without a line item replaces with plain track).
+    sameToastAt = now;
+    sameToastFor = done;
+    const what = t === 'n' ? 'plain track' : LINE_TYPES[t].name.toLowerCase();
+    toast(rules.lineTypes || rules.forceType ? `That's ${what} already` : `That's ${what} already: a line item lets you replace it with something else`);
   }
   if (!all && hits.length > 1) hits.sort((a, b) => a[1] - b[1]).length = 1;
   let short = false;

@@ -5,8 +5,8 @@
 // (the server does not echo our own messages). If the host leaves, the next
 // host already has the same state and its timer takes over.
 //
-//   draw     everyone in the round draws (and erases their own lines) with a
-//            length budget; ends on the timer or when all are ready
+//   draw     everyone in the round draws (and erases anyone's lines, never the
+//            map's) with a length budget; ends on the timer or when all are ready
 //   race     3 s to "go", then everyone rides at once; crash = a short wait,
 //            then back where the wheels were last on plain track; out of
 //            bounds = out; ends when everyone is done or on the time limit
