@@ -8,7 +8,7 @@
 2. **Replace tool**, in Free draw and versus. Tap near a line to turn it into the current line type; drag to keep converting lines near the pointer, each once per drag. In versus this spends ink equal to the line's length, and nothing if the line is already that type. Map lines can be replaced in versus too (they still can't be erased), and the new type reaches late joiners with the match state.
 3. **Versus items.** During the drawing phase, if your ink is untouched, an item button appears at the bottom. Tapping it rolls one item for this round:
    - **A line type** (boost, sticky, gravity, bouncy, honey, trap). Everything you draw or replace this round is that type, and your toolbar shows it.
-   - **An object.** The drawing tools and ink bar are replaced by an object bar ("Pendulum · tap where it hangs"). You place it on the track, and placing it counts as Ready. The objects:
+   - **An object.** The drawing tools and ink bar are replaced by an object bar ("Pendulum · tap where the ball hangs"). You place it on the track, and placing it counts as Ready. The objects:
      - **Pendulum:** a ball on a rod that swings by itself and knocks riders.
      - **Spikes:** a strip that crashes you on touch.
      - **Moving platform:** a short platform going back and forth between two points; you can ride it.

@@ -8,7 +8,7 @@ import { room } from '../state';
 import { flags, flagsMsg, MAX_CPS, poleDist2, type FlagKind } from '../track/flags';
 import type { LineTypeId } from '../track/lineTypes';
 import { objOn } from '../track/content';
-import { addObj, clampDrag, OBJ_INFO, objs, objWire, removeObj, type Obj, type ObjKind } from '../track/objects';
+import { addObj, clampDrag, dragLen, OBJ_INFO, objs, objWire, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { addSeg, clearSegs, closestOnSeg, near, noteMapType, removeSeg, segs, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -325,13 +325,19 @@ const FLAG_CLEAR = 110;
 
 /**
  * The object a press at a, dragged to b, makes: a tap (no real drag) gets
- * the kind's default shape. Null where it can't go.
+ * the kind's default shape. A hanging one rests at the press, and the drag
+ * lifts its pivot (never below the tap's rope, so starting to drag doesn't jump).
  */
 export function objFrom(a: Vec, b: Vec): Obj {
-  const kind = objKindNow(), info = OBJ_INFO[kind];
-  const tap = Math.hypot(b.x - a.x, b.y - a.y) < 12 / cam.zoom;
+  const kind = objKindNow(), info = OBJ_INFO[kind], by = room.me as string;
+  const d = Math.hypot(b.x - a.x, b.y - a.y), tap = d < 12 / cam.zoom;
+  if (info.hangs) {
+    const x = r1(a.x), y = r1(a.y), L = dragLen(kind, Math.max(Math.hypot(info.tap.x, info.tap.y), tap ? 0 : d));
+    // Through clampDrag like a receiver's parseObj, so both end up with the same numbers.
+    return clampDrag({ id: '', by, kind, x1: x, y1: r1(y - L), x2: x, y2: y });
+  }
   const e = tap ? { x: a.x + info.tap.x, y: a.y + info.tap.y } : b;
-  return clampDrag({ id: '', by: room.me as string, kind, x1: r1(a.x), y1: r1(a.y), x2: r1(e.x), y2: r1(e.y) });
+  return clampDrag({ id: '', by, kind, x1: r1(a.x), y1: r1(a.y), x2: r1(e.x), y2: r1(e.y) });
 }
 
 /** Why an object can't go here, or null. */

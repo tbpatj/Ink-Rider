@@ -201,11 +201,12 @@ function replacePreview(x: number, y: number): void {
  */
 function objPreview(t: number): void {
   const d = editor.objDrag, p = { x: editor.pointer.wx, y: editor.pointer.wy };
-  const o = d ? objFrom(d.a, d.b) : objFrom(p, p);
+  const at = d ? d.a : p, o = objFrom(at, d ? d.b : p);
   drawObjGhost(o, t);
   if (objBlocked(o)) {
+    // Under the press (for a hanging object, its end rather than its pivot).
     ctx.strokeStyle = '#dc2626';
     ctx.lineWidth = 2 / cam.zoom;
-    ctx.beginPath(); ctx.arc(o.x1, o.y1, 14 / cam.zoom, 0, Math.PI * 2); ctx.moveTo(o.x1 - 10 / cam.zoom, o.y1 - 10 / cam.zoom); ctx.lineTo(o.x1 + 10 / cam.zoom, o.y1 + 10 / cam.zoom); ctx.stroke();
+    ctx.beginPath(); ctx.arc(at.x, at.y, 14 / cam.zoom, 0, Math.PI * 2); ctx.moveTo(at.x - 10 / cam.zoom, at.y - 10 / cam.zoom); ctx.lineTo(at.x + 10 / cam.zoom, at.y + 10 / cam.zoom); ctx.stroke();
   }
 }

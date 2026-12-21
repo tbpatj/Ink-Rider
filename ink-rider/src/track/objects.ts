@@ -29,7 +29,8 @@ export type ObjCat = 'object' | 'collectable' | 'item';
 /**
  * One object: a kind and two points, whose meaning depends on the kind.
  * spike: a strip from a to b. plat: a platform travelling between a and b.
- * gate, mine, pickups: at a (b = a). pend, swing: pivot a, hanging to b.
+ * gate, mine, pickups: at a (b = a). pend, swing: pivot a, the end resting at b
+ * (straight below a when placed; only the rope's length |b - a| counts).
  * launch, missile: at a, aiming towards b. ferris, slot: centre a, rim at b.
  */
 export interface Obj {
@@ -60,6 +61,14 @@ export interface ObjInfo {
   minDrag: number;
   /** b when it was a tap rather than a drag, relative to a: as long as minDrag, so starting to drag doesn't resize it. */
   tap: Vec;
+  /**
+   * It hangs from a, its end resting straight below at b. Placing it, the
+   * press is where b rests and the drag only lengthens the rope (whichever
+   * way it goes), lifting a. Only tap's length counts, and it is the shortest
+   * rope placing gives, so it may be longer than minDrag: minDrag then only
+   * bounds ropes from the wire and older maps.
+   */
+  hangs?: true;
   /** Where its parts can reach (besides its two points), for keeping it clear of flags. */
   reach: (o: Obj) => Vec[];
   /** Squared distance from (x, y) to the object, for erasing. */
@@ -111,6 +120,8 @@ export function segDist2(x: number, y: number, ax: number, ay: number, bx: numbe
 const len = (o: Obj): number => Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
 const toA = (o: Obj, x: number, y: number): number => (o.x1 - x) ** 2 + (o.y1 - y) ** 2;
 const alongAB = (o: Obj, x: number, y: number): number => segDist2(x, y, o.x1, o.y1, o.x2, o.y2);
+/** Along the rope as it hangs at rest, straight down from a (b may sit to one side on an older map). */
+const alongRope = (o: Obj, x: number, y: number): number => segDist2(x, y, o.x1, o.y1, o.x1, o.y1 + pendLen(o));
 /** Within the circle round a through b. */
 const inWheel = (o: Obj, x: number, y: number): number => Math.max(0, Math.sqrt(toA(o, x, y)) - len(o)) ** 2;
 const none = (): Vec[] => [];
@@ -134,14 +145,15 @@ const HAZARDS: Record<HazardKind, ObjInfo> = {
     dist2: (o, x, y) => segDist2(x, y, o.x1, o.y1, o.x1, o.y1 - GATE_H), // its bar, shut
   },
   pend: {
-    name: 'Pendulum', how: 'Tap where it hangs from; drag down to make it longer', cat: 'object', icon: 'pend', weight: 1.1, maxDrag: 220, minDrag: 100, tap: { x: 0, y: 100 },
-    reach: (o) => swingArc(o, PEND_AMP), dist2: alongAB,
+    name: 'Pendulum', how: 'Tap where the ball hangs; drag to lengthen its rope (its top moves up)', cat: 'object', icon: 'pend', weight: 1.1, maxDrag: 220, minDrag: 100, tap: { x: 0, y: 100 }, hangs: true,
+    reach: (o) => swingArc(o, PEND_AMP), dist2: alongRope,
   },
   launch: { name: 'Ball launcher', how: 'Tap where it sits; drag to aim', cat: 'object', icon: 'launch', weight: 1.1, maxDrag: 400, minDrag: 30, tap: { x: -1, y: -1 }, reach: none, dist2: toA },
+  // minDrag 90 is below the tap's 140 on purpose: placing never goes under 140, but older maps have shorter ropes.
   swing: {
-    name: 'Swing platform', how: 'Tap where it hangs from; drag down for longer ropes', cat: 'object', icon: 'swing', weight: 1, maxDrag: 260, minDrag: 90, tap: { x: 0, y: 140 },
+    name: 'Swing platform', how: 'Tap where the platform hangs; drag for longer ropes (their top moves up)', cat: 'object', icon: 'swing', weight: 1, maxDrag: 260, minDrag: 90, tap: { x: 0, y: 140 }, hangs: true,
     reach: (o) => swingArc(o, SWING_AMP).flatMap((p) => [{ x: p.x - SWING_W / 2, y: p.y }, { x: p.x + SWING_W / 2, y: p.y }]),
-    dist2: alongAB,
+    dist2: alongRope,
   },
   missile: { name: 'Missile launcher', how: 'Tap where it sits; drag to aim. Its missiles home in on riders who come close', cat: 'object', icon: 'missile', weight: 0.9, maxDrag: 400, minDrag: 30, tap: { x: 30, y: 0 }, reach: none, dist2: toA },
   ferris: {
@@ -227,12 +239,15 @@ export function parseObj(a: unknown, by: string): Obj | null {
   return clampDrag(o);
 }
 
+/** A drag of length l for this kind, held between its shortest and longest (not for a tap kind, maxDrag 0). */
+export const dragLen = (kind: ObjKind, l: number): number => Math.min(OBJ_INFO[kind].maxDrag, Math.max(OBJ_INFO[kind].minDrag, l));
+
 /** Keep b between the kind's shortest and longest drag from a (a tap kind: b = a). */
 export function clampDrag(o: Obj): Obj {
-  const { maxDrag: max, minDrag: min } = OBJ_INFO[o.kind], dx = o.x2 - o.x1, dy = o.y2 - o.y1, l = Math.hypot(dx, dy);
+  const max = OBJ_INFO[o.kind].maxDrag, dx = o.x2 - o.x1, dy = o.y2 - o.y1, l = Math.hypot(dx, dy);
   if (!max) return o.x2 === o.x1 && o.y2 === o.y1 ? o : { ...o, x2: o.x1, y2: o.y1 };
   if (l < 1e-6) return o;
-  const k = Math.min(max, Math.max(min, l)) / l;
+  const k = dragLen(o.kind, l) / l;
   return k === 1 ? o : { ...o, x2: r1(o.x1 + dx * k), y2: r1(o.y1 + dy * k) };
 }
 
