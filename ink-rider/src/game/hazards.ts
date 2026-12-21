@@ -17,7 +17,7 @@
 // ride, and only we see it turn. When it hits someone it stops for everyone
 // (`blast {m}`), homing on them or not.
 import { rules } from '../mode/rules';
-import { BALL, centre, DISC, movers, SEG, type Mover, type Ride } from '../physics/body';
+import { BALL, centre, DISC, movers, rideTouches, SEG, type Mover, type Ride } from '../physics/body';
 import { DT, G } from '../physics/constants';
 import { contentVersion, objOn, rideType } from '../track/content';
 import {
@@ -371,7 +371,7 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
   const mine = homing;
   const m = muzzle(o), d = launchDir(o), c = centre(b.pts);
   const k1 = Math.floor((t - missileTime(0, 0)) / MISSILE_EVERY), k0 = Math.max(0, Math.floor((t - MISSILE_LIFE - missileTime(0, 1)) / MISSILE_EVERY));
-  const hits = (x: number, y: number): boolean => b.pts.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < (p.r + MISSILE_R) ** 2);
+  const hits = (x: number, y: number): boolean => rideTouches(b, MISSILE_R, x, y);
   const boom = (h: Homing | null, x: number, y: number, onUs: boolean, key?: string): void => {
     if (h) h.dead = true;
     addBlast(x, y, 50, onUs, key); // on us: everyone is told which missile, so it stops flying for them

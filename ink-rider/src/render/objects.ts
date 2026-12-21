@@ -11,7 +11,7 @@ import {
   BALL_R, FERRIS_N, GATE_H, gateBar, GONDOLA_DROP, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, PEND_AMP, pendAt,
   pendLen, PEND_R, PLAT_LEN, PLAT_TH, platAt, SLOT_N, slotNotch, SWING_AMP, SWING_W, swingAt, wheelAngle, wheelR, type HazardKind, type Obj,
 } from '../track/objects';
-import { COLLECTS, ITEMS, type CollectId, type ItemId, type PickupId } from '../track/pickups';
+import { COLLECTS, ITEMS, PICKUP_BADGE_R, PICKUP_BOB, type CollectId, type ItemId, type PickupId } from '../track/pickups';
 import { ART_IDS, artSprite } from './pickupArt';
 import { cam, viewBounds } from './camera';
 
@@ -249,7 +249,7 @@ const ART_SIZE = 19;
 export function drawPickup(o: Obj, t: number): void {
   const p = o.kind.slice(2), item = o.kind[0] === 'i';
   const info = item ? ITEMS[p as ItemId] : COLLECTS[p as CollectId];
-  const y = o.y1 + Math.sin(t * 3 + o.x1 * 0.01) * 3, R = 13;
+  const y = o.y1 + Math.sin(t * 3 + o.x1 * 0.01) * PICKUP_BOB, R = PICKUP_BADGE_R;
   ctx.save();
   ctx.translate(o.x1, y);
   ctx.rotate(-cam.rot);

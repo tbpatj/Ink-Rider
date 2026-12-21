@@ -1,5 +1,5 @@
 // Physics: points joined by sticks, Verlet integration.
-import type { Vec } from '../util/math';
+import { segDist2, segSegDist2, type Vec } from '../util/math';
 import { rideType } from '../track/content';
 import { closestOnSeg, near, type Seg } from '../track/track';
 import {
@@ -352,6 +352,55 @@ export function centre(pts: readonly { x: number; y: number; im: number }[]): Ve
   let x = 0, y = 0, m = 0;
   for (const p of pts) { const w = 1 / p.im; x += p.x * w; y += p.y * w; m += w; }
   return { x: x / m, y: y / m };
+}
+
+/** A stick counts for touching: after a crash only the stiff ones (the soft braces cut across bent limbs). */
+const touchStick = (b: Ride, s: Stick): boolean => !b.crashed || s[3] >= 1;
+
+/**
+ * Each ride's solid triangles (three points joined by counted sticks), by its
+ * sticks, before and after a crash: which sticks count changes with it, and a
+ * riderless crash (the truck) keeps the same sticks.
+ */
+const solids = [new WeakMap<Stick[], [number, number, number][]>(), new WeakMap<Stick[], [number, number, number][]>()];
+function solidsOf(b: Ride): [number, number, number][] {
+  const cache = solids[b.crashed ? 1 : 0];
+  let tris = cache.get(b.sticks);
+  if (tris) return tris;
+  const joined = new Set(b.sticks.filter((s) => touchStick(b, s)).map(([i, j]) => `${Math.min(i, j)},${Math.max(i, j)}`));
+  const has = (i: number, j: number): boolean => joined.has(`${i},${j}`);
+  tris = [];
+  const n = b.pts.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (has(i, j)) for (let k = j + 1; k < n; k++) if (has(i, k) && has(j, k)) tris.push([i, j, k]);
+  cache.set(b.sticks, tris);
+  return tris;
+}
+
+/** Is (x, y) inside the triangle of points i, j, k? */
+function inTri(b: Ride, [i, j, k]: [number, number, number], x: number, y: number): boolean {
+  const p = b.pts[i], q = b.pts[j], r = b.pts[k];
+  const s1 = (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
+  const s2 = (r.x - q.x) * (y - q.y) - (r.y - q.y) * (x - q.x);
+  const s3 = (p.x - r.x) * (y - r.y) - (p.y - r.y) * (x - r.x);
+  return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
+}
+
+/**
+ * Does the point a, or the segment a-b, come within r of the ride? The ride
+ * is its points (each by its own radius too), its sticks and the triangles
+ * they close: the frame and the rider's body between the wheels and the
+ * head, which the points alone leave open on the tall rides (a scooter's
+ * head is 63 px above its wheels).
+ */
+export function rideTouches(b: Ride, r: number, ax: number, ay: number, bx = ax, by = ay): boolean {
+  for (const p of b.pts) if (segDist2(p.x, p.y, ax, ay, bx, by) < (p.r + r) ** 2) return true;
+  for (const s of b.sticks) {
+    if (!touchStick(b, s)) continue;
+    const p = b.pts[s[0]], q = b.pts[s[1]];
+    if (segSegDist2(ax, ay, bx, by, p.x, p.y, q.x, q.y) < r * r) return true;
+  }
+  // Wholly inside: a segment that isn't would have crossed a stick.
+  return solidsOf(b).some((t) => inTri(b, t, ax, ay));
 }
 
 /** Centre of mass one step ago. */

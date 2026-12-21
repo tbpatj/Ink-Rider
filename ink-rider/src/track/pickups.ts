@@ -46,5 +46,9 @@ export const COLLECT_IDS = Object.keys(COLLECTS) as CollectId[];
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 export const isItemId = (v: unknown): v is ItemId => typeof v === 'string' && Object.hasOwn(ITEMS, v);
 
-/** How close a rider's point has to come to take a pickup. */
-export const PICKUP_R = 14;
+/** Radius of a pickup's badge on the track. */
+export const PICKUP_BADGE_R = 13;
+/** How far a pickup's badge bobs up and down. */
+export const PICKUP_BOB = 3;
+/** How close a ride has to come to take a pickup: anywhere on its badge, wherever it has bobbed to. */
+export const PICKUP_R = PICKUP_BADGE_R + PICKUP_BOB;

@@ -15,15 +15,14 @@ import { raceHidden } from '../mode/race';
 import { rules } from '../mode/rules';
 import { vsHidden } from '../mode/versus';
 import { gameMsg } from '../net/socket';
-import { addVelocity, centre, jump, onGround, type Ride } from '../physics/body';
+import { addVelocity, centre, jump, onGround, rideTouches, type Ride } from '../physics/body';
 import { DT, G } from '../physics/constants';
 import { rideType } from '../track/content';
-import { segDist2 } from '../track/objects';
 import { ITEMS, type ItemId } from '../track/pickups';
 import { closestOnSeg, near, rayToLine, type Seg } from '../track/track';
 import { room } from '../state';
 import { riderAt } from '../net/remote';
-import { r1, type Vec } from '../util/math';
+import { r1, segDist2, type Vec } from '../util/math';
 import { addBlast } from './blasts';
 import { pruneMissiles } from './hazards';
 import { addFx, hurt, mayJump, TOUCH_LIFT } from './effects';
@@ -37,6 +36,8 @@ export const BOLT_SPEED = 1800;
 const BOLT_RANGE = 1600;
 const LASER_KNOCK = 350;
 export const BOMB_R = 9;
+/** How close a bolt has to pass to hit a ride. */
+const BOLT_R = 4;
 /** Seconds from drop to bang. */
 export const BOMB_FUSE = 5;
 /** The dropper can't set off their own bomb this soon. */
@@ -263,7 +264,7 @@ export function tickWeapons(b: Ride | null, finished: boolean): void {
     const bolt = bolts[i], d1 = boltAt(bolt, now);
     if (target && !bolt.hit && bolt.by !== room.me && d1 > bolt.done) {
       const ax = bolt.x + bolt.dx * bolt.done, ay = bolt.y + bolt.dy * bolt.done, bx = bolt.x + bolt.dx * d1, by = bolt.y + bolt.dy * d1;
-      if (target.pts.some((p) => segDist2(p.x, p.y, ax, ay, bx, by) < (p.r + 4) ** 2)) {
+      if (rideTouches(target, BOLT_R, ax, ay, bx, by)) {
         bolt.hit = true;
         gameMsg({ k: 'hit', id: sentId(bolt.id), by: bolt.by });
         boltHits(target, bolt);
@@ -291,7 +292,7 @@ export function touchBombs(b: Ride, finished: boolean): void {
   for (let i = bombs.length - 1; i >= 0; i--) {
     const m = bombs[i];
     if (m.by === room.me && m.steps * DT <= BOMB_ARM) continue; // just dropped: not yet
-    if (!b.pts.some((p) => (p.x - m.x) ** 2 + (p.y - m.y) ** 2 < (p.r + BOMB_R) ** 2)) continue;
+    if (!rideTouches(b, BOMB_R, m.x, m.y)) continue;
     gameMsg({ k: 'bboom', id: sentId(m.id), by: m.by });
     target = b;
     explode(i, true);
