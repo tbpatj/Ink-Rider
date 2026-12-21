@@ -13,6 +13,7 @@ import { room } from '../state';
 import { setIcon } from './icons';
 import { artSvg } from '../render/pickupArt';
 import { releaseTouch } from '../input/touchZones';
+import { dropTouchEdits } from '../input/canvasInput';
 
 /** Every drop-down menu. */
 const MENUS = ['typeMenu', 'moreMenu', 'flagMenu', 'objMenu', 'settingsMenu'];
@@ -62,7 +63,7 @@ export function updateRideUi(): void {
   if ($('touch').hidden) releaseTouch(); // no thumb holds a key it can no longer see
   $('touch').classList.toggle('jumpOnly', !controls);
   document.body.classList.toggle('riding-touch', ridingTouch);
-  if (ridingTouch) closeMenus();
+  if (ridingTouch) { closeMenus(); dropTouchEdits(); } // and a finger already drawing stops
   const banner = $('banner');
   const tap = coarsePointer() ? 'Tap' : 'Press Space or click';
   const back = cp ? `${tap} or <kbd>Enter</kbd>: back to the checkpoint · <kbd>R</kbd> starts over` : `${tap} to restart`;

@@ -115,11 +115,11 @@ const OPEN_END_GAP = 20;
 /** The smallest a zone gets. */
 const MIN_CLEAR = 40;
 
-/** Does a map line end at (x, y) with no other map line going on from it? */
+/** Does a map line end at (x, y) with no other map line going on from it? Fixed lines (versus scenery) don't count. */
 function openMapEnd(x: number, y: number): boolean {
   const ends = new Set<Seg>(); // near() may visit a line more than once
   near(x, y, 1, (s) => {
-    if (s.by === MAP_OWNER && ((Math.abs(s.x1 - x) < 0.5 && Math.abs(s.y1 - y) < 0.5) || (Math.abs(s.x2 - x) < 0.5 && Math.abs(s.y2 - y) < 0.5))) ends.add(s);
+    if (s.by === MAP_OWNER && !fixedLine(s) && ((Math.abs(s.x1 - x) < 0.5 && Math.abs(s.y1 - y) < 0.5) || (Math.abs(s.x2 - x) < 0.5 && Math.abs(s.y2 - y) < 0.5))) ends.add(s);
   });
   return ends.size <= 1;
 }
@@ -135,7 +135,7 @@ export function clearSpots(): ClearZone[] {
   return [flags.start, ...(flags.finish ? [flags.finish] : [])].map((f) => {
     let r = R;
     near(f.x, f.y, R, (s) => {
-      if (s.by !== MAP_OWNER) return;
+      if (s.by !== MAP_OWNER || fixedLine(s)) return; // nothing can be drawn onto a fixed line's end
       for (const [x, y] of [[s.x1, s.y1], [s.x2, s.y2]]) {
         const d = Math.hypot(x - f.x, y - f.y);
         if (d < R && d - OPEN_END_GAP < r && openMapEnd(x, y)) r = Math.max(MIN_CLEAR, d - OPEN_END_GAP);
@@ -220,6 +220,9 @@ const eraseCost = (s: Seg): number => segLen(s) * (isSpecial(s) ? SPECIAL_UNDO_C
 
 /** Ink to replace a line with type t: its length, more to turn a special one back into plain track. */
 const replaceCost = (s: Seg, t: LineTypeId): number => segLen(s) * (t === 'n' && isSpecial(s) ? SPECIAL_UNDO_COST : 1);
+
+/** Is there ink enough to replace this line with type t (always, without an ink limit)? */
+export const canReplace = (s: Seg, t: LineTypeId): boolean => !rules.ink || replaceCost(s, t) <= rules.ink.left;
 
 /** Remove segments (and objects) by id, here and for everyone. */
 function eraseIds(gone: Set<string>): void {

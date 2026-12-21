@@ -269,13 +269,13 @@ export function toggleOnion(): void {
   updateRideUi();
 }
 
-/** The ride is running: not parked, out or done. */
 /**
  * A ride is going in a room (not paused), crashed or not: on a touch screen
  * the toolbar is hidden then, and touches never draw or place (input/canvasInput.ts).
  */
 export const rideRunning = (): boolean => !!room.code && !!game.ride && !game.ride.paused;
 
+/** The ride is running: not parked, out or done. */
 export const riding = (): boolean => !!game.ride && !game.ride.paused && !isOver() && rules.ride !== 'off';
 
 /** Jump (Space, the touch button): kept a moment, so a press just before landing still hops. */
