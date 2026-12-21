@@ -168,11 +168,9 @@ function ferris(o: Obj, t: number): void {
   for (let i = 0; i < n; i++) {
     const c = gondolaHook(o, t, i);
     slab(c, GONDOLA_W, tilt, ['#dc2626', '#2563eb', '#16a34a'][i % 3], 'rgba(255,255,255,0.6)');
-    // The pin through the floor's middle, on the spoke's end.
-    ctx.fillStyle = '#3f3f46';
+    // The pin through the floor's middle, on the spoke's end: the hub's grey.
+    ctx.fillStyle = '#52525b';
     ctx.beginPath(); ctx.arc(c.x, c.y, 3.5, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#d4d4d8';
-    ctx.beginPath(); ctx.arc(c.x, c.y, 1.3, 0, TAU); ctx.fill();
   }
 }
 
