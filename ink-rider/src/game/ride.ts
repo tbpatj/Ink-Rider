@@ -4,7 +4,7 @@
 import { rules } from '../mode/rules';
 import { gameMsg } from '../net/socket';
 import { sendPose } from '../net/sync';
-import { clearLocalClaims, sharedNow, tickClaims } from '../net/claims';
+import { clearLocalClaims, tickClaims } from '../net/claims';
 import { centre, createRide, jump, onGround, settle, step, traps, type Controls, type Foot, type HitWhy, type Ride } from '../physics/body';
 import { DT } from '../physics/constants';
 import { crash, turnAround } from '../physics/crash';
@@ -17,7 +17,11 @@ import { trackBounds, type Bounds } from '../track/track';
 import { applyFx, clearFx, controlsFor, hasFx, mayJump } from './effects';
 import { prepareStep } from './hazards';
 import { clearWeapons, tickWeapons, touchBombs, useItem } from './items';
-import { checkTouches, setHeld } from './pickups';
+import { setHeld } from './pickups';
+import { checkTouches } from './touches';
+import { cannonStep, clearGadgets, gadgetHooks, inCannon } from './gadgets';
+import { beginSteps, stopSteps, tickStep } from './clock';
+import { objs } from '../track/objects';
 import { updateRideUi } from '../ui/rideUi';
 import { room } from '../state';
 import { toast } from '../ui/toast';
@@ -148,6 +152,7 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false, at: S
   // by the clock, or with a new screen, round or race (net/claims.ts). Only
   // what a versus test ride took, on our screen alone, is back at once.
   clearFx();
+  clearGadgets();
   game.jumpAt = 0;
   if (paused) { clearWeapons(); clearLocalClaims(); if (rules.ride === 'free') setHeld(null); }
   // Racing: the clock is the race's, from the moment it went, respawns or not.
@@ -365,20 +370,30 @@ export function simulate(dt: number): number {
   const ride = game.ride;
   tickClaims(); // a new round or screen: what was taken is back
   tickWeapons(ride, game.finished); // shots and bombs fly whether or not we ride
-  if (!ride || !running(ride)) { acc = 0; if (ride) settle(ride); return 1; }
+  if (!ride || !running(ride)) { acc = 0; stopSteps(); if (ride) settle(ride); return 1; }
   acc += dt;
-  // Each step's own time on the shared clock, for the trap lines: the steps
-  // this frame catch up from `acc` ago, so a trap doesn't give way early.
-  let stepAt = sharedNow() - acc * 1000;
+  // Each step's own time on the shared clock, for the trap lines and launch
+  // pads: the steps this frame catch up from `acc` ago, so a trap doesn't give
+  // way early, and the clock runs on smoothly from frame to frame (game/clock.ts).
+  beginSteps(acc);
   while (acc >= DT && running(ride)) {
-    stepAt += DT * 1000;
-    traps.now = stepAt;
+    traps.now = tickStep();
     prepareStep(ride); // the objects' moving parts, where they are this step
+    if (inCannon(ride)) {
+      // Held in a cannon: no physics; a jump (or a tap) fires it.
+      const fire = !!game.jumpAt && performance.now() - game.jumpAt <= JUMP_BUFFER_MS;
+      game.jumpAt = 0;
+      cannonStep(ride, fire);
+      recordSkin(ride);
+      acc -= DT;
+      continue;
+    }
     applyFx(ride); // zero-G, frozen
     tryJump(ride);
     step(ride, controlsFor(ride, game.keys), onHit);
     recordSafe(ride);
-    checkTouches(ride); // pickups, mines
+    checkTouches(ride); // pickups, mines, teleporters, cannons; a bumper's kick
+    if (inCannon(ride)) game.jumpAt = 0; // just got in: a jump pressed before doesn't fire it
     touchBombs(ride, game.finished);
     recordSkin(ride);
     checkFlags(ride);
@@ -424,7 +439,30 @@ export function cameraTarget(pose: DrawPose): Vec | null {
   return centre(idx.map((i) => ({ x: pose.pts[i].x, y: pose.pts[i].y, im: b.pts[i].im })));
 }
 
-/** Keep the track's extent fresh, for "fell off". */
-export function initBoundsLoop(): void {
-  setInterval(() => { bounds = trackBounds(); }, 1000);
+/** The track's extent with every object's two points in it: a teleporter or a cannon may take you far from the lines. */
+function playBounds(): Bounds {
+  const B = trackBounds();
+  for (const o of objs.values()) {
+    B.x0 = Math.min(B.x0, o.x1, o.x2); B.x1 = Math.max(B.x1, o.x1, o.x2);
+    B.y0 = Math.min(B.y0, o.y1, o.y2); B.y1 = Math.max(B.y1, o.y1, o.y2);
+  }
+  return B;
 }
+
+/** Keep the track's extent fresh, for "fell off"; and what the game does when a gadget moves the ride. */
+export function initBoundsLoop(): void {
+  setInterval(() => { bounds = playBounds(); }, 1000);
+  gadgetHooks.moved = (b) => {
+    if (b !== game.ride) return;
+    // Somewhere new: no trail across the jump, the camera there at once, and everyone told before anything we take there.
+    game.trail = [];
+    skinSteps = 0;
+    plainSince = -1;
+    const c = centre(b.pts);
+    cam.x = c.x; cam.y = c.y;
+    sendPose();
+  };
+}
+
+/** In a cannon now (a tap fires it). */
+export const inCannonNow = (): boolean => riding() && inCannon(game.ride);

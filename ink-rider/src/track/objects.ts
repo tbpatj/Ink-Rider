@@ -26,8 +26,17 @@ import { MAP_OWNER } from '../config';
 import { r1, segDist2, type Vec } from '../util/math';
 import { COLLECTS, ITEMS, type CollectId, type ItemId, type PickupId } from './pickups';
 import { prop, propRad, sanitizeProps, type ObjProps } from './objProps';
+import { dirAB, len, pingPong, radiusRound, ring, slabEnds, TAU } from './geom';
+import {
+  BARREL, BARREL_HW, BUBBLE_MIN, bubbleR, bumperBar, bumperEnds, bumperR, BUMPER_TH, CANNON_BASE, GADGET_TH, padEnds, padFlip, padStroke, plankEnds, PORTAL_R, windCorners, windW,
+} from './gadgets';
 
-export type HazardKind = 'spike' | 'plat' | 'gate' | 'pend' | 'launch' | 'swing' | 'missile' | 'ferris' | 'slot' | 'mine';
+export { slabEnds } from './geom';
+
+export type HazardKind =
+  | 'spike' | 'plat' | 'gate' | 'pend' | 'launch' | 'swing' | 'missile' | 'ferris' | 'slot' | 'mine'
+  // The gadgets (track/gadgets.ts):
+  | 'bubble' | 'wind' | 'bumper' | 'belt' | 'tele' | 'seesaw' | 'pad' | 'cannon';
 export type ObjKind = HazardKind | `c-${CollectId}` | `i-${ItemId}`;
 
 /** What an object is, for menus and the content filters. */
@@ -40,6 +49,9 @@ export type ObjCat = 'object' | 'collectable' | 'item';
  * (along the rope's rest direction, ropeDir: straight down unless turned by
  * its `rot` setting; the rope's length is |b - a|).
  * launch, missile: at a, aiming towards b. ferris, slot: centre a, rim at b.
+ * bubble: centre a, rim at b. wind, belt: from a to b (the way it blows, or
+ * runs). tele: in at a, out at b. bumper, seesaw, pad: at a. cannon: at a,
+ * aiming towards b.
  */
 export interface Obj {
   id: string;
@@ -56,6 +68,9 @@ export interface Obj {
   /** Who made revision r (ties between edits made at once go to the greater id). */
   w?: string;
 }
+
+/** The angle settings a knob can turn: a slab's tilt, or the whole object's rot. */
+export type KnobKey = 'tilt' | 'rot';
 
 export type ObjWire = [string, string, ObjKind, number, number, number, number] | [string, string, ObjKind, number, number, number, number, ObjProps | 0, number, string];
 
@@ -86,6 +101,16 @@ export interface ObjInfo {
   hangs?: true;
   /** Where its parts can reach (besides its two points), for keeping it clear of flags. */
   reach: (o: Obj) => Vec[];
+  /**
+   * How far round a everything of it reaches, its thickness included: for
+   * culling, drawing and what shots can hit (objExt). Left out: b and the
+   * reach points, plus `pad`.
+   */
+  ext?: (o: Obj) => number;
+  /** Added to the farthest of b and the reach points from a, for ext (default 10). */
+  pad?: number;
+  /** How it's put down: one press dragged (default), or two taps, its a then its b (they may be far apart: a teleporter). */
+  place?: 'drag' | 'twoTap';
   /** Squared distance from (x, y) to the object, for erasing. */
   dist2: (o: Obj, x: number, y: number) => number;
   /**
@@ -93,7 +118,7 @@ export interface ObjInfo {
    * (the knob at its left end), or rot, the whole object's (the knob where it
    * points: up a gate, along a rope). Left out: no knob.
    */
-  knob?: 'tilt' | 'rot';
+  knob?: KnobKey | ((o: Obj) => KnobKey | undefined);
   /**
    * What the select panel's size field changes, if anything: b's distance
    * from a (a hanging one keeps b, where it rests, and moves a along the rope).
@@ -124,7 +149,6 @@ export const MISSILE_RANGE = 900;
 export const MISSILE_R = 6;
 export const MINE_R = 11;
 
-const len = (o: Obj): number => Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
 const toA = (o: Obj, x: number, y: number): number => (o.x1 - x) ** 2 + (o.y1 - y) ** 2;
 const alongAB = (o: Obj, x: number, y: number): number => segDist2(x, y, o.x1, o.y1, o.x2, o.y2);
 /** Along the rope as it hangs at rest, from a (b may sit elsewhere on an older map). */
@@ -134,19 +158,21 @@ const slabReach = (c: Vec, o: Obj): Vec[] => { const e = slabEnds(c, platW(o), t
 /** Within the circle round a through b. */
 const inWheel = (o: Obj, x: number, y: number): number => Math.max(0, Math.sqrt(toA(o, x, y)) - len(o)) ** 2;
 const none = (): Vec[] => [];
+/** A segment's ends as reach points. */
+const ends = (e: [number, number, number, number]): Vec[] => [{ x: e[0], y: e[1] }, { x: e[2], y: e[3] }];
+/** Squared distance from (x, y) to a segment given by its ends. */
+const toEnds = (e: [number, number, number, number], x: number, y: number): number => segDist2(x, y, e[0], e[1], e[2], e[3]);
+/** Within r of a point (squared distance to its edge). */
+const inside = (d2: number, r: number): number => Math.max(0, Math.sqrt(d2) - r) ** 2;
 
-/** Points round a circle, for reach. */
-const ring = (c: Vec, r: number, n = 8): Vec[] => Array.from({ length: n }, (_, i) => ({ x: c.x + Math.cos((i / n) * TAU) * r, y: c.y + Math.sin((i / n) * TAU) * r }));
-
-const TAU = Math.PI * 2;
 
 const HAZARDS: Record<HazardKind, ObjInfo> = {
-  spike: { name: 'Spikes', how: 'Drag along the track to lay a strip', cat: 'object', icon: 'hazard', weight: 1.1, maxDrag: 240, minDrag: 60, tap: { x: 60, y: 0 }, reach: none, dist2: alongAB, size: 'Length' },
+  spike: { name: 'Spikes', how: 'Drag along the track to lay a strip', cat: 'object', icon: 'hazard', weight: 1.1, maxDrag: 240, minDrag: 60, tap: { x: 60, y: 0 }, reach: none, dist2: alongAB, size: 'Length', pad: 12 },
   plat: {
     name: 'Moving platform', how: 'Drag from one end of its trip to the other', cat: 'object', icon: 'plat', weight: 1.1, maxDrag: 460, minDrag: 160, tap: { x: 160, y: 0 },
     // It sticks out half its length past both ends of its trip.
     reach: (o) => [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }].flatMap((c) => slabReach(c, o)),
-    dist2: alongAB, knob: 'tilt', size: 'Trip length',
+    dist2: alongAB, knob: 'tilt', size: 'Trip length', pad: PLAT_TH + 4,
   },
   gate: {
     name: 'Gate', how: 'Tap the track where it stands', cat: 'object', icon: 'gate', weight: 1.1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 },
@@ -156,29 +182,66 @@ const HAZARDS: Record<HazardKind, ObjInfo> = {
   },
   pend: {
     name: 'Pendulum', how: 'Tap where the ball hangs; drag to lengthen its rope (its top moves up)', cat: 'object', icon: 'pend', weight: 1.1, maxDrag: 220, minDrag: 100, tap: { x: 0, y: 100 }, hangs: true,
-    reach: (o) => swingArc(o, propRad(o, 'amp')), dist2: alongRope, knob: 'rot', size: 'Rope length',
+    reach: (o) => swingArc(o, propRad(o, 'amp')), dist2: alongRope, knob: 'rot', size: 'Rope length', pad: PEND_R + 4,
   },
-  launch: { name: 'Ball launcher', how: 'Tap where it sits; drag to aim', cat: 'object', icon: 'launch', weight: 1.1, maxDrag: 400, minDrag: 30, tap: { x: -1, y: -1 }, reach: none, dist2: toA },
+  launch: { name: 'Ball launcher', how: 'Tap where it sits; drag to aim', cat: 'object', icon: 'launch', weight: 1.1, maxDrag: 400, minDrag: 30, tap: { x: -1, y: -1 }, reach: none, dist2: toA, pad: 20 },
   // minDrag 90 is below the tap's 140 on purpose: placing never goes under 140, but older maps have shorter ropes.
   swing: {
     name: 'Swing platform', how: 'Tap where the platform hangs; drag for longer ropes (their top moves up)', cat: 'object', icon: 'swing', weight: 1, maxDrag: 260, minDrag: 90, tap: { x: 0, y: 140 }, hangs: true,
     reach: (o) => swingArc(o, propRad(o, 'amp')).flatMap((p) => slabReach(p, o)),
-    dist2: alongRope, knob: 'rot', size: 'Rope length',
+    dist2: alongRope, knob: 'rot', size: 'Rope length', pad: PLAT_TH + 4,
   },
-  missile: { name: 'Missile launcher', how: 'Tap where it sits; drag to aim. Its missiles home in on riders who come close', cat: 'object', icon: 'missile', weight: 0.9, maxDrag: 400, minDrag: 30, tap: { x: 30, y: 0 }, reach: none, dist2: toA },
+  missile: { name: 'Missile launcher', how: 'Tap where it sits; drag to aim. Its missiles home in on riders who come close', cat: 'object', icon: 'missile', weight: 0.9, maxDrag: 400, minDrag: 30, tap: { x: 30, y: 0 }, reach: none, dist2: toA, pad: 20 },
   ferris: {
     name: 'Ferris wheel', how: 'Tap its hub; drag out to size it. Drag to the right and it turns clockwise, to the left the other way', cat: 'object', icon: 'ferris', weight: 0.9, maxDrag: 260, minDrag: 120, tap: { x: 0, y: -160 },
-    reach: (o) => ring({ x: o.x1, y: o.y1 }, len(o) + GONDOLA_W / 2, 12), dist2: inWheel, knob: 'tilt', size: 'Radius',
+    reach: (o) => ring({ x: o.x1, y: o.y1 }, len(o) + GONDOLA_W / 2, 12), dist2: inWheel, knob: 'tilt', size: 'Radius', pad: PLAT_TH + 4,
   },
   slot: {
     name: 'Slot wheel', how: 'Tap its hub; drag out to size it, right for clockwise, left for the other way. Notches in its rim carry you round as it spins', cat: 'object', icon: 'slot', weight: 0.9, maxDrag: 240, minDrag: 150, tap: { x: 0, y: -170 },
     reach: (o) => ring({ x: o.x1, y: o.y1 }, len(o), 12), dist2: inWheel, size: 'Radius',
   },
-  mine: { name: 'Mine', how: 'Tap the track where it sits. Once it goes off it\'s gone for the rest of the race or versus round (in free draw it\'s back a little later)', cat: 'object', icon: 'mine', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA },
+  bubble: {
+    name: 'Zero-G bubble', how: 'Tap its centre; drag out to size it. Inside it, gravity lets go', cat: 'object', icon: 'bubble', weight: 0.9, maxDrag: 400, minDrag: BUBBLE_MIN, tap: { x: 0, y: -120 },
+    reach: (o) => ring({ x: o.x1, y: o.y1 }, bubbleR(o), 12), dist2: (o, x, y) => inside(toA(o, x, y), bubbleR(o)), size: 'Radius', pad: 4,
+  },
+  wind: {
+    name: 'Wind tunnel', how: 'Drag the way the wind blows: it pushes riders along, and holds back anyone going against it', cat: 'object', icon: 'wind', weight: 0.9, maxDrag: 900, minDrag: 80, tap: { x: 240, y: 0 },
+    reach: windCorners, dist2: (o, x, y) => inside(alongAB(o, x, y), windW(o) / 2), size: 'Length', pad: 4,
+  },
+  bumper: {
+    name: 'Bumper', how: 'Tap where it goes. Ride into it and it throws you back out', cat: 'object', icon: 'bumper', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 },
+    reach: (o) => (bumperBar(o) ? ends(bumperEnds(o)) : ring({ x: o.x1, y: o.y1 }, bumperR(o))),
+    dist2: (o, x, y) => (bumperBar(o) ? inside(toEnds(bumperEnds(o), x, y), BUMPER_TH) : inside(toA(o, x, y), bumperR(o))),
+    knob: (o) => (bumperBar(o) ? 'tilt' : undefined), pad: BUMPER_TH + 4,
+  },
+  belt: {
+    name: 'Conveyor belt', how: 'Drag along the track: it carries riders the way you dragged', cat: 'object', icon: 'belt', weight: 1, maxDrag: 600, minDrag: 60, tap: { x: 160, y: 0 },
+    reach: none, dist2: alongAB, size: 'Length', pad: GADGET_TH + 4,
+  },
+  tele: {
+    name: 'Teleporter', how: 'Tap where riders go in, then tap where they come out (move the view between taps)', cat: 'object', icon: 'tele', weight: 0.8, maxDrag: 8000, minDrag: 80, tap: { x: 160, y: 0 },
+    reach: none, dist2: (o, x, y) => inside(Math.min(toA(o, x, y), (o.x2 - x) ** 2 + (o.y2 - y) ** 2), PORTAL_R), place: 'twoTap', pad: PORTAL_R + 4,
+  },
+  seesaw: {
+    name: 'Seesaw', how: 'Tap where its pivot goes. It flips over and throws whatever is on the side that rises', cat: 'object', icon: 'seesaw', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 },
+    reach: (o) => [...ends(plankEnds(o, -1)), ...ends(plankEnds(o, 1))], dist2: (o, x, y) => inside(toEnds(plankEnds(o, -1), x, y), GADGET_TH),
+    knob: 'tilt', pad: GADGET_TH + 4,
+  },
+  pad: {
+    name: 'Launch pad', how: 'Tap where it goes (a catapult: where its hinge goes). Stop on it, and a moment later it throws you', cat: 'object', icon: 'pad', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 },
+    reach: (o) => (padFlip(o) ? [{ x: o.x1, y: o.y1 }, ...ring({ x: o.x1, y: o.y1 }, prop(o, 'w'), 12)] : [...ends(padEnds(o, 0)), ...ends(padEnds(o, padStroke(o)))]),
+    dist2: (o, x, y) => inside(toEnds(padEnds(o, 0), x, y), GADGET_TH),
+    knob: (o) => (padFlip(o) ? 'tilt' : 'rot'), pad: GADGET_TH + 4,
+  },
+  cannon: {
+    name: 'Cannon', how: 'Tap where it sits; drag to aim. Ride into it, then jump or tap to fire', cat: 'object', icon: 'cannon', weight: 0.9, maxDrag: 300, minDrag: 30, tap: { x: 50, y: -50 },
+    reach: (o) => ring({ x: o.x1, y: o.y1 }, BARREL + BARREL_HW), dist2: (o, x, y) => inside(toA(o, x, y), CANNON_BASE + 8), ext: () => BARREL + BARREL_HW + 30,
+  },
+  mine: { name: 'Mine', how: 'Tap the track where it sits. Once it goes off it\'s gone for the rest of the race or versus round (in free draw it\'s back a little later)', cat: 'object', icon: 'mine', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA, pad: 20 },
 };
 
 const pickupInfo = (art: PickupId, p: { name: string; tip: string; weight: number }, cat: ObjCat): ObjInfo =>
-  ({ name: p.name, how: `${p.tip}. Tap where it goes`, cat, icon: 'hazard', art, weight: p.weight, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA });
+  ({ name: p.name, how: `${p.tip}. Tap where it goes`, cat, icon: 'hazard', art, weight: p.weight, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA, pad: 30 });
 
 export const OBJ_INFO = {
   ...HAZARDS,
@@ -187,6 +250,20 @@ export const OBJ_INFO = {
 } as Record<ObjKind, ObjInfo>;
 
 export const OBJ_KINDS = Object.keys(OBJ_INFO) as ObjKind[];
+
+/** How far round a everything of an object reaches, its thickness included. */
+const extCache = new WeakMap<Obj, { v: number; r: number }>();
+/** How far from a any of it reaches: kept until the objects next change (it is asked every step and frame). */
+export function objExt(o: Obj): number {
+  const c = extCache.get(o);
+  if (c && c.v === objVersion) return c.r;
+  const i = OBJ_INFO[o.kind], r = i.ext ? i.ext(o) : radiusRound(o, i.reach(o), i.pad ?? 10);
+  extCache.set(o, { v: objVersion, r });
+  return r;
+}
+
+/** The angle setting an object's select knob turns, if it has one. */
+export const knobOf = (o: Obj): KnobKey | undefined => { const k = OBJ_INFO[o.kind].knob; return typeof k === 'function' ? k(o) : k; };
 export const isObjKind = (k: unknown): k is ObjKind => typeof k === 'string' && Object.hasOwn(OBJ_INFO, k);
 export const objCat = (k: ObjKind): ObjCat => OBJ_INFO[k].cat;
 /** A pickup's collectable or item id, from its kind. */
@@ -287,11 +364,6 @@ export function clampDrag(o: Obj): Obj {
 // ---- Where the moving parts are at time τ. Closed forms only: nothing is
 // integrated, so every client agrees whatever its frame rate.
 
-/** 0 → 1 → 0 over `period`, eased at both ends. */
-function pingPong(t: number, period: number): number {
-  const u = (((t / period) % 1) + 1) % 1, tri = u < 0.5 ? u * 2 : 2 - u * 2;
-  return (1 - Math.cos(Math.PI * tri)) / 2;
-}
 
 /** A moving platform's and a swing's width. */
 export const platW = (o: Obj): number => prop(o, 'w');
@@ -304,14 +376,6 @@ export const swingW = platW;
  */
 export const tiltOf = (o: Obj): number => propRad(o, 'tilt') + (o.kind === 'swing' ? propRad(o, 'rot') : 0);
 
-/**
- * A slab (a platform, a swing, a gondola floor) of width w centred at c,
- * tilted by `tilt`: its two ends, for the physics, balls and missiles, and the drawing alike.
- */
-export function slabEnds(c: Vec, w: number, tilt: number): [number, number, number, number] {
-  const hx = Math.cos(tilt) * w / 2, hy = Math.sin(tilt) * w / 2;
-  return [c.x - hx, c.y - hy, c.x + hx, c.y + hy];
-}
 
 /** The platform's centre. */
 export function platAt(o: Obj, t: number): Vec {
@@ -401,10 +465,7 @@ export function gondolaHook(o: Obj, t: number, i: number): Vec {
 }
 
 /** The launcher's aim, a unit vector (straight up if b = a). */
-export function launchDir(o: Obj): Vec {
-  const dx = o.x2 - o.x1, dy = o.y2 - o.y1, l = Math.hypot(dx, dy);
-  return l < 1 ? { x: 0, y: -1 } : { x: dx / l, y: dy / l };
-}
+export const launchDir = (o: Obj): Vec => dirAB(o);
 
 /** Where a launched ball or missile leaves the launcher: its muzzle. */
 export const muzzle = (o: Obj): Vec => { const d = launchDir(o); return { x: o.x1 + d.x * 18, y: o.y1 + d.y * 18 }; };

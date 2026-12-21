@@ -1,10 +1,7 @@
-// The objects' moving parts for the physics, and the clock they run on.
-//
-// Clock: every object is a function of τ (track/objects.ts). In a race τ is
-// the race's time since "go", which every client shares, and our own ride
-// steps it exactly with its own clock (ride.t), so what we hit is the same
-// for everyone. Outside a race (free draw, the drawing phase) τ is the wall
-// clock, so the objects keep moving while nobody rides.
+// The objects' moving parts for the physics: each kind's parts (the PARTS
+// table, built from game/parts.ts), gathered near our ride before every step
+// (prepareStep), with how each part moved since the last step. The clocks
+// they run on are in game/clock.ts; the gadgets' parts in game/gadgets.ts.
 //
 // Tennis balls: with the launcher and the lines fixed, every ball flies the
 // same path, just later. The path is worked out once (in physics steps, until
@@ -18,66 +15,29 @@
 // close to our rider; from then on it is ours: it homes in, stepped with our
 // ride, and only we see it turn. When it hits someone it stops for everyone
 // (`blast {m}`), homing on them or not.
-import { rules } from '../mode/rules';
-import { BALL, centre, DISC, movers, rideTouches, SEG, type Mover, type Ride } from '../physics/body';
+import { centre, fields, GIVEN, KILL, movers, rideTouches, type Field, type Mover, type Ride } from '../physics/body';
 import { DT, G } from '../physics/constants';
 import { contentVersion, objOn, rideType } from '../track/content';
 import {
   BALL_LIFE, BALL_R, ballSpeed, bornMs, ferrisN, fireEvery, fireTime, gateBar, GONDOLA_W, gondolaHook, launchDir,
-  MISSILE_R, MISSILE_RANGE, missileSpeed, missileTime, muzzle, OBJ_INFO, objs, objVersion, pendAt, PEND_R, PLAT_TH, platAt, platW,
-  SLOT_N, slabEnds, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, wheelSpin, type HazardKind, type Obj,
+  MISSILE_R, MISSILE_RANGE, missileSpeed, missileTime, muzzle, OBJ_INFO, objExt, objs, objVersion, pendAt, PEND_R, PLAT_TH, platAt, platW,
+  SLOT_N, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, wheelSpin, type HazardKind, type Obj,
 } from '../track/objects';
 import { closestOnSeg, near, rayToLine, segVersion, trackBounds, type Seg } from '../track/track';
 import type { Vec } from '../util/math';
 import { prop } from '../track/objProps';
 import { addBlast, missileBlasts } from './blasts';
-import { claim, isFree, sharedNow } from '../net/claims';
+import { claim, isFree } from '../net/claims';
 import { ballKey } from './claims';
 import { hurt } from './effects';
+import { sceneTau, stepClock, stepTau, syncClock } from './clock';
+import { ball, disc, emitAside, emitInto, emitted, fieldR, fieldsInto, given, resetTags, seg, slab, tag, touchesPart, type PartsDef, type TagFn } from './parts';
+import { GADGET_PARTS } from './gadgets';
 
-/** τ from the scene's clock: the race's time since go, or the wall clock. */
-export function sceneTau(): number {
-  const t0 = rules.raceStart ?? rules.clock;
-  if (t0 !== null) return (performance.now() - t0) / 1000;
-  return (sharedNow() / 1000) % 100000; // the server's clock: every device numbers the balls and missiles the same
-}
-
-// Our ride's τ is ride.t + offset. Racing, the offset is 0 (ride.t is the
-// race clock). Otherwise it is set when the ride starts stepping (spawned, or
-// unpaused), so the objects carry on from where they were drawn.
-let clockRide: Ride | null = null;
-let offset = 0;
-let lastStep = -1e9;
-
-function syncClock(b: Ride): void {
-  const now = performance.now();
-  if (rules.raceStart !== null) offset = 0;
-  else if (b !== clockRide || now - lastStep > 250) offset = sceneTau() - b.t;
-  clockRide = b;
-  lastStep = now;
-}
-
-/** τ to draw the objects at: between our last two steps while riding, else the scene's. */
-export function drawTau(alpha: number, b: Ride | null): number {
-  if (b && b === clockRide && performance.now() - lastStep < 100) return b.t + offset - DT + alpha * DT;
-  return sceneTau();
-}
 
 const solid = (s: Seg): boolean => rideType(s.type) !== 's';
 
 // ---- What balls and missiles hit
-
-/** Is (x, y) within r of the segment a-b? */
-function segNear(x: number, y: number, ax: number, ay: number, bx: number, by: number, r: number): boolean {
-  const ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
-  let u = l2 ? ((x - ax) * ex + (y - ay) * ey) / l2 : 0;
-  u = u < 0 ? 0 : u > 1 ? 1 : u;
-  const dx = x - ax - ex * u, dy = y - ay - ey * u;
-  return dx * dx + dy * dy < r * r;
-}
-
-/** Kinds whose moving parts stop balls and missiles. */
-const HITTABLE = new Set<string>(['plat', 'swing', 'gate', 'pend', 'ferris', 'slot']);
 
 /** An object balls and missiles can hit, with a circle round everywhere its parts reach. */
 interface Hittable { o: Obj; r2: number }
@@ -90,61 +50,26 @@ function hittables(): Hittable[] {
   hitObj = objVersion; hitContent = contentVersion;
   hitList = [];
   for (const o of objs.values()) {
-    if (!HITTABLE.has(o.kind) || !objOn(o.kind)) continue;
-    let r: number;
-    if (o.kind === 'ferris') r = wheelR(o) + GONDOLA_W / 2 + PLAT_TH;
-    else if (o.kind === 'slot') r = wheelR(o);
-    else {
-      // Round the hub (a): b and every point the editor says it reaches, plus its thickness.
-      r = Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
-      for (const q of OBJ_INFO[o.kind].reach(o)) r = Math.max(r, Math.hypot(q.x - o.x1, q.y - o.y1));
-      if (o.kind === 'plat' || o.kind === 'swing') r = Math.max(r, Math.hypot(o.x2 - o.x1, o.y2 - o.y1) + platW(o) / 2); // tilted, its ends reach further than level
-      r += Math.max(PEND_R, PLAT_TH) + 4;
-    }
+    if (OBJ_INFO[o.kind].cat !== 'object' || !PARTS[o.kind as HazardKind].shots || !objOn(o.kind)) continue;
+    const r = objExt(o);
     hitList.push({ o, r2: r * r });
   }
   return hitList;
 }
 
+const hitParts: Mover[] = [];
+
 /**
  * Does something of radius r at (x, y) at τ = t touch an object's moving
- * part: a platform, a swing, a gate, a pendulum, a gondola or a slot wheel?
- * Missiles burst on them and tennis balls pop.
+ * part: a platform, a swing, a gate, a pendulum, a gondola, a slot wheel...
+ * (each kind whose PARTS say `shots`)? Missiles burst on them and tennis balls pop.
  */
 function hitsObject(x: number, y: number, r: number, t: number): boolean {
   for (const { o, r2 } of hittables()) {
     const dx = x - o.x1, dy = y - o.y1;
     if (dx * dx + dy * dy > r2 + r * (2 * Math.sqrt(r2) + r)) continue; // outside its reach, grown by r
-    switch (o.kind) {
-      case 'plat': case 'swing': {
-        const e = slabEnds(o.kind === 'plat' ? platAt(o, t) : swingAt(o, t), platW(o), tiltOf(o));
-        if (segNear(x, y, e[0], e[1], e[2], e[3], r + PLAT_TH)) return true;
-        break;
-      }
-      case 'gate': { const g = gateBar(o, t); if (segNear(x, y, g[0], g[1], g[2], g[3], r + 4)) return true; break; }
-      case 'pend': { const c = pendAt(o, t); if ((x - c.x) ** 2 + (y - c.y) ** 2 < (r + PEND_R) ** 2) return true; break; }
-      case 'ferris': {
-        const n = ferrisN(o), tilt = tiltOf(o);
-        for (let i = 0; i < n; i++) {
-          const e = slabEnds(gondolaHook(o, t, i), GONDOLA_W, tilt);
-          if (segNear(x, y, e[0], e[1], e[2], e[3], r + PLAT_TH)) return true;
-        }
-        break;
-      }
-      case 'slot': {
-        // As the physics sees it (discDist): the disc, less its notches.
-        const R = wheelR(o), cl = Math.hypot(dx, dy);
-        let d = cl - R;
-        if (d >= r) break;
-        const a0 = wheelAngle(o, t), nr = slotNotch(o);
-        for (let i = 0; i < SLOT_N; i++) {
-          const a = a0 + (i * Math.PI * 2) / SLOT_N;
-          d = Math.max(d, nr - Math.hypot(o.x1 + Math.cos(a) * R - x, o.y1 + Math.sin(a) * R - y));
-        }
-        if (d < r) return true;
-        break;
-      }
-    }
+    const e = emitAside(hitParts, () => PARTS[o.kind as HazardKind].parts(o, t, NaN, null));
+    for (let i = 0; i < e; i++) if (touchesPart(hitParts[i], x, y, r)) return true;
   }
   return false;
 }
@@ -441,24 +366,13 @@ function stepMissiles(o: Obj, t: number, b: Ride): void {
   }
 }
 
-// ---- Movers for the physics, before each step
+// ---- Parts for the physics, before each step
 
 /** Has this ball popped (on anyone)? */
 export const ballPopped = (o: Obj, k: number): boolean => !isFree(ballKey(o.id, bornMs(fireTime(o, k))));
 
-/** The balls this step, by mover tag: their claim keys. */
-let popKeys: string[] = [];
-movers.onPop = (tag) => { if (popKeys[tag]) claim(popKeys[tag]); };
-
-function mover(): Mover {
-  const m = (movers.list[movers.n++] ??= {
-    shape: SEG, x1: 0, y1: 0, x2: 0, y2: 0, th: 0, vx: 0, vy: 0, ang: 0, spin: 0, notches: 0, notchR: 0, kill: false, bouncy: false, tag: -1,
-  });
-  m.vx = m.vy = m.ang = m.spin = m.notches = m.notchR = 0;
-  m.kill = m.bouncy = false;
-  m.tag = -1;
-  return m;
-}
+/** A ball touched our ride: it pops, for everyone. */
+const popBall: TagFn = (_o, key) => { claim(key); };
 
 /** How far out from the ride an object can matter this step. */
 const NEAR = 120;
@@ -467,80 +381,111 @@ const NEAR = 120;
 const box = { x0: 0, y0: 0, x1: 0, y1: 0 };
 const nearBox = (ax: number, ay: number, bx: number, by: number, r: number): boolean =>
   Math.max(ax, bx) + r >= box.x0 && Math.min(ax, bx) - r <= box.x1 && Math.max(ay, by) + r >= box.y0 && Math.min(ay, by) - r <= box.y1;
+const nearPart = (m: Mover): boolean => nearBox(m.x1, m.y1, m.x2, m.y2, m.th + 10);
 
-/** A thick segment, if near: how far it moved this step from (pax, pay). */
-function seg(ax: number, ay: number, bx: number, by: number, th: number, pax: number, pay: number, kill = false): void {
-  if (!nearBox(ax, ay, bx, by, th + 10)) return;
-  const m = mover();
-  m.shape = SEG; m.x1 = ax; m.y1 = ay; m.x2 = bx; m.y2 = by; m.th = th; m.vx = ax - pax; m.vy = ay - pay; m.kill = kill;
-}
-
-function ball(x: number, y: number, r: number, vx: number, vy: number, tag = -1): void {
-  if (!nearBox(x, y, x, y, r + 10)) return;
-  const m = mover();
-  m.shape = BALL; m.x1 = m.x2 = x; m.y1 = m.y2 = y; m.th = r; m.vx = vx; m.vy = vy; m.tag = tag;
-}
-
-/** A level platform of width w centred at c, that was at p last step. */
-const level = (c: Vec, p: Vec, w: number, tilt: number): void => {
-  const e = slabEnds(c, w, tilt);
-  seg(e[0], e[1], e[2], e[3], PLAT_TH, e[0] - c.x + p.x, e[1] - c.y + p.y);
-};
+/** A platform-thick slab. */
+const plank = (c: Vec, w: number, tilt: number): Mover => slab(c, w, tilt, PLAT_TH);
 
 /**
- * Each object kind's moving parts at the end of this step (τ = t1), and how
- * far they moved since t0. Pickups and mines have none (game/pickups.ts
- * checks touching them).
+ * Each object kind's solid parts at τ (game/parts.ts), and its fields. Pickups
+ * and mines have none (game/touches.ts checks touching them).
  */
-const MOVERS: Record<HazardKind, (o: Obj, t0: number, t1: number, b: Ride) => void> = {
-  spike: (o) => seg(o.x1, o.y1, o.x2, o.y2, 5, o.x1, o.y1, true),
-  plat: (o, t0, t1) => level(platAt(o, t1), platAt(o, t0), platW(o), tiltOf(o)),
-  gate: (o, t0, t1) => { const g = gateBar(o, t1), p = gateBar(o, t0); seg(g[0], g[1], g[2], g[3], 4, p[0], p[1]); },
-  pend: (o, t0, t1) => { const c = pendAt(o, t1), p = pendAt(o, t0); ball(c.x, c.y, PEND_R, c.x - p.x, c.y - p.y); },
-  launch: (o, _t0, t1) => {
-    ball(o.x1, o.y1, 12, 0, 0);
-    eachBall(o, t1, (k, x, y, vx, vy) => {
-      const key = ballKey(o.id, bornMs(fireTime(o, k)));
-      if (!nearBox(x, y, x, y, BALL_R) || !isFree(key)) return;
-      popKeys.push(key);
-      ball(x, y, BALL_R, vx, vy, popKeys.length - 1);
-    });
+const PARTS: Record<HazardKind, PartsDef> = {
+  spike: { moves: false, shots: false, parts: (o) => { seg(o.x1, o.y1, o.x2, o.y2, 5, KILL); } },
+  plat: { moves: true, shots: true, parts: (o, t) => { plank(platAt(o, t), platW(o), tiltOf(o)); } },
+  gate: { moves: true, shots: true, parts: (o, t) => { const g = gateBar(o, t); seg(g[0], g[1], g[2], g[3], 4); } },
+  pend: { moves: true, shots: true, parts: (o, t) => { const c = pendAt(o, t); ball(c.x, c.y, PEND_R); } },
+  launch: {
+    moves: false, shots: false, far: true,
+    parts: (o, t, _ms, live) => {
+      ball(o.x1, o.y1, 12);
+      if (!live) return;
+      eachBall(o, t, (k, x, y, vx, vy) => {
+        const key = ballKey(o.id, bornMs(fireTime(o, k)));
+        if (!nearBox(x, y, x, y, BALL_R) || !isFree(key)) return;
+        const m = ball(x, y, BALL_R);
+        given(m, vx, vy);
+        tag(m, popBall, o, key);
+      });
+    },
   },
-  swing: (o, t0, t1) => level(swingAt(o, t1), swingAt(o, t0), platW(o), tiltOf(o)),
-  missile: (o, _t0, t1, b) => { ball(o.x1, o.y1, 12, 0, 0); stepMissiles(o, t1, b); },
-  ferris: (o, t0, t1) => {
-    const n = ferrisN(o), tilt = tiltOf(o);
-    for (let i = 0; i < n; i++) {
-      level(gondolaHook(o, t1, i), gondolaHook(o, t0, i), GONDOLA_W, tilt);
-    }
+  swing: { moves: true, shots: true, parts: (o, t) => { plank(swingAt(o, t), platW(o), tiltOf(o)); } },
+  missile: { moves: false, shots: false, parts: (o) => { ball(o.x1, o.y1, 12); }, step: (o, _t0, t1, b) => stepMissiles(o, t1, b) },
+  ferris: {
+    moves: true, shots: true,
+    parts: (o, t) => { const n = ferrisN(o), tilt = tiltOf(o); for (let i = 0; i < n; i++) slab(gondolaHook(o, t, i), GONDOLA_W, tilt, PLAT_TH); },
   },
-  slot: (o, _t0, t1) => {
-    const R = wheelR(o);
-    if (!nearBox(o.x1, o.y1, o.x1, o.y1, R + 10)) return;
-    const m = mover();
-    m.shape = DISC; m.x1 = m.x2 = o.x1; m.y1 = m.y2 = o.y1; m.th = R;
-    m.ang = wheelAngle(o, t1); m.spin = wheelSpin(o) * DT; m.notches = SLOT_N; m.notchR = slotNotch(o);
-  },
-  mine: () => {},
+  slot: { moves: false, shots: true, parts: (o, t) => { disc(o.x1, o.y1, wheelR(o), wheelAngle(o, t), wheelSpin(o) * DT, SLOT_N, slotNotch(o)); } },
+  mine: { moves: false, shots: false, parts: () => {} },
+  ...GADGET_PARTS,
 };
 
+/** Each near object's parts a step earlier, to work out how far they moved. */
+const before: Mover[] = [];
+
+/** The fields of every object in play (they don't move): built again when objects or filters change. */
+let allFields: Field[] = [];
+let fieldObj = -1, fieldContent = -1;
+function objFields(): Field[] {
+  if (fieldObj === objVersion && fieldContent === contentVersion) return allFields;
+  fieldObj = objVersion; fieldContent = contentVersion;
+  allFields = [];
+  fieldsInto(allFields);
+  for (const o of objs.values()) {
+    if (OBJ_INFO[o.kind].cat === 'object' && objOn(o.kind)) PARTS[o.kind as HazardKind].fields?.(o);
+  }
+  return allFields;
+}
+
 /**
- * Put every object near the ride where it is at the end of this step, with
- * how far it moved during it. Static objects (spikes, the launchers' bodies)
- * have no motion; balls carry a tag so a hit can pop them.
+ * Put every object's parts near the ride where they are at the end of this
+ * step, with how far they moved during it (each object's parts matched one
+ * for one with where they were a step before), and the fields it's near.
  */
 export function prepareStep(b: Ride): void {
   syncClock(b);
   movers.n = 0;
+  fields.n = 0;
+  resetTags();
   if (!objs.size) return;
-  const t1 = b.t + offset + DT, t0 = t1 - DT;
+  const t1 = stepTau(b), t0 = t1 - DT, ms1 = stepClock.now, ms0 = ms1 - DT * 1000;
   if (homing.size || flights.size || ballEnds.size || shown.size) pruneMissiles(t1);
   box.x0 = box.y0 = Infinity; box.x1 = box.y1 = -Infinity;
   for (const p of b.pts) { box.x0 = Math.min(box.x0, p.x); box.x1 = Math.max(box.x1, p.x); box.y0 = Math.min(box.y0, p.y); box.y1 = Math.max(box.y1, p.y); }
   box.x0 -= NEAR; box.y0 -= NEAR; box.x1 += NEAR; box.y1 += NEAR;
-  popKeys = [];
+  const list = movers.list;
   for (const o of objs.values()) {
-    if (OBJ_INFO[o.kind].cat === 'object' && objOn(o.kind)) MOVERS[o.kind as HazardKind](o, t0, t1, b);
+    if (OBJ_INFO[o.kind].cat !== 'object' || !objOn(o.kind)) continue;
+    const def = PARTS[o.kind as HazardKind];
+    def.step?.(o, t0, t1, b);
+    if (!def.far && !nearBox(o.x1, o.y1, o.x1, o.y1, objExt(o))) continue;
+    const start = movers.n;
+    emitInto(list, start);
+    def.parts(o, t1, ms1, b);
+    const end = emitted();
+    if (def.moves) {
+      emitInto(before, 0);
+      def.parts(o, t0, ms0, null);
+      if (emitted() === end - start) {
+        for (let i = start; i < end; i++) {
+          const m = list[i], q = before[i - start];
+          if (m.flags & GIVEN) continue;
+          m.vx1 = m.x1 - q.x1; m.vy1 = m.y1 - q.y1; m.vx2 = m.x2 - q.x2; m.vy2 = m.y2 - q.y2;
+        }
+      }
+    }
+    // Keep only the parts near the ride.
+    let w = start;
+    for (let i = start; i < end; i++) {
+      if (!nearPart(list[i])) continue;
+      if (i !== w) { const m = list[w]; list[w] = list[i]; list[i] = m; }
+      w++;
+    }
+    movers.n = w;
+  }
+  for (const f of objFields()) {
+    const r = fieldR(f);
+    if (nearBox(f.cx, f.cy, f.cx, f.cy, r)) fields.list[fields.n++] = f;
   }
 }
 

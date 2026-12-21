@@ -18,6 +18,8 @@ export interface GhostSnap {
   p: number[];
   /** Effects on them (game/effects.ts FX bits). */
   fx: number;
+  /** The cannon they're sitting in (object id), if any. */
+  cannon?: string;
 }
 
 /** Another player's vehicle as last received. */

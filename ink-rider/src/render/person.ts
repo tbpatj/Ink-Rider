@@ -7,7 +7,7 @@ import { dot, INK, limb, PANTS, SHOE, SKIN } from './primitives';
 import type { DrawPose } from './vehicles';
 
 /** A head with a helmet over the top and back and a visor at the front. */
-function drawHead(h: Vec, color: string, up: Vec, fwd: Vec): void {
+export function drawHead(h: Vec, color: string, up: Vec, fwd: Vec): void {
   dot(h, 7, SKIN);
   const a = Math.atan2(up.y, up.x), lean = fwd.x * up.y - fwd.y * up.x > 0 ? 1 : -1; // which way round is forward
   ctx.fillStyle = color;

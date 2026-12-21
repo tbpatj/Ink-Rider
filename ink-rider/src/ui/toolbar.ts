@@ -2,7 +2,7 @@
 // snapping, the "more" menu (whatever doesn't fit the bar, then map and clear
 // in free draw) and the settings menu.
 import { $, canvas } from '../dom';
-import { editor, type Tool } from '../editor/editor';
+import { dropObjFirst, editor, type Tool } from '../editor/editor';
 import { clearSelection } from '../editor/select';
 import { ONION_COUNTS, ONION_GAPS, saveSettings, settings, type Settings } from '../settings';
 import type { FlagKind } from '../track/flags';
@@ -17,6 +17,7 @@ import { tipText } from './tapTip';
 
 export function setTool(t: Tool): void {
   editor.tool = t;
+  dropObjFirst();
   for (const b of document.querySelectorAll<HTMLElement>('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
   $('flagBtn').classList.toggle('on', t === 'flag');
   $('objBtn').classList.toggle('on', t === 'object');
@@ -59,6 +60,7 @@ export function setFlagKind(k: FlagKind): void {
 /** The object tool: pick a kind, then press (and drag) on the track. */
 export function setObjKind(k: ObjKind): void {
   editor.objKind = k;
+  dropObjFirst();
   const b = $('objBtn');
   b.title = `Objects (7): ${OBJ_INFO[k].name}. ${OBJ_INFO[k].how}.`;
   b.setAttribute('aria-label', b.title);

@@ -103,6 +103,14 @@ plays out the same way for everyone. No motion is saved.
 | `ferris` | Ferris wheel: hub at a, rim through b. Each gondola's floor is pinned at its middle to a spoke's end. | `tilt`, `speed` (max 3), `dir`, `n` |
 | `slot` | Slot wheel: hub at a, rim through b. | `speed` (max 2.5), `dir` |
 | `mine` | Mine at a. | `power`, `respawn`, `respawnS` |
+| `bubble` | Zero-gravity bubble: centre at a, edge through b (radius at least 60 px). Gravity fades back in over its last stretch. | `g` |
+| `wind` | Wind tunnel from a to b, blowing towards b. | `v`, `drag`, `w` |
+| `bumper` | Bumper at a: round, or a bar centred on a. | `shape`, `power`, `r`, `w`, `tilt` |
+| `belt` | Conveyor belt from a to b, carrying riders towards b. | `v`, `rev` |
+| `tele` | Teleporter: in at a, out at b. One object, placed with two taps. | `cd`, `two`, `keep` |
+| `seesaw` | Seesaw with its pivot at a. | `mode`, `tilt`, `amp`, `period`, `flip`, `w` |
+| `pad` | Launch pad standing at a; a catapult's hinge is at a. | `mode`, `rot`, `stroke`, `hinge`, `tilt`, `swing`, `delay`, `v`, `w` |
+| `cannon` | Cannon at a, aiming towards b. | `v`, `auto`, `sweep`, `amp`, `period` |
 
 ### Pickups (all placed at a)
 
@@ -139,6 +147,54 @@ plays out the same way for everyone. No motion is saved.
 | `power` | multiplier | 0.25–2.5 | 1 | How strong an item or mine is: a blast's push, how long freeze or zero-G lasts, how big a boost or jump. |
 | `respawn` | `true` / `false` | | `true` | `false`: once taken, it's gone for good. |
 | `respawnS` | seconds | 1–120, whole | the map's | This pickup's own time to come back. Only used while `respawn` is on. |
+
+### Gadget settings
+
+The gadgets (`bubble` to `cannon`) reuse some key names with their own
+ranges, so they are listed here by kind.
+
+| kind | key | type | range | default | meaning |
+|------|-----|------|-------|---------|---------|
+| `bubble` | `g` | multiplier | −1 to 1 | 0 | Gravity inside: 0 none, 1 as usual, below 0 it pulls the other way. |
+| `wind` | `v` | px/s | 100–1500 | 600 | Wind speed. Riders slower than this along it are pushed, faster ones held back. |
+| `wind` | `drag` | multiplier | 0.2–4 | 1 | How quickly it brings riders to its speed. |
+| `wind` | `w` | px | 40–400 | 120 | Tunnel width. |
+| `bumper` | `shape` | `"round"`, `"bar"` | | `"round"` | |
+| `bumper` | `power` | px/s | 200–1600 | 700 | How fast it throws a rider back out. |
+| `bumper` | `r` | px | 10–60 | 22 | A round bumper's radius. |
+| `bumper` | `w`, `tilt` | px, degrees | 40–300, −90 to 90 | 120, 0 | A bar's length and tilt. |
+| `belt` | `v` | px/s | 20–800 | 220 | Belt speed. |
+| `belt` | `rev` | `true` / `false` | | `false` | Runs from b to a instead. |
+| `tele` | `cd` | seconds | 0.5–20 | 2 | How long before the same rider can go through again. |
+| `tele` | `two` | `true` / `false` | | `false` | The exit takes riders back to the entry too. |
+| `tele` | `keep` | `true` / `false` | | `true` | `false`: riders come out standing still. |
+| `seesaw` | `mode` | `"auto"`, `"touch"` | | `"auto"` | Flips by itself, or rests tipped one way until someone rides onto it. |
+| `seesaw` | `tilt` | degrees | −90 to 90 | 0 | The middle it flips about, clockwise from level (90: standing up). |
+| `seesaw` | `amp` | degrees | 5–45 | 22 | How far either side it tips. |
+| `seesaw` | `period` | seconds | 1–12 | 3 | `auto` only: one whole round, over and back. |
+| `seesaw` | `flip` | seconds | 0.1–2 | 0.3 | Flip time. Quicker throws harder; a long plank is slowed so its tip stays under 1400 px/s. |
+| `seesaw` | `w` | px | 80–400 | 220 | Plank length. |
+| `pad` | `mode` | `"spring"`, `"flip"` | | `"spring"` | Springs straight out, or a catapult: a paddle hinged at a that flips its free end up. |
+| `pad` | `rot` | degrees | −180 to 180 | 0 | `spring` only: the way it throws, clockwise from straight up. |
+| `pad` | `hinge` | `"left"`, `"right"` | | `"left"` | `flip` only: the end it turns about (its free end is on the other side of a). |
+| `pad` | `tilt` | degrees | −60 to 60 | 0 | `flip` only: how the paddle lies at rest, clockwise from level. |
+| `pad` | `swing` | degrees | 20–120 | 60 | `flip` only: how far it flips. The tip leaves at right angles to where the paddle stops. |
+| `pad` | `delay` | seconds | 0–3 | 0.5 | How long after a rider stops on it before it springs. |
+| `pad` | `v` | px/s | 300–1200 | 900 | Launch speed: a catapult's tip's (nearer its hinge goes slower). |
+| `pad` | `stroke` | px | 20–120 | 50 | `spring` only: how far it springs out. |
+| `pad` | `w` | px | 40–200 | 90 | Pad width. |
+| `cannon` | `v` | px/s | 300–1800 | 1000 | How fast it fires the rider. |
+| `cannon` | `auto` | seconds | 0–10 | 0 | Fires by itself this long after a rider gets in; 0: only on a jump or tap. |
+| `cannon` | `sweep` | `true` / `false` | | `false` | Swings its aim to and fro about a→b. |
+| `cannon` | `amp`, `period` | degrees, seconds | 5–90, 1–10 | 35, 3 | `sweep` only: how far either side, and one whole swing. |
+
+A launch pad and a seesaw in `touch` mode are set off by whoever rides onto
+them first, and everyone in the room sees the same throw: the moment is
+shared like a taken pickup (one claim). Everything else the gadgets do is
+worked out from the shared clock or from riders' poses, which are sent
+anyway: a bumper lights up and a cannon shows loaded when another rider is
+in it, with nothing more sent. A teleport or a cannon shot sends one small
+`blast` so everyone sees its puff.
 
 Numbers are rounded to the field's step (whole degrees, 0.05× for speeds and
 power, 0.5 s for durations, and so on) and clamped to the range, so a

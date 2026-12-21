@@ -49,6 +49,14 @@ export const ICONS = {
   missile: '<path d="M3 20h8"/><path d="M5 20l2-5h3l2 5"/><path d="M14 10l5-5"/><path class="f" d="M13 11l-1.5 3 3-1.5z"/><path class="f" d="M17 4l3 0 0 3z"/>',
   ferris: '<circle cx="12" cy="11" r="7"/><path d="M12 4v14M5 11h14M7 6l10 10M17 6L7 16" style="opacity:.5"/><path d="M8 21l4-10 4 10"/>',
   slot: '<path d="M12 3a9 9 0 1 0 .01 0" style="opacity:.25"/><path class="f" d="M12 3a9 9 0 0 1 9 9h-4a5 5 0 0 0-5-5zM12 21a9 9 0 0 1-9-9h4a5 5 0 0 0 5 5z"/><circle cx="12" cy="12" r="1.5"/>',
+  bubble: '<circle cx="12" cy="12" r="8.5" style="opacity:.6"/><circle class="f" cx="9" cy="10" r="1.3"/><circle class="f" cx="14.5" cy="8.5" r="1"/><circle class="f" cx="13" cy="14.5" r="1.5"/><path d="M6.5 9a6 6 0 0 1 3-3" style="opacity:.6"/>',
+  wind: '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',
+  bumper: '<circle cx="12" cy="12" r="7"/><circle class="f" cx="12" cy="12" r="2.5"/><path d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2" style="opacity:.6"/>',
+  belt: '<rect x="2.5" y="9" width="19" height="7" rx="3.5"/><path d="M8 11l2 1.5-2 1.5M12.5 11l2 1.5-2 1.5" style="stroke-width:1.5"/>',
+  tele: '<ellipse cx="6" cy="12" rx="3" ry="6"/><ellipse cx="18" cy="12" rx="3" ry="6" style="opacity:.6"/><path d="M9 12h6M13 10l2 2-2 2" style="stroke-width:1.5"/>',
+  seesaw: '<path d="M3 16L21 9" style="stroke-width:2.5"/><path class="f" d="M12 13l-3.5 7h7z"/>',
+  pad: '<path d="M5 9h14" style="stroke-width:3"/><path d="M12 10l-3 2 6 2-6 2 3 2" style="stroke-width:1.5"/><path d="M6 20h12"/><path d="M12 6V2M9.5 4.5L12 2l2.5 2.5" style="opacity:.6"/>',
+  cannon: '<path d="M6 15l11-7.5 2 3L8 18z"/><circle cx="8" cy="18" r="3"/><path d="M19.5 6.5l1.5-1M21 9.5h1.5" style="opacity:.6"/>',
   mine: '<circle class="f" cx="12" cy="14" r="5.5"/><path d="M12 4.5v4M4.5 14H6.5M17.5 14h2M6.7 8.7l1.4 1.4M17.3 8.7l-1.4 1.4"/><path d="M3 21h18"/>',
 } as const;
 

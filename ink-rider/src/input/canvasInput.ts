@@ -17,10 +17,10 @@
 // starts is dropped (dropTouchEdits). A tap uses the item in our hands; a pinch
 // zooms, and the camera keeps following.
 import { canvas, coarsePointer } from '../dom';
-import { cancelStroke, editor, eraseAt, hasInk, newSeg, placeFlag, placeObj, replaceAt, snap } from '../editor/editor';
+import { cancelStroke, dropObjFirst, editor, eraseAt, hasInk, newSeg, placeFlag, releaseObj, replaceAt, snap } from '../editor/editor';
 import { toast } from '../ui/toast';
 import { hands } from '../game/pickups';
-import { rideRunning, riding, useHeldItem } from '../game/ride';
+import { inCannonNow, queueJump, rideRunning, riding, useHeldItem } from '../game/ride';
 import { onRulesChange, rules } from '../mode/rules';
 import { flush } from '../net/sync';
 import { cam, clampZoom, screenToWorldDelta, toScreen, toWorld, view } from '../render/camera';
@@ -206,7 +206,10 @@ function onPointerDown(e: PointerEvent): void {
   // Holding an item while riding: a press uses it, aimed there. A mouse
   // while racing (no drawing) at once; otherwise only a tap, so strokes still
   // draw and a pinch or a pan doesn't spend it.
-  const item = !!hands.held && riding() && e.button === 0 && !!room.code;
+  // In a cannon: a click fires it at once; a touch fires on a tap (not the first finger of a pinch).
+  const cannon = inCannonNow() && e.button === 0;
+  if (cannon && e.pointerType === 'mouse') { queueJump(); return; }
+  const item = cannon || (!!hands.held && riding() && e.button === 0 && !!room.code);
   if (item && !rules.draw && e.pointerType === 'mouse') { useHeldItem(w); return; }
   const noEdit = noEditNow(e);
   if (noEdit) editor.pointer.inside = false; // no tool preview under a finger while riding
@@ -266,7 +269,8 @@ function onPointerEnd(e: PointerEvent): void {
     cancelStroke();
     endDrags();
     cam.follow = p.follow;
-    useHeldItem(toWorld(e.clientX, e.clientY));
+    if (inCannonNow()) queueJump(); // a tap fires the cannon we're in
+    else useHeldItem(toWorld(e.clientX, e.clientY));
     return;
   }
   if (p?.edit && editor.tool === 'select') {
@@ -281,7 +285,7 @@ function onPointerEnd(e: PointerEvent): void {
   if (sel.drag) endHandle();
   const drag = editor.objDrag;
   endDrags();
-  if (drag) placeObj(drag.a, toWorld(e.clientX, e.clientY));
+  if (drag) releaseObj(drag.a, toWorld(e.clientX, e.clientY));
   const stroke = editor.stroke;
   if (stroke) {
     const end = snap(toWorld(e.clientX, e.clientY), stroke.straight ? stroke.start : null);
@@ -318,7 +322,7 @@ function onRules(): void {
   // A press still waiting would act by the old rules: drop it (a tap may still use the item in our hands).
   if (press?.item) press.edit = false;
   else dropPress();
-  if (!rules.place && !(rules.draw && rules.objects)) editor.objDrag = null;
+  if (!rules.place && !(rules.draw && rules.objects)) { editor.objDrag = null; dropObjFirst(); }
   if (!rules.select || !rules.draw) { cancelRect(); cancelHandle(); }
   if (rules.draw) return;
   eraseHeld = false;

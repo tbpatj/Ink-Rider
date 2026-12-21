@@ -8,7 +8,7 @@ import { room } from '../state';
 import { flags, flagsMsg, MAX_CPS, poleDist2, type FlagKind } from '../track/flags';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
 import { objOn } from '../track/content';
-import { addObj, clampDrag, dragLen, OBJ_INFO, objs, objWire, removeObj, type Obj, type ObjKind } from '../track/objects';
+import { addObj, clampDrag, dragLen, OBJ_INFO, objClears, objs, objWire, removeObj, type Obj, type ObjKind } from '../track/objects';
 import { addSeg, clearSegs, closestOnSeg, near, noteMapType, removeSeg, segs, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -37,6 +37,9 @@ export const editor = {
   objKind: 'spike' as ObjKind,
   /** The object being placed: pressed at a, the pointer at b. */
   objDrag: null as { a: Vec; b: Vec } | null,
+  /** A two-tap object's first point, put down, waiting for its second tap (a teleporter's exit). */
+  /** A two-tap object's first tap, and objClears then (the objects cleared since, a new map or round: forgotten). */
+  objFirst: null as (Vec & { clears: number }) | null,
   snapOn: true,
   axisOn: false,
   stroke: null as Stroke | null,
@@ -381,9 +384,9 @@ const FLAG_CLEAR = 110;
  * the kind's default shape. A hanging one rests at the press, and the drag
  * lifts its pivot (never below the tap's rope, so starting to drag doesn't jump).
  */
-export function objFrom(a: Vec, b: Vec): Obj {
+export function objFrom(a: Vec, b: Vec, exact = false): Obj {
   const kind = objKindNow(), info = OBJ_INFO[kind], by = room.me as string;
-  const d = Math.hypot(b.x - a.x, b.y - a.y), tap = d < 12 / cam.zoom;
+  const d = Math.hypot(b.x - a.x, b.y - a.y), tap = !exact && d < 12 / cam.zoom;
   if (info.hangs) {
     const x = r1(a.x), y = r1(a.y), L = dragLen(kind, Math.max(Math.hypot(info.tap.x, info.tap.y), tap ? 0 : d));
     // Through clampDrag like a receiver's parseObj, so both end up with the same numbers.
@@ -405,9 +408,34 @@ export function objBlocked(o: Obj): string | null {
   return null;
 }
 
-/** Put down an object pressed at a and dragged to b, here and for everyone. */
-export function placeObj(a: Vec, b: Vec): boolean {
-  const o = objFrom(a, b), why = objBlocked(o);
+/** A two-tap object's first tap, waiting (null if none, or the kind to place now isn't two-tap). */
+export const objFirstNow = (): Vec | null => {
+  const f = editor.objFirst;
+  return f && f.clears === objClears && OBJ_INFO[objKindNow()].place === 'twoTap' ? f : null;
+};
+
+/** Forget a two-tap object's first tap (Esc, another tool or kind). */
+export const dropObjFirst = (): void => { editor.objFirst = null; };
+
+/**
+ * A press at a let go at b, placing an object. Most kinds go down at once.
+ * A two-tap kind (a teleporter): a drag puts down both ends at once; a tap
+ * is its first point, and the next press's release is its second, wherever
+ * that is (the view can move in between).
+ */
+export function releaseObj(a: Vec, b: Vec): boolean {
+  if (OBJ_INFO[objKindNow()].place !== 'twoTap') return placeObj(a, b);
+  const first = objFirstNow();
+  if (first) { editor.objFirst = null; return placeObj(first, b, true); }
+  if (Math.hypot(b.x - a.x, b.y - a.y) >= 12 / cam.zoom) return placeObj(a, b, true);
+  editor.objFirst = { x: a.x, y: a.y, clears: objClears };
+  toast(`Now tap where it comes out (Esc to start again)`);
+  return false;
+}
+
+/** Put down an object pressed at a and dragged to b (`exact`: b as it is, even close to a), here and for everyone. */
+export function placeObj(a: Vec, b: Vec, exact = false): boolean {
+  const o = objFrom(a, b, exact), why = objBlocked(o);
   if (why) { toast(why); return false; }
   o.id = `${room.me}:${(++room.seq).toString(36)}`;
   if (!addObj(o)) { toast('That is as many objects as the track can hold'); return false; }

@@ -26,6 +26,8 @@ export interface DrawPose {
   pts: PosePoint[];
   /** Effects on the rider (game/effects.ts FX bits), drawn as an outline. */
   fx?: number;
+  /** The cannon they're sitting in (object id), if any: drawn as their head in its mouth, not their vehicle. */
+  cannon?: string;
 }
 
 interface WheelStyle {

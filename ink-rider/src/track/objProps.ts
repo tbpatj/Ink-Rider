@@ -35,7 +35,10 @@ export interface PropDef {
   /** Value, label. */
   choices?: [string, string][];
   tip?: string;
-  /** Only shown, and only counts, while this other bool setting is on. */
+  /**
+   * Only counts (the panel greys it out otherwise) while another setting
+   * allows: `key` while that bool is on, `key=value` while that one is set to value.
+   */
   when?: string;
 }
 
@@ -52,6 +55,9 @@ const respawn: PropDef[] = [
   { key: 'respawnS', label: 'Back after', kind: 'num', min: 1, max: 120, step: 1, unit: 's', def: null, when: 'respawn', tip: 'Empty: the map\'s time' },
 ];
 const dur = (def: number): PropDef => ({ key: 'dur', label: 'Lasts', kind: 'num', min: 1, max: 60, step: 0.5, unit: 's', def });
+const num = (key: string, label: string, min: number, max: number, step: number, unit: string, def: number, more: Partial<PropDef> = {}): PropDef =>
+  ({ key, label, kind: 'num', min, max, step, unit, def, ...more });
+const bool = (key: string, label: string, def: boolean, tip?: string, more: Partial<PropDef> = {}): PropDef => ({ key, label, kind: 'bool', def, tip, ...more });
 const power = (tip: string): PropDef => ({ key: 'power', label: 'Power', kind: 'num', min: 0.25, max: 2.5, step: 0.05, unit: '×', log: true, def: 1, tip });
 
 /** Every kind's settings, in the panel's order. */
@@ -78,6 +84,51 @@ export const PROPS: Record<ObjKind, PropDef[]> = {
   ferris: [tilt(), speed(3), dir, { key: 'n', label: 'Gondolas', kind: 'num', min: 2, max: 12, step: 1, def: 6, tip: 'As many as fit round the wheel' }],
   slot: [speed(2.5), dir],
   mine: [power('How hard it throws you'), ...respawn],
+  bubble: [num('g', 'Gravity', -1, 1, 0.05, '×', 0, { tip: '0: none at all, 1: as usual, below 0: it pulls the other way' })],
+  wind: [
+    num('v', 'Wind speed', 100, 1500, 10, 'px/s', 600, { tip: 'Riders slower than this along it are pushed, faster ones held back' }),
+    num('drag', 'Strength', 0.2, 4, 0.05, '×', 1, { log: true, tip: 'How quickly it brings riders to its speed' }),
+    num('w', 'Width', 40, 400, 5, 'px', 120),
+  ],
+  bumper: [
+    { key: 'shape', label: 'Shape', kind: 'choice', def: 'round', choices: [['round', 'Round'], ['bar', 'Bar']] },
+    num('power', 'Bounce', 200, 1600, 10, 'px/s', 700, { tip: 'How fast it throws you back out' }),
+    num('r', 'Radius', 10, 60, 1, 'px', 22, { when: 'shape=round' }),
+    num('w', 'Bar length', 40, 300, 5, 'px', 120, { when: 'shape=bar' }),
+    { ...tilt(), label: 'Bar tilt', when: 'shape=bar' },
+  ],
+  belt: [num('v', 'Belt speed', 20, 800, 10, 'px/s', 220), bool('rev', 'Reverse', false, 'Runs from where you let go to where you started')],
+  tele: [
+    num('cd', 'Cooldown', 0.5, 20, 0.5, 's', 2, { tip: 'How long before the same rider can go through again' }),
+    bool('two', 'Both ways', false, 'The exit takes riders back to the entry too'),
+    bool('keep', 'Keep speed', true, 'Off: riders come out standing still'),
+  ],
+  seesaw: [
+    { key: 'mode', label: 'Flips', kind: 'choice', def: 'auto', choices: [['auto', 'By itself'], ['touch', 'When ridden']], tip: 'When ridden: it rests tipped one way until someone rides onto it' },
+    { ...tilt(), label: 'Angle', tip: 'Clockwise from level: the middle it flips about (90: standing up)' },
+    num('amp', 'Flip angle', 5, 45, 1, '°', 22, { tip: 'How far either side it tips' }),
+    num('period', 'Cycle', 1, 12, 0.1, 's', 3, { when: 'mode=auto', tip: 'Over and back: one whole round' }),
+    num('flip', 'Flip time', 0.1, 2, 0.05, 's', 0.3, { tip: 'Quicker throws harder (a long plank is held to a safe speed)' }),
+    num('w', 'Length', 80, 400, 5, 'px', 220),
+  ],
+  pad: [
+    { key: 'mode', label: 'Launch', kind: 'choice', def: 'spring', choices: [['spring', 'Springs out'], ['flip', 'Catapult']], tip: 'Catapult: a paddle hinged at one end flips its free end up' },
+    { ...rot('Clockwise from straight up: the way it throws'), when: 'mode=spring' },
+    num('stroke', 'Spring', 20, 120, 5, 'px', 50, { when: 'mode=spring', tip: 'How far it springs out' }),
+    { key: 'hinge', label: 'Hinge', kind: 'choice', def: 'left', choices: [['left', 'Left end'], ['right', 'Right end']], when: 'mode=flip', tip: 'Which end it turns about; the other end throws' },
+    { ...tilt('Clockwise from level: how the paddle lies at rest'), min: -60, max: 60, label: 'Rest angle', when: 'mode=flip' },
+    num('swing', 'Swing', 20, 120, 1, '°', 60, { when: 'mode=flip', tip: 'How far it flips: where it stops is the way it throws' }),
+    num('delay', 'Delay', 0, 3, 0.05, 's', 0.5, { tip: 'How long after you stop on it before it goes' }),
+    num('v', 'Launch speed', 300, 1200, 10, 'px/s', 900, { tip: 'For a catapult, its tip\'s: nearer the hinge goes slower' }),
+    num('w', 'Width', 40, 200, 5, 'px', 90),
+  ],
+  cannon: [
+    num('v', 'Power', 300, 1800, 10, 'px/s', 1000, { tip: 'How fast it fires you' }),
+    num('auto', 'Fires by itself', 0, 10, 0.5, 's', 0, { tip: 'Seconds after you get in; 0: only when you jump or tap' }),
+    bool('sweep', 'Swings its aim', false, 'Turns to and fro about where it was aimed'),
+    num('amp', 'Swing', 5, 90, 1, '°', 35, { when: 'sweep', tip: 'How far either side it turns' }),
+    num('period', 'Swing time', 1, 10, 0.1, 's', 3, { when: 'sweep', tip: 'One whole swing, there and back' }),
+  ],
   'c-taco': [dur(10), ...respawn],
   'c-coin': [],
   'c-zerog': [dur(4), ...respawn],
@@ -135,6 +186,14 @@ export function sanitizeProps(kind: ObjKind, raw: unknown): ObjProps | undefined
     if (v !== null && !isDefault(d, v)) out[d.key] = v;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Does a setting count now (its `when`), given how to read another one? */
+export function whenHolds(d: PropDef, get: (key: string) => PropValue | null): boolean {
+  if (!d.when) return true;
+  const i = d.when.indexOf('=');
+  if (i < 0) return get(d.when) !== false;
+  return String(get(d.when.slice(0, i))) === d.when.slice(i + 1);
 }
 
 /** Equal settings (both sanitized)? */

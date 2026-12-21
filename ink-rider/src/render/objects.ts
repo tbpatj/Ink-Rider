@@ -12,12 +12,13 @@ import { rules } from '../mode/rules';
 import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import {
-  BALL_R, ferrisN, gateH, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objs, pendAt,
-  pendLen, PEND_R, PLAT_TH, platAt, platW, SLOT_N, slabEnds, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, type HazardKind, type Obj,
+  BALL_R, ferrisN, GONDOLA_W, gondolaHook, launchDir, MINE_R, MISSILE_R, muzzle, OBJ_INFO, objExt, objs, pendAt,
+  pendLen, PEND_R, platAt, platW, SLOT_N, slabEnds, slotNotch, swingAt, tiltOf, wheelAngle, wheelR, type HazardKind, type Obj,
 } from '../track/objects';
-import { propRad } from '../track/objProps';
+import { prop, propRad } from '../track/objProps';
 import { COLLECTS, ITEMS, PICKUP_BADGE_R, PICKUP_BOB, type CollectId, type ItemId, type PickupId } from '../track/pickups';
 import { drawGate } from './gate';
+import { drawBelt, drawBubble, drawBumper, drawCannon, drawPad, padSel, drawSeesaw, drawTele, drawWind, seesawRest, slab, teleLink } from './gadgets';
 import { ART_IDS, artSprite } from './pickupArt';
 import { cam, viewBounds } from './camera';
 
@@ -26,10 +27,10 @@ const TAU = Math.PI * 2;
 // Start loading every pickup's picture now, so none shows up empty.
 for (const id of ART_IDS) artSprite(id);
 
-/** Roughly on screen? (r: how far its parts reach from its two points) */
+/** Roughly on screen? (r: how far round a its parts reach) */
 function visible(o: Obj, r: number): boolean {
   const b = viewBounds();
-  return Math.max(o.x1, o.x2) + r >= b.x0 && Math.min(o.x1, o.x2) - r <= b.x1 && Math.max(o.y1, o.y2) + r >= b.y0 && Math.min(o.y1, o.y2) - r <= b.y1;
+  return o.x1 + r >= b.x0 && o.x1 - r <= b.x1 && o.y1 + r >= b.y0 && o.y1 - r <= b.y1;
 }
 
 /** Spikes: a strip of teeth on the side facing up. */
@@ -68,18 +69,6 @@ function dashed(ax: number, ay: number, bx: number, by: number, color: string): 
 function platform(o: Obj, t: number): void {
   dashed(o.x1, o.y1, o.x2, o.y2, 'rgba(15,118,110,0.35)');
   slab(platAt(o, t), platW(o), tiltOf(o));
-}
-
-/** A platform of width w centred at c, tilted by `tilt` (slabEnds), teal with light studs. */
-function slab(c: { x: number; y: number }, w: number, tilt: number, fill = '#0f766e', studs = '#5eead4'): void {
-  ctx.save();
-  ctx.translate(c.x, c.y);
-  if (tilt) ctx.rotate(tilt);
-  ctx.fillStyle = fill;
-  ctx.beginPath(); ctx.roundRect(-w / 2, -PLAT_TH, w, PLAT_TH * 2, PLAT_TH); ctx.fill();
-  ctx.fillStyle = studs;
-  for (let x = -w / 2 + 12; x < w / 2 - 8; x += 22) ctx.fillRect(x, -1.5, 8, 3);
-  ctx.restore();
 }
 
 const pivot = (x: number, y: number): void => { ctx.fillStyle = '#3f3f46'; ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill(); };
@@ -218,23 +207,54 @@ function mine(o: Obj): void {
 }
 
 interface Drawing {
-  draw: (o: Obj, t: number, ride: Ride | null) => void;
-  /** How far its parts reach from its two points, for culling (Infinity: always drawn, its shots fly far). */
-  r: (o: Obj) => number;
+  /** Draw it at τ = t (and shared time ms, for what's kept by claims: a launch pad). */
+  draw: (o: Obj, t: number, ride: Ride | null, ms: number) => void;
+  /** Its shots fly far from it: always drawn, wherever the view is. */
+  far?: true;
+  /**
+   * Held still while it's being edited with the select tool, so turning it
+   * or changing its swing shows exactly where it points (a pendulum, a swing,
+   * a seesaw); also how it's drawn being placed.
+   */
+  rest?: (o: Obj) => void;
+  /** What else shows while it's selected (a missile launcher's lock-on ring, a teleporter's link). */
+  sel?: (o: Obj) => void;
 }
 
 const DRAW: Record<HazardKind, Drawing> = {
-  spike: { draw: spikes, r: () => 20 },
-  plat: { draw: platform, r: (o) => platW(o) / 2 + 10 },
-  gate: { draw: drawGate, r: (o) => gateH(o) * 2 + 10 },
-  pend: { draw: pendulum, r: (o) => pendLen(o) + PEND_R },
-  launch: { draw: launcher, r: () => Infinity },
-  swing: { draw: swing, r: (o) => pendLen(o) + platW(o) / 2 },
-  missile: { draw: missiles, r: () => Infinity },
-  ferris: { draw: ferris, r: (o) => wheelR(o) + GONDOLA_W / 2 + PLAT_TH },
-  slot: { draw: slotWheel, r: (o) => wheelR(o) + 10 },
-  mine: { draw: mine, r: () => 20 },
+  spike: { draw: spikes },
+  plat: { draw: platform },
+  gate: { draw: drawGate },
+  pend: { draw: pendulum, rest: swungRest },
+  launch: { draw: launcher, far: true },
+  swing: { draw: swing, rest: swungRest },
+  missile: { draw: missiles, far: true, sel: lockRing },
+  ferris: { draw: ferris },
+  slot: { draw: slotWheel },
+  mine: { draw: mine },
+  bubble: { draw: drawBubble },
+  wind: { draw: drawWind },
+  bumper: { draw: drawBumper },
+  belt: { draw: drawBelt },
+  tele: { draw: drawTele, sel: teleLink },
+  seesaw: { draw: (o, t, _r, ms) => drawSeesaw(o, t, ms), rest: seesawRest },
+  pad: { draw: (o, _t, _r, ms) => drawPad(o, ms), sel: padSel },
+  cannon: { draw: drawCannon },
 };
+
+/** A missile launcher, selected: how near its missiles lock on. */
+function lockRing(o: Obj): void {
+  ctx.strokeStyle = 'rgba(220,38,38,0.55)';
+  ctx.lineWidth = 1.5 / cam.zoom;
+  ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
+  ctx.beginPath(); ctx.arc(o.x1, o.y1, prop(o, 'lock'), 0, TAU); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/** What shows of a selected object besides its outline (render/selection.ts). */
+export function drawObjSel(o: Obj): void {
+  if (OBJ_INFO[o.kind].cat === 'object') DRAW[o.kind as HazardKind].sel?.(o);
+}
 
 /** How big a pickup's picture shows inside its badge, in world units. */
 const ART_SIZE = 19;
@@ -263,39 +283,35 @@ export function drawPickup(o: Obj, t: number): void {
   ctx.restore();
 }
 
-function drawObj(o: Obj, t: number, ride: Ride | null): void {
-  if (OBJ_INFO[o.kind].cat === 'object') DRAW[o.kind as HazardKind].draw(o, t, ride);
+function drawObj(o: Obj, t: number, ride: Ride | null, ms: number): void {
+  if (OBJ_INFO[o.kind].cat === 'object') DRAW[o.kind as HazardKind].draw(o, t, ride, ms);
   else drawPickup(o, t);
 }
 
 /** Every object near the view, at τ, that's in play. Balls our own ride popped, and pickups we took, are left out. */
-export function drawObjects(t: number, ride: Ride | null): void {
+export function drawObjects(t: number, ride: Ride | null, ms: number): void {
   if (!objs.size) return;
   for (const o of objs.values()) {
     if (!objOn(o.kind) || (o.kind === 'mine' && !pickupThere(o))) continue;
     if (OBJ_INFO[o.kind].cat !== 'object') { if (visible(o, 30) && pickupThere(o)) drawPickup(o, t); continue; }
-    const d = DRAW[o.kind as HazardKind], r = d.r(o);
-    if (r !== Infinity && !visible(o, r)) continue;
-    if (heldStill(o)) atRest(o); else d.draw(o, t, ride);
+    const d = DRAW[o.kind as HazardKind];
+    if (!d.far && !visible(o, objExt(o))) continue;
+    if (d.rest && heldStill(o)) d.rest(o); else d.draw(o, t, ride, ms);
   }
 }
 
-/**
- * A pendulum or swing being edited with the select tool stays still at rest,
- * so turning it or changing its swing shows exactly where it points.
- */
-const heldStill = (o: Obj): boolean =>
-  (o.kind === 'pend' || o.kind === 'swing') && sel.objs.has(o.id) && editor.tool === 'select' && rules.select && !rideRunning();
+/** Being edited with the select tool (not while riding): kinds that have a rest drawing hold still. */
+const heldStill = (o: Obj): boolean => sel.objs.has(o.id) && editor.tool === 'select' && rules.select && !rideRunning();
 
 /** A pendulum or swing at rest, with how far it swings marked. */
-function atRest(o: Obj): void {
+function swungRest(o: Obj): void {
   const L = pendLen(o), amp = propRad(o, 'amp'), mid = Math.PI / 2 + propRad(o, 'rot');
   ctx.strokeStyle = '#a1a1aa';
   ctx.lineWidth = 1.5 / cam.zoom;
   ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
   ctx.beginPath(); ctx.arc(o.x1, o.y1, L, mid - amp, mid + amp); ctx.stroke();
   ctx.setLineDash([]);
-  DRAW[o.kind as HazardKind].draw(o, 0, null);
+  DRAW[o.kind as HazardKind].draw(o, 0, null, NaN);
 }
 
 /**
@@ -306,11 +322,13 @@ function atRest(o: Obj): void {
  */
 export function drawObjGhost(o: Obj, t: number): void {
   ctx.globalAlpha = 0.5;
-  if (o.kind === 'pend' || o.kind === 'swing') atRest(o);
+  const d = OBJ_INFO[o.kind].cat === 'object' ? DRAW[o.kind as HazardKind] : null;
+  if (d?.rest) d.rest(o);
   else if (o.kind === 'plat') {
     platform(o, 0);
     ctx.globalAlpha = 0.25;
     slab({ x: o.x2, y: o.y2 }, platW(o), tiltOf(o));
-  } else drawObj(o, t, null);
+  } else drawObj(o, t, null, NaN);
+  d?.sel?.(o);
   ctx.globalAlpha = 1;
 }

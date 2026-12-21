@@ -72,6 +72,11 @@ export const GRIP = 0.0015;
  * of sliding out from under you. Off while you hold the gas.
  */
 export const GRIP_PULL = 220;
+/**
+ * On a conveyor belt, the pull to its speed is at least this share of the
+ * belt's speed per second: a fast belt takes you along within ~0.3 s.
+ */
+export const BELT_GRIP = 3.5;
 /** Trap lines give way this long after a ride first touches them, seconds. */
 export const TRAP_DELAY = 0.5;
 /** ...and are back this long after giving way, seconds (for everyone: traps are shared). */

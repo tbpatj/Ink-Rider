@@ -16,7 +16,7 @@ import { coarsePointer } from '../dom';
 import { queueObjEdit } from '../net/objEdits';
 import { cam, toScreen, toWorld } from '../render/camera';
 import { room } from '../state';
-import { addObj, clampDrag, OBJ_INFO, objs, objVersion, pendLen, ropeDir, wheelDir, type Obj } from '../track/objects';
+import { addObj, clampDrag, knobOf, OBJ_INFO, objs, objVersion, pendLen, ropeDir, wheelDir, type Obj } from '../track/objects';
 import { prop, PROPS, propRad, sameProps, sanitizeProps, type ObjProps, type PropValue } from '../track/objProps';
 import { closestOnSeg, near, segs, segVersion, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
@@ -264,7 +264,7 @@ const KNOB_ARM = 1.8;
  * Where the knob points from a, beyond its angle setting: a slab's knob at its
  * left end (π), a gate's up its axis (−π/2), a rope's along it (π/2).
  */
-const knobBase = (o: Obj): number => (OBJ_INFO[o.kind].knob === 'tilt' ? Math.PI : OBJ_INFO[o.kind].hangs ? Math.PI / 2 : -Math.PI / 2);
+const knobBase = (o: Obj): number => (knobOf(o) === 'tilt' ? Math.PI : OBJ_INFO[o.kind].hangs ? Math.PI / 2 : -Math.PI / 2);
 
 /** Does this kind have an end handle (a second point that isn't a hanging rope's)? */
 const hasEnd = (o: Obj): boolean => OBJ_INFO[o.kind].maxDrag > 0 && !OBJ_INFO[o.kind].hangs;
@@ -273,7 +273,7 @@ const hasEnd = (o: Obj): boolean => OBJ_INFO[o.kind].maxDrag > 0 && !OBJ_INFO[o.
 export function handlesOf(o: Obj): Partial<Record<Handle, Vec>> {
   const arm = ARM_PX / cam.zoom, out: Partial<Record<Handle, Vec>> = { move: { x: o.x1, y: o.y1 }, x: { x: o.x1 + arm, y: o.y1 }, y: { x: o.x1, y: o.y1 - arm } };
   if (hasEnd(o)) out.end = { x: o.x2, y: o.y2 };
-  const key = OBJ_INFO[o.kind].knob;
+  const key = knobOf(o);
   if (key) {
     // Further out than the arrows, so it stays clear of them at any angle.
     const a = propRad(o, key) + knobBase(o);
@@ -316,7 +316,7 @@ export function moveHandle(w: Vec, shift: boolean): void {
     case 'knob': {
       // Its angle from the anchor, less where the knob sits at 0, snapped. A slab
       // looks the same turned half round, so its tilt folds into ±90: the knob works from either end.
-      const key = OBJ_INFO[o.kind].knob;
+      const key = knobOf(o);
       if (!key) break;
       const snap = shift ? 15 : 5, def = PROPS[o.kind].find((p) => p.key === key);
       let a = (Math.atan2(w.y - o.y1, w.x - o.x1) - knobBase(o)) * DEG;

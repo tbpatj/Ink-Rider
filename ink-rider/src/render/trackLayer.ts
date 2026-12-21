@@ -1,7 +1,7 @@
 // The world behind the riders: dot grid, flags, the track, and the preview
 // of the line being drawn.
 import { ctx } from '../dom';
-import { canReplace, clearClip, clearSpots, editor, lineTypeNow, objBlocked, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
+import { canReplace, clearClip, clearSpots, editor, lineTypeNow, objBlocked, objFirstNow, objFrom, REPLACE_REACH, replaceable } from '../editor/editor';
 import { drawObjGhost } from './objects';
 import { rules } from '../mode/rules';
 import { game } from '../game/ride';
@@ -145,7 +145,7 @@ function lineMarks(s: Seg, t: LineTypeId): void {
 /** The straight line being drawn, and the snap ring. */
 export function drawPreview(t: number): void {
   const { stroke, pointer, tool } = editor;
-  if ((rules.place || (tool === 'object' && rules.draw && rules.objects)) && (editor.objDrag || pointer.inside)) objPreview(t);
+  if ((rules.place || (tool === 'object' && rules.draw && rules.objects)) && (editor.objDrag || pointer.inside || objFirstNow())) objPreview(t);
   if (stroke?.straight) {
     ctx.strokeStyle = LINE_TYPES[lineTypeNow()].color;
     ctx.globalAlpha = 0.6;
@@ -200,8 +200,9 @@ function replacePreview(x: number, y: number): void {
  * pressed) its default shape under the pointer. Red ring where it can't go.
  */
 function objPreview(t: number): void {
-  const d = editor.objDrag, p = { x: editor.pointer.wx, y: editor.pointer.wy };
-  const at = d ? d.a : p, o = objFrom(at, d ? d.b : p);
+  const d = editor.objDrag, p = { x: editor.pointer.wx, y: editor.pointer.wy }, first = objFirstNow();
+  // A two-tap object with its first point down: from there to the pointer, as it would go.
+  const at = first ?? (d ? d.a : p), o = objFrom(at, d ? d.b : p, !!first);
   drawObjGhost(o, t);
   if (objBlocked(o)) {
     // Under the press (for a hanging object, its end rather than its pivot).

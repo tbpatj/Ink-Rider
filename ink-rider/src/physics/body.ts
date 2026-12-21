@@ -3,7 +3,7 @@ import { segDist2, segSegDist2, type Vec } from '../util/math';
 import { rideType } from '../track/content';
 import { closestOnSeg, near, type Seg } from '../track/track';
 import {
-  AIR, BOOST, BOUNCE, BOUNCY, DT, G, GRIP, GRIP_PULL, HILL_ASSIST, HILL_ASSIST_MAX, HILL_TOUCH_T, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
+  AIR, BOOST, BOUNCE, BOUNCY, DT, G, BELT_GRIP, GRIP, GRIP_PULL, HILL_ASSIST, HILL_ASSIST_MAX, HILL_TOUCH_T, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
   STICK_REACH, TRAP_DELAY,
 } from './constants';
 import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
@@ -28,7 +28,14 @@ export interface Contact {
   crush: boolean;
   /** Touched only plain track: no special line, nothing moving or solid besides. */
   plain: boolean;
+  /** Touched a moving belt (a conveyor): it grips harder than a platform. */
+  belt: boolean;
+  /** Touched a line or a hard mover (not only soft ones, a bumper): what a head touching counts as a crash. */
+  hard: boolean;
 }
+
+/** A mover's flags. */
+export const KILL = 1, BOUNCES = 2, SOFT = 4, /** Its motion (vx1..vy2) was given, not worked out from where it was. */ GIVEN = 8;
 
 /** A mover's shape. */
 export const SEG = 0, BALL = 1, DISC = 2;
@@ -49,21 +56,75 @@ export interface Mover {
   y2: number;
   /** Half the segment's thickness, or the ball's or disc's radius. */
   th: number;
-  /** How far it moved this step (a disc: its centre stays put). */
-  vx: number;
-  vy: number;
+  /**
+   * How far each end moved this step (a ball or a disc: end 1, its centre).
+   * A point on a segment moves by the blend of the two at its place along it,
+   * which is exact for anything rigid, sliding and turning at once (a seesaw).
+   */
+  vx1: number;
+  vy1: number;
+  vx2: number;
+  vy2: number;
   /** A disc: its turn now, how far it turns per step (radians), and its notches (how many, their radius). */
   ang: number;
   spin: number;
   notches: number;
   notchR: number;
-  kill: boolean;
-  bouncy: boolean;
-  /** A tennis ball's tag: it pops on hitting us (onPop). -1 for anything else. */
+  /** A segment's surface running from a to b, px per step, the part itself still (a conveyor). Never crushes. */
+  belt: number;
+  /** KILL, BOUNCES, SOFT, GIVEN. */
+  flags: number;
+  /** Something that wants to know we touched it (a tennis ball pops): onTouch gets it. -1 for nothing. */
   tag: number;
 }
 
-export const movers = { list: [] as Mover[], n: 0, onPop: (_tag: number): void => {} };
+/** A blank mover, for the lists to reuse. */
+export const blankMover = (): Mover => ({
+  shape: SEG, x1: 0, y1: 0, x2: 0, y2: 0, th: 0, vx1: 0, vy1: 0, vx2: 0, vy2: 0, ang: 0, spin: 0, notches: 0, notchR: 0, belt: 0, flags: 0, tag: -1,
+});
+
+/** Does it move (not counting a belt's surface or a disc's spin)? */
+const moving = (m: Mover): boolean => m.vx1 !== 0 || m.vy1 !== 0 || m.vx2 !== 0 || m.vy2 !== 0;
+
+/** onTouch(tag, nx, ny): our ride touched a tagged mover, the way out of it (nx, ny). May come several times a step. */
+export const movers = { list: [] as Mover[], n: 0, onTouch: (_tag: number, _nx: number, _ny: number): void => {} };
+
+/** A field's shapes. */
+export const CIRCLE = 0, BOX = 1;
+
+/**
+ * A region that changes the forces on the points inside it (a zero-G bubble,
+ * a wind tunnel): not solid. Filled by game/hazards.ts like the movers.
+ */
+export interface Field {
+  shape: typeof CIRCLE | typeof BOX;
+  /** Its centre. */
+  cx: number;
+  cy: number;
+  /** Circle: its radius in hl. Box: its axis (unit), half its length along it (hl) and half its width across (hw). */
+  ux: number;
+  uy: number;
+  hl: number;
+  hw: number;
+  /** Share of gravity inside (1: as usual, 0: none, -1: reversed). Overlapping fields multiply. */
+  g: number;
+  /** Air moving along the axis at this speed, px/s, and how fast points are dragged to it, per second (0: no wind). */
+  wind: number;
+  drag: number;
+  /** How far in from its edge it fades in, px: no hard step at the boundary. */
+  feather: number;
+}
+
+export const fields = { list: [] as Field[], n: 0 };
+
+/** How much of a field acts at (x, y): 0 outside, 1 well inside. */
+export function fieldWeight(f: Field, x: number, y: number): number {
+  const dx = x - f.cx, dy = y - f.cy;
+  let d: number;
+  if (f.shape === CIRCLE) d = f.hl - Math.hypot(dx, dy);
+  else d = Math.min(f.hl - Math.abs(dx * f.ux + dy * f.uy), f.hw - Math.abs(dx * -f.uy + dy * f.ux));
+  return d <= 0 ? 0 : d >= f.feather ? 1 : d / f.feather;
+}
 
 export interface BodyPoint {
   i: number;
@@ -138,6 +199,12 @@ export interface Ride {
   gScale: number;
   /** Extra share of speed lost per step, in the air too (frozen). */
   damp: number;
+  /**
+   * Share of gravity on the ride as a whole this step: gScale times the
+   * fields it's in (zero-G bubbles), weighted by mass. What hover pads,
+   * hill power and a jump off nothing take as gravity here.
+   */
+  gHere: number;
   // What the last step found, for jumping:
   /** Ride time of the last step with a wheel, runner or hover pad on something. */
   groundT: number;
@@ -237,8 +304,16 @@ export function createRide(v: VehicleId, at: SpawnAt, paused: boolean, crashes: 
   const push = mass / (def.drive === 'both' ? 2 : 1);
   return {
     v, def, pts, sticks, push, mass, dir: 1, gx, gy, crashed: false, paused, lost: false, t: 0, crashes,
-    gScale: 1, damp: 0, groundT: -1, gnx: -dx, gny: -dy, crashT: 0,
+    gScale: 1, damp: 0, gHere: 1, groundT: -1, gnx: -dx, gny: -dy, crashT: 0,
   };
+}
+
+/** Lift a ride clear of the lines it overlaps (somewhere it was put: a teleporter's exit), against gravity, up to 80 px, keeping its motion. */
+export function liftClear(b: Ride): void {
+  const gl = Math.hypot(b.gx, b.gy) || 1, dx = b.gx / gl, dy = b.gy / gl;
+  for (let lift = 0; lift < 80 && b.pts.some(touchesLine); lift += 2) for (const p of b.pts) {
+    p.x -= dx * 2; p.y -= dy * 2; p.ox -= dx * 2; p.oy -= dy * 2;
+  }
 }
 
 /** Speed along honey after a step on it: always a little slower, much slower above HONEY_TOP. */
@@ -259,7 +334,7 @@ function relax(a: BodyPoint, b: BodyPoint, len: number, k: number): void {
  * and what kinds of line it touched, or null.
  */
 /** A spinning disc with notches: how far p is outside it (signed: inside is negative), and the way out. */
-function discDist(m: Mover, x: number, y: number): { d: number; ux: number; uy: number } {
+export function discDist(m: Mover, x: number, y: number): { d: number; ux: number; uy: number } {
   const cx = x - m.x1, cy = y - m.y1, cl = Math.hypot(cx, cy) || 1e-6;
   let d = cl - m.th, ux = cx / cl, uy = cy / cl;
   // Cut out the notches: inside one is outside the disc, by how far in it is.
@@ -273,7 +348,7 @@ function discDist(m: Mover, x: number, y: number): { d: number; ux: number; uy: 
 
 function collide(p: BodyPoint, last: boolean): Contact | null {
   let nx = 0, ny = 0, hit = false, bx = 0, by = 0, bouncy = false, grav = false, honey = false;
-  let mx = 0, my = 0, deep = 0, kill = false, onLine = false, crush = false, special = false;
+  let mx = 0, my = 0, deep = 0, kill = false, onLine = false, crush = false, special = false, belt = false, hard = false;
   near(p.x, p.y, p.r, (s) => {
     const type = rideType(s.type);
     if (type === 's' || crumbled(s)) return;
@@ -305,38 +380,48 @@ function collide(p: BodyPoint, last: boolean): Contact | null {
       // The surface there moves round the hub: ω × r.
       const sx = p.x - ux * p.r - m.x1, sy = p.y - uy * p.r - m.y1;
       if (depth > deep) { deep = depth; mx = -sy * m.spin; my = sx * m.spin; }
+      hard = true;
       if (last && onLine && depth > p.r * 0.6) crush = true; // crushed against a line
       continue;
     }
-    let qx = m.x1, qy = m.y1;
+    let qx = m.x1, qy = m.y1, u = 0, ex = 0, ey = 0, el = 0;
     if (m.shape === SEG) {
-      const ex = m.x2 - m.x1, ey = m.y2 - m.y1, l2 = ex * ex + ey * ey;
-      let t = l2 ? ((p.x - m.x1) * ex + (p.y - m.y1) * ey) / l2 : 0;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      qx = m.x1 + ex * t; qy = m.y1 + ey * t;
+      ex = m.x2 - m.x1; ey = m.y2 - m.y1;
+      const l2 = ex * ex + ey * ey;
+      el = Math.sqrt(l2);
+      u = l2 ? ((p.x - m.x1) * ex + (p.y - m.y1) * ey) / l2 : 0;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      qx = m.x1 + ex * u; qy = m.y1 + ey * u;
     }
     const R = p.r + m.th;
     let dx = p.x - qx, dy = p.y - qy;
     const d2 = dx * dx + dy * dy;
     if (d2 >= R * R) continue;
+    // How far the mover's surface moved here this step: the blend of its ends' motion.
+    const vx = m.vx1 + (m.vx2 - m.vx1) * u, vy = m.vy1 + (m.vy2 - m.vy1) * u;
     let d = Math.sqrt(d2);
     if (d < 1e-6) { // dead centre: back out the way it came, relative to the mover
-      dx = p.ox - (qx - m.vx); dy = p.oy - (qy - m.vy); d = Math.hypot(dx, dy);
+      dx = p.ox - (qx - vx); dy = p.oy - (qy - vy); d = Math.hypot(dx, dy);
       if (d < 1e-6) { dx = 0; dy = -1; d = 1; }
     }
     const ux = dx / d, uy = dy / d, depth = R - Math.min(d, R);
     p.x += ux * depth; p.y += uy * depth;
     nx += ux; ny += uy; hit = true; special = true;
-    if (depth > deep) { deep = depth; mx = m.vx; my = m.vy; }
-    if (m.kill) kill = true;
-    if (m.bouncy) bouncy = true;
-    if (m.tag >= 0) movers.onPop(m.tag);
-    // Crushed: still deep in something moving after the last pass, against a line.
-    if (last && onLine && depth > p.r * 0.6 && (m.vx || m.vy)) crush = true;
+    if (depth > deep) {
+      deep = depth; mx = vx; my = vy;
+      if (m.belt && el > 0) { mx += (ex / el) * m.belt; my += (ey / el) * m.belt; }
+      belt = m.belt !== 0;
+    }
+    if (m.flags & KILL) kill = true;
+    if (m.flags & BOUNCES) bouncy = true;
+    if (!(m.flags & SOFT)) hard = true;
+    if (m.tag >= 0) movers.onTouch(m.tag, ux, uy);
+    // Crushed: still deep in something moving after the last pass, against a line (a belt's surface doesn't count).
+    if (last && onLine && depth > p.r * 0.6 && moving(m)) crush = true;
   }
   if (!hit) return null;
   const l = Math.hypot(nx, ny) || 1;
-  return { x: nx / l, y: ny / l, bx, by, bouncy, grav, honey, mx, my, kill, crush, plain: onLine && !special };
+  return { x: nx / l, y: ny / l, bx, by, bouncy, grav, honey, mx, my, kill, crush, plain: onLine && !special, belt, hard: hard || onLine };
 }
 
 /**
@@ -499,7 +584,7 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
   const h = b.def.hover;
   if (!h) return;
   const pads = b.pts.filter((p) => p.kind === 'hover');
-  const load = (b.mass * G * b.gScale) / pads.length;
+  const load = (b.mass * G * Math.max(0, b.gHere)) / pads.length;
   let held = false, sx = 0, sy = 0;
   for (const p of pads) {
     let best: Seg | null = null, bx = 0, by = 0, bd = h.height * h.height;
@@ -537,11 +622,22 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
     // Hill power, as for wheels: push against part of the slope's pull the way it faces,
     // only with every pad over ground (nosed into a wall, it would push up it).
     const allHeld = pads.every((p) => b.t - p.touchT <= HILL_TOUCH_T);
-    const pull = !allHeld ? 0 : slopePull(b.gx * b.gScale * dt2, b.gy * b.gScale * dt2, fx, fy) * (b.def.hillAssist ?? HILL_ASSIST);
+    const pull = !allHeld ? 0 : slopePull(b.gx * b.gHere * dt2, b.gy * b.gHere * dt2, fx, fy) * (b.def.hillAssist ?? HILL_ASSIST);
     dv = Math.min(b.def.topSpeed * DT - v, b.def.accel * dt2 + pull);
   }
   if (keys.brake) dv = -Math.sign(v) * Math.min(Math.abs(v), b.def.brake * dt2);
   for (const p of b.pts) { p.x += fx * dv; p.y += fy * dv; }
+}
+
+/** Share of gravity the fields leave on the ride as a whole, weighted by mass. */
+function fieldGravity(b: Ride): number {
+  let s = 0, m = 0;
+  for (const p of b.pts) {
+    let g = 1;
+    for (let i = 0; i < fields.n; i++) { const f = fields.list[i]; if (f.g !== 1) { const w = fieldWeight(f, p.x, p.y); if (w) g *= 1 - w * (1 - f.g); } }
+    s += g / p.im; m += 1 / p.im;
+  }
+  return m ? s / m : 1;
 }
 
 /**
@@ -551,14 +647,30 @@ function hover(b: Ride, keys: Readonly<Controls>, dt2: number): void {
 export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: HitWhy) => void): void {
   const dt2 = DT * DT, cap = MAX_V * DT, keep = AIR * (1 - b.damp);
   const keys = hasControls(b.def) ? held : NO_KEYS;
-  const gx = b.gx * b.gScale * dt2, gy = b.gy * b.gScale * dt2;
+  const fieldsOn = fields.n > 0;
+  b.gHere = fieldsOn ? b.gScale * fieldGravity(b) : b.gScale;
+  const gx = b.gx * b.gHere * dt2, gy = b.gy * b.gHere * dt2;
+  const gx1 = b.gx * b.gScale * dt2, gy1 = b.gy * b.gScale * dt2;
   settle(b);
   for (const p of b.pts) {
     let vx = (p.x - p.ox) * keep, vy = (p.y - p.oy) * keep;
     const sp = Math.hypot(vx, vy);
     if (sp > cap) { vx *= cap / sp; vy *= cap / sp; }
     p.ox = p.x; p.oy = p.y;
-    p.x += vx + gx; p.y += vy + gy;
+    if (fieldsOn) {
+      // Each point its own gravity and wind: a vehicle half in a bubble is pulled by half.
+      let g = 1;
+      for (let i = 0; i < fields.n; i++) {
+        const f = fields.list[i], w = fieldWeight(f, p.x, p.y);
+        if (!w) continue;
+        if (f.g !== 1) g *= 1 - w * (1 - f.g);
+        if (f.wind) {
+          const along = vx * f.ux + vy * f.uy, dv = (f.wind * DT - along) * perStep(f.drag) * w;
+          vx += f.ux * dv; vy += f.uy * dv;
+        }
+      }
+      p.x += vx + gx1 * g; p.y += vy + gy1 * g;
+    } else { p.x += vx + gx; p.y += vy + gy; }
     p.vx = vx; p.vy = vy; // before collisions, for bouncy lines
     p.cn = null;
     p.foot = null;
@@ -594,7 +706,7 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     if (!b.crashed) {
       if (c.crush) onHit(b, 'crush');
       else if (c.kill) onHit(b, 'kill');
-      else if (p.kind === 'head' && b.def.crash) onHit(b, 'head');
+      else if (p.kind === 'head' && b.def.crash && c.hard) onHit(b, 'head');
     }
     if (!b.crashed && (p.kind === 'wheel' || p.kind === 'skid')) {
       gnx += nx; gny += ny; grounded = true;
@@ -617,7 +729,8 @@ export function step(b: Ride, held: Readonly<Controls>, onHit: (b: Ride, why: Hi
     if (c.mx || c.my) {
       // A moving platform takes you along at rest; your own momentum mostly
       // carries on. Not on the gas: then the pull would fight you driving on or off.
-      const pull = keys.gas && !b.crashed ? 0 : GRIP_PULL * dt2;
+      // A belt grips harder, in step with its speed, so a fast one takes you along as soon as you land.
+      const pull = keys.gas && !b.crashed ? 0 : c.belt ? Math.max(GRIP_PULL * dt2, Math.hypot(c.mx, c.my) * BELT_GRIP * DT) : GRIP_PULL * dt2;
       vt = Math.abs(vt) <= pull ? 0 : (vt - Math.sign(vt) * pull) * (1 - GRIP);
     }
     if (wheel) {
@@ -690,7 +803,7 @@ export function jump(b: Ride, speed: number, grounded: boolean): void {
   let nx = b.gnx, ny = b.gny;
   if (!grounded) {
     const gl = Math.hypot(b.gx, b.gy);
-    if (b.gScale && gl) { nx = -b.gx / gl; ny = -b.gy / gl; }
+    if (Math.abs(b.gHere) > 0.05 && gl) { const k = Math.sign(b.gHere); nx = (-b.gx / gl) * k; ny = (-b.gy / gl) * k; }
     else {
       // Wheels to head (or the truck's roof): the vehicle's up.
       const [R, F] = b.pts, c = centre(b.pts), mx = (R.x + F.x) / 2, my = (R.y + F.y) / 2, l = Math.hypot(c.x - mx, c.y - my) || 1;

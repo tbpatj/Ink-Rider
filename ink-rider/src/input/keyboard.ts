@@ -12,7 +12,7 @@ import { toast } from '../ui/toast';
 import { closeMenus, MENUS } from '../ui/rideUi';
 import { clearSelection, deleteSelection, selCount } from '../editor/select';
 import { nextLineType, setLineType, setTool } from '../ui/toolbar';
-import { editor } from '../editor/editor';
+import { dropObjFirst, editor } from '../editor/editor';
 
 const KEYMAP: Record<string, HoldKey> = {
   ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake',
@@ -34,7 +34,8 @@ function onKeyDown(e: KeyboardEvent): void {
     // A menu or card first; with none open, the selection.
     const open = MENUS.some((id) => !$(id).hidden) || CARDS.some((id) => !$(id).hidden);
     closeMenus(); for (const id of CARDS) $(id).hidden = true;
-    if (!open) clearSelection();
+    if (!open && editor.objFirst) dropObjFirst();
+    else if (!open) clearSelection();
     return;
   }
   if (typing(e) || !room.code || CARDS.some((id) => !$(id).hidden)) return;

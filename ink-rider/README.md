@@ -14,7 +14,10 @@ button above the lean buttons) hops; P pauses.
 
 Objects go on the track with the object tool: spikes, moving and swinging
 platforms, gates, pendulums, ball and homing-missile launchers, a ferris
-wheel, a notched slot wheel and mines. Collectables (taco: no crashing for a
+wheel, a notched slot wheel and mines, and gadgets: zero-gravity bubbles,
+wind tunnels, bumpers, conveyor belts, teleporters (two taps: in, then out),
+seesaws, launch pads (springs or catapults) and cannons (ride in, then jump
+or tap to fire). Collectables (taco: no crashing for a
 while; coin: a bonus point in versus; zero-G; reversed controls) work when
 ridden through. Usable items (bomb, laser, zero-G blast, freeze, boost, super
 jump) are picked up and used with E, a click or a tap. The host can switch

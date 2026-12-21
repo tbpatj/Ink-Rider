@@ -23,7 +23,7 @@ import { cam, screenToWorldDelta, toScreen, view } from '../render/camera';
 import { flags } from '../track/flags';
 import { LINE_TYPES, TYPE_ORDER } from '../track/lineTypes';
 import { OBJ_INFO, OBJ_KINDS, objs, objVersion, type Obj, type ObjKind } from '../track/objects';
-import { cleanNum, PROPS, type PropDef, type PropValue } from '../track/objProps';
+import { cleanNum, PROPS, whenHolds, type PropDef, type PropValue } from '../track/objProps';
 import { segVersion } from '../track/track';
 import { objIconHtml, setIcon } from './icons';
 
@@ -200,8 +200,8 @@ function propFields(kind: ObjKind, ids: string[]): HTMLElement[] {
   for (const d of PROPS[kind]) {
     const t = propTarget(ids, d.key), row = field(d, t);
     if (d.when) {
-      const on = propTarget(ids, d.when);
-      const grey = (): void => { const off = on.get().v === false; row.classList.toggle('off', off); for (const i of row.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')) i.disabled = off; };
+      const key = d.when.split('=')[0], on = propTarget(ids, key);
+      const grey = (): void => { const v = on.get(), off = !v.mixed && !whenHolds(d, () => v.v); row.classList.toggle('off', off); for (const i of row.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')) i.disabled = off; };
       refreshers.push(grey);
       grey();
     }

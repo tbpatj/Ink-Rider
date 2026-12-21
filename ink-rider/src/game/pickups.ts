@@ -17,11 +17,11 @@ import { rules } from '../mode/rules';
 import { flags } from '../track/flags';
 import { claim, isFree } from '../net/claims';
 import { nameOf } from '../state';
-import { rideTouches, type Ride } from '../physics/body';
+import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
-import { MINE_R, OBJ_INFO, objs, pickupOf, type Obj } from '../track/objects';
+import { pickupOf, type Obj } from '../track/objects';
 import { prop } from '../track/objProps';
-import { COLLECTS, ITEMS, PICKUP_R, type CollectId, type ItemId } from '../track/pickups';
+import { COLLECTS, ITEMS, type CollectId, type ItemId } from '../track/pickups';
 import { toast } from '../ui/toast';
 import { addBlast } from './blasts';
 import { pickupKey } from './claims';
@@ -70,7 +70,8 @@ const COLLECT: Record<CollectId, (b: Ride, o: Obj) => (() => void) | null> = {
   coin: (_b, o) => (rules.coins === 'collect' && rules.onCoin ? rules.onCoin(o.id) : null),
 };
 
-function take(b: Ride, o: Obj): void {
+/** Ride through a pickup: take it. */
+export function take(b: Ride, o: Obj): void {
   const p = pickupOf(o.kind);
   if (!p) return;
   const key = pickupKey(o);
@@ -91,28 +92,8 @@ function take(b: Ride, o: Obj): void {
 }
 
 /** A mine went off under us: gone for everyone (they see the blast), and it throws us. */
-function mineGoesOff(o: Obj, b: Ride): void {
+export function mineGoesOff(o: Obj, b: Ride): void {
   if (!claim(pickupKey(o))) return; // already gone
   addBlast(o.x1, o.y1, 70);
   hurt(b, { crash: true, from: { x: o.x1, y: o.y1 }, power: MINE_POWER * prop(o, 'power'), lift: TOUCH_LIFT });
-}
-
-/** Each physics step, after the physics: what our ride touched. */
-export function checkTouches(b: Ride): void {
-  if (!objs.size || b.crashed) return;
-  const [p0] = b.pts;
-  for (const o of objs.values()) {
-    const cat = OBJ_INFO[o.kind].cat;
-    if (cat === 'object' && o.kind !== 'mine') continue;
-    // Nothing on a ride can reach further than this from its first point.
-    if ((o.x1 - p0.x) ** 2 + (o.y1 - p0.y) ** 2 > 150 * 150) continue;
-    const r = o.kind === 'mine' ? MINE_R : PICKUP_R;
-    if (!rideTouches(b, r, o.x1, o.y1)) continue;
-    if (o.kind === 'mine') {
-      if (!pickupThere(o)) continue;
-      mineGoesOff(o, b);
-      return; // one bang a step is plenty
-    }
-    if (pickupThere(o)) take(b, o);
-  }
 }

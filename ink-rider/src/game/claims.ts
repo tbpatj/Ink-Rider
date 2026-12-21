@@ -15,6 +15,8 @@
 // how long it lasts from its own key.
 //   t:<seg>      a trap line, first touched         gives way TRAP_DELAY later, back TRAP_BACK after that
 //   b:<obj>:<ms> a launcher's ball, by its launch time in ms, popped   never (each ball flies once)
+//   l:<obj>@<ms> a launch pad (or a seesaw that flips when ridden),    back (at rest, armed) after its whole go,
+//                set off                                               the <ms> in its key
 import { menu } from '../mode/menu';
 import { race, raceHidden } from '../mode/race';
 import { vs, vsHidden } from '../mode/versus';
@@ -52,7 +54,16 @@ function ownRespawn(key: string): number | null | undefined {
 /** The object id in a p, c or m key (its respawn ending taken off). */
 const keyObj = (key: string): string => { const i = key.lastIndexOf('@'); return key.slice(2, i < 0 ? undefined : i); };
 /** Where a key's claim is kept: a p, c or m key without its respawn ending. */
-const slot = (key: string): string => (key[0] === 'p' || key[0] === 'c' || key[0] === 'm' ? key.slice(0, 2) + keyObj(key) : key);
+const slot = (key: string): string => (key[0] === 'p' || key[0] === 'c' || key[0] === 'm' || key[0] === 'l' ? key.slice(0, 2) + keyObj(key) : key);
+
+/** The longest a set-off gadget's go may say it lasts, ms. */
+const MAX_GO_MS = 20000;
+
+/** A launch pad's (or seesaw's) whole go, ms, from its key; 0 if it doesn't say. */
+function goMs(key: string): number {
+  const ms = Number(key.slice(key.lastIndexOf('@') + 1));
+  return Number.isFinite(ms) && ms > 0 ? Math.min(MAX_GO_MS, ms) : 0;
+}
 export const trapKey = (segId: string): string => `t:${segId}`;
 export const ballKey = (launcher: string, ms: number): string => `b:${launcher}:${ms}`;
 
@@ -67,6 +78,7 @@ function back(key: string): number {
     case 'p': return respawnMs(ownRespawn(key));
     case 'm': return racing() ? Infinity : respawnMs(ownRespawn(key));
     case 't': return (TRAP_DELAY + TRAP_BACK) * 1000;
+    case 'l': return goMs(key);
     default: return Infinity; // coins, balls
   }
 }
@@ -79,6 +91,7 @@ function dist2(key: string, x: number, y: number): number | null {
     return s ? segDist2(x, y, s.x1, s.y1, s.x2, s.y2) : null;
   }
   if (key[0] === 'b') return null; // a ball flies far from its launcher
+  if (key[0] !== 'p' && key[0] !== 'c' && key[0] !== 'm' && key[0] !== 'l') return null;
   const o = objs.get(keyObj(key));
   return o ? (o.x1 - x) ** 2 + (o.y1 - y) ** 2 : null;
 }

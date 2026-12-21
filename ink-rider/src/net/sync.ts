@@ -2,6 +2,7 @@
 // batches, our vehicle's pose and our cursor, all throttled.
 import { editor } from '../editor/editor';
 import { fxPoseBits } from '../game/effects';
+import { heldCannon, inCannon } from '../game/gadgets';
 import { game } from '../game/ride';
 import { room } from '../state';
 import { objs, objWire } from '../track/objects';
@@ -31,6 +32,8 @@ export interface PoseMessage extends GameMessage {
   q: number[];
   /** Effects on us (game/effects.ts FX bits), left out when none. */
   f?: number;
+  /** The cannon we're sitting in (its object id), left out when none: others draw our head in its mouth. */
+  n?: string;
 }
 
 /**
@@ -95,9 +98,10 @@ export function flush(): void {
 function poseMsg(): PoseMessage | null {
   const ride = game.ride;
   if (!ride) return null;
-  const f = fxPoseBits(ride);
+  const f = fxPoseBits(ride), n = inCannon(ride) ? heldCannon()?.id : undefined;
   return {
     ...(f ? { f } : {}),
+    ...(n ? { n } : {}),
     k: 'pose', v: ride.v, d: ride.dir, c: ride.crashed ? 1 : 0, z: ride.paused || ride.lost || game.finished ? 1 : 0,
     // The first point in world units, the rest relative to it: short numbers
     // however far out the track goes. No wheel angles: whoever draws us works
@@ -117,7 +121,7 @@ export function sendPose(to?: string): void {
  * after a crash, where the ragdoll keeps wobbling slightly for a few seconds.
  */
 function poseChanged(a: PoseMessage, b: PoseMessage | null): boolean {
-  if (!b || a.v !== b.v || a.d !== b.d || a.c !== b.c || a.z !== b.z || a.f !== b.f || a.q.length !== b.q.length) return true;
+  if (!b || a.v !== b.v || a.d !== b.d || a.c !== b.c || a.z !== b.z || a.f !== b.f || a.n !== b.n || a.q.length !== b.q.length) return true;
   const min = a.c ? 1 : 0.5;
   return a.q.some((v, i) => Math.abs(v - b.q[i]) >= min);
 }

@@ -24,7 +24,8 @@ export function onPose(from: string, d: Record<string, unknown>): void {
   if (q.length < 6 || q.length > 32 || q.length % 2 || !q.every(Number.isFinite)) return;
   const p = (q as number[]).map((v, i) => i < 2 ? v : v + q[i % 2]); // back to world units
   const g = peer.ghost || (peer.ghost = { snaps: [], ang: [] });
-  g.snaps.push({ t: performance.now(), v: d.v, dir: d.d === -1 ? -1 : 1, crashed: !!d.c, paused: !!d.z, p, fx: Number.isInteger(d.f) ? (d.f as number) & 255 : 0 });
+  g.snaps.push({ t: performance.now(), v: d.v, dir: d.d === -1 ? -1 : 1, crashed: !!d.c, paused: !!d.z, p, fx: Number.isInteger(d.f) ? (d.f as number) & 255 : 0,
+    cannon: typeof d.n === 'string' && d.n.length <= 64 ? d.n : undefined });
   if (g.snaps.length > 4) g.snaps.shift();
 }
 
@@ -59,6 +60,11 @@ export function riderAt(from: string): { x: number; y: number } | null {
   return p ? { x: p[0], y: p[1] } : null;
 }
 
+/** Faster than this between two poses (px/ms, a little over the physics' speed limit) is a jump, not a glide... */
+const JUMP_SPEED = 3;
+/** ...and so is anything this far (px) with poses close together in time. */
+const JUMP_MIN = 300;
+
 /** Another rider DELAY_MS in the past, between the two poses around then. */
 export function ghostPose(g: Ghost): DrawPose {
   const snaps = g.snaps, t = performance.now() - DELAY_MS;
@@ -66,7 +72,8 @@ export function ghostPose(g: Ghost): DrawPose {
   for (let i = snaps.length - 1; i > 0; i--) {
     if (snaps[i - 1].t <= t) { a = snaps[i - 1]; b = snaps[i]; k = Math.min(1, (t - a.t) / Math.max(1, b.t - a.t)); break; }
   }
-  if (a.p.length !== b.p.length || a.v !== b.v) { a = b; k = 0; }
+  // Not across a jump (a teleporter, a respawn): straight to the newer pose.
+  if (a.p.length !== b.p.length || a.v !== b.v || Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) > Math.max(JUMP_MIN, JUMP_SPEED * (b.t - a.t))) { a = b; k = 0; }
   const pts: PosePoint[] = [];
   const def = VEHICLES[b.v];
   for (let i = 0; i < b.p.length / 2; i++) {
@@ -74,5 +81,5 @@ export function ghostPose(g: Ghost): DrawPose {
     pts.push({ x: a.p[2 * i] + (b.p[2 * i] - a.p[2 * i]) * k, y: a.p[2 * i + 1] + (b.p[2 * i + 1] - a.p[2 * i + 1]) * k, kind, ang: 0 });
   }
   rollWheels(g, def, pts);
-  return { v: b.v, dir: b.dir, crashed: b.crashed, paused: b.paused, pts, fx: b.fx };
+  return { v: b.v, dir: b.dir, crashed: b.crashed, paused: b.paused, pts, fx: b.fx, cannon: b.cannon };
 }
