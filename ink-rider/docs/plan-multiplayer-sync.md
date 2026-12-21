@@ -85,8 +85,8 @@ n), `v<round>` (a versus race phase). Claims from another epoch are dropped,
 so a claim racing a reset can't leak into the next round, and a late joiner's
 snapshot lands on the right round.
 - The policy says which epoch we're in. `claims.ts` checks it each frame, and when
-  it changes it drops the old claims. A claim that holds "while racing" (a mine
-  gone for the match) is kept within a versus match.
+  it changes it drops the old claims. (Mines used to be kept across versus
+  rounds; since they reset each round, every round change drops everything.)
 - Full clears at mode boundaries (every client runs these): a new screen
   (`applyScreen`), a new versus match (applyVs's new-match branch, `stopVersus`),
   a new race (`resetRace`, `stopRace`).
@@ -187,8 +187,8 @@ took {e, l: [key, at, by, ...], s: 1}          the host's snapshot to a joiner
   `r<n>` for race n (round 0, every phase: load, race, results), `v` for versus.
   Versus round = `2·round` while drawing (`local`: test rides stay on your screen)
   and `2·round+1` from the race through results/final (so `scoreRound` still sees
-  the coins). Changing round drops the claims `keep` doesn't keep (mines gone
-  while racing survive the whole match); changing scope drops everything. A new
+  the coins). Changing round or scope drops every claim (mines come back each
+  round). A new
   versus match clears explicitly (applyVs's new-match branch, `stopVersus`), so
   the plain `v` scope is safe.
 - **Claims ahead of us are held, not dropped**: a `took` for a later round of our
@@ -205,7 +205,7 @@ took {e, l: [key, at, by, ...], s: 1}          the host's snapshot to a joiner
 
 ## Fixes from the code review
 
-- The host's list goes to a joiner while drawing too (mines gone this match).
+- The host's list goes to a joiner while drawing too (empty: drawing's claims are local).
 - Claims are flushed before `finish`/`out`, so a coin taken at the line isn't
   dropped as coming from a player who's done.
 - Claims from before joining a room are cleared on `welcome`.

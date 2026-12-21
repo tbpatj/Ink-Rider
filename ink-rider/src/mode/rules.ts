@@ -39,6 +39,8 @@ export interface Rules {
    * finish (versus drawing); null for no such zone. Erase and replace still work there.
    */
   keepClear: number | null;
+  /** The map's scenery lines are off limits: no replacing them, nothing snaps to them (versus). */
+  fixedMapScenery: boolean;
   /** The one object to put down now (a versus item), instead of drawing. */
   place: ObjKind | null;
   /** An object was put down (the versus item is used up). */
@@ -86,7 +88,7 @@ export interface Rules {
 }
 
 const FREE: Rules = {
-  draw: true, flags: true, lineTypes: true, forceType: null, objects: true, keepClear: null, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
+  draw: true, flags: true, lineTypes: true, forceType: null, objects: true, keepClear: null, fixedMapScenery: false, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
   onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null, respawn: undefined, crashBack: null,
 };
 

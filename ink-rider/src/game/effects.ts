@@ -25,7 +25,7 @@ export interface FxInfo {
 }
 
 export const FX: Record<FxId, FxInfo> = {
-  invincible: { name: 'Invincible', dur: 5, color: '#f59e0b', art: 'taco', bit: 1 },
+  invincible: { name: 'Invincible', dur: 10, color: '#f59e0b', art: 'taco', bit: 1 },
   zerog: { name: 'Zero-G', dur: 4, color: '#8b5cf6', art: 'zerog', bit: 2 },
   reverse: { name: 'Reversed', dur: 5, color: '#db2777', art: 'reverse', bit: 4 },
   frozen: { name: 'Frozen', dur: 2.2, color: '#0ea5e9', art: 'freeze', bit: 8 },

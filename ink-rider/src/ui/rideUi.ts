@@ -1,7 +1,7 @@
 // The ride bar (play/pause, onion skin, restart, vehicle), the ride stats,
 // the crash and finish banner, and the on-screen ride buttons for touch screens.
 import { $, coarsePointer } from '../dom';
-import { cycleVehicle, game, isOver, restart, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay, useHeldItem } from '../game/ride';
+import { cycleVehicle, game, isOver, restart, rideRunning, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay, useHeldItem } from '../game/ride';
 import { FX, fxLeft } from '../game/effects';
 import { hands } from '../game/pickups';
 import { ITEMS } from '../track/pickups';
@@ -55,7 +55,7 @@ export function updateRideUi(): void {
   const controls = hasControls(VEHICLES[game.vehicle]);
   $('rideInfo').hidden = !inRoom || !ride || (ride.paused && ride.t === 0);
   $('keysHelp').innerHTML = controls ? KEYS_HELP : SLED_HELP;
-  const ridingTouch = inRoom && !!playing && coarsePointer();
+  const ridingTouch = rideRunning() && coarsePointer();
   // Out of the round or finished in a race: nothing left to steer, and the buttons would cover the watch list.
   const raceOver = rules.ride === 'off' || (rules.ride === 'race' && (game.finished || !!ride?.lost));
   $('touch').hidden = !ridingTouch || raceOver;

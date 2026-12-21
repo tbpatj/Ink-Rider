@@ -48,8 +48,6 @@ export const claimRules = {
   believe: (_from: string, _key: string): boolean => true,
   /** Is what this claim is about over for good, so forgetting it changes nothing (a ball long landed)? */
   over: (_key: string, _c: Claim, _now: number): boolean => false,
-  /** Does this claim outlast a new round of the same scope? */
-  keep: (_key: string, _c: Claim): boolean => false,
   /** Someone else's claim now holds. `late`: from a newcomer's list, long done (no blast or toast). */
   took: (_key: string, _c: Claim, _late: boolean): void => {},
 };
@@ -192,17 +190,16 @@ export function tickClaims(): void {
 }
 
 /**
- * A new scope drops every claim; a new round of the same one keeps what
- * `keep` keeps. Then whatever was waiting for this epoch is applied.
+ * A new scope or round drops every claim: everything is back. Then whatever
+ * was waiting for this epoch is applied.
  */
 function syncEpoch(): void {
   const e = claimRules.epoch();
   if (e.scope === epoch.scope && e.round === epoch.round && e.local === epoch.local) return;
   flush(); // what was taken in the old one goes out as the old one's (or waits, tagged with it)
-  const sameScope = e.scope === epoch.scope;
   epoch = e;
-  for (const [k, c] of claims) if (!sameScope || !c.shared || !claimRules.keep(k, c)) claims.delete(k);
-  for (const k of undos.keys()) if (!claims.has(k)) undos.delete(k);
+  claims.clear();
+  undos.clear();
   const waiting = ahead;
   ahead = [];
   for (const a of waiting) onTookMsg(a.from, a.d, a.t);
@@ -239,8 +236,8 @@ export function onTookMsg(from: string, d: Record<string, unknown>, got = perfor
   const where = compareEpoch(d.e);
   if (where > 0 && ahead.length < 50 && performance.now() - got <= AHEAD_MS) ahead.push({ from, d, t: got });
   const list = d.l, whole = d.s === 1, now = sharedNow();
-  // While our claims are local (drawing), the host's list still counts: it's what lasts into the race (mines).
-  if (where !== 0 || (epoch.local && !whole)) return;
+  // While our claims are local (drawing), nobody else's count.
+  if (where !== 0 || epoch.local) return;
   if (whole && from !== room.host) return;
   const n = whole ? 3 : 2;
   for (let i = 0; i + n <= list.length && i < MAX_CLAIMS * n; i += n) {
