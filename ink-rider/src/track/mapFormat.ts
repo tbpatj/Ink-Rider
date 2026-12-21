@@ -29,6 +29,16 @@ export function exportMap(list: Iterable<Seg>, objects: Iterable<Obj> = []): str
   return JSON.stringify({ chunks: { 0: lines }, flags: flagsWire(), ...(objs.length ? { objs } : {}) });
 }
 
+/**
+ * New ids for a map's objects, the same for everyone it's loaded for: `tag~id`
+ * (an earlier load's tag taken off first). An edit still on its way for an
+ * object of the track before (same id, if the same map is loaded again) then
+ * finds nothing to change, instead of landing on the new one.
+ */
+export function freshObjIds(list: Obj[], tag: string): void {
+  for (const o of list) o.id = `${tag}~${o.id.replace(/^[^~]*~/, '')}`.slice(0, 80);
+}
+
 export interface ImportedMap {
   segs: Seg[];
   /** Objects, by `me` like the lines. */

@@ -42,6 +42,22 @@ export function paced(chunks: SegWire[][], make: (s: SegWire[], i: number) => Ga
   if (!to) sync.sendingUntil = Math.max(sync.sendingUntil, performance.now() + chunks.length * 100);
 }
 
+/**
+ * Objects on the wire, split into messages a receiver takes whole: at most 50
+ * each, and well under the server's 16 KB (settings make some objects longer).
+ */
+export function objBatches<T>(list: T[]): T[][] {
+  const out: T[][] = [];
+  let o: T[] = [], size = 0;
+  for (const w of list) {
+    const n = JSON.stringify(w).length + 1;
+    if (o.length && (o.length >= 50 || size + n > 10000)) { out.push(o); o = []; size = 0; }
+    o.push(w); size += n;
+  }
+  if (o.length) out.push(o);
+  return out;
+}
+
 /** Send the whole track (or the lines and objects `keep` lets through, by author), to one player or everyone. */
 export function sendState(to?: string, keep?: (s: { by: string }) => boolean): void {
   paced(chunked(keep ? [...segs.values()].filter(keep) : segs.values()), (s) => ({ k: 'state', s }), to);
@@ -54,17 +70,8 @@ export function sendState(to?: string, keep?: (s: { by: string }) => boolean): v
       if (keep && !keep(o)) continue;
       (byAuthor.get(o.by) ?? byAuthor.set(o.by, []).get(o.by)!).push(objWire(o));
     }
-    // At most 50 a message (what a receiver takes), and under the size limit: settings make some longer.
     const msgs: GameMessage[] = [];
-    for (const [by, list] of byAuthor) {
-      let o: unknown[] = [], size = 0;
-      for (const w of list) {
-        const n = JSON.stringify(w).length + 1;
-        if (o.length && (o.length >= 50 || size + n > 10000)) { msgs.push({ k: 'objs', by, o }); o = []; size = 0; }
-        o.push(w); size += n;
-      }
-      if (o.length) msgs.push({ k: 'objs', by, o });
-    }
+    for (const [by, list] of byAuthor) for (const o of objBatches(list)) msgs.push({ k: 'objs', by, o });
     msgs.forEach((m, i) => setTimeout(() => gameMsg(m, to), i * 50));
   }, after);
 }

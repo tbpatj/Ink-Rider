@@ -6,9 +6,11 @@
 //   p:<obj>      a collectable or a usable item     back after respawnMs()
 //   c:<obj>      a coin                             never, this round
 //   m:<obj>      a mine                             racing: never, this round; else respawnMs()
-// A pickup or mine with its own respawn setting carries it at the end of its
-// key: `p:<obj>@20` (back after 20 s, unless the mode says otherwise) or
-// `p:<obj>@x` (never). Changing the setting changes the key, so it shows again.
+// Each p, c and m key ends with its object's own respawn after its last '@':
+// `p:<obj>@` (the map's), `p:<obj>@20` (back after 20 s, unless the mode says
+// otherwise) or `p:<obj>@x` (never). Always there, so an '@' in an object's
+// id (a hand-made map's) can't be mistaken for it. Changing the setting
+// changes the key, so it shows again.
 //   t:<seg>      a trap line, first touched         gives way TRAP_DELAY later, back TRAP_BACK after that
 //   b:<obj>:<ms> a launcher's ball, by its launch time in ms, popped   never (each ball flies once)
 import { menu } from '../mode/menu';
@@ -26,15 +28,15 @@ import { segs } from '../track/track';
 import { addBlast } from './blasts';
 import { respawnMs } from './pickups';
 
-/** A pickup's or mine's own respawn, as its key's ending: '' for the map's. */
+/** A pickup's or mine's own respawn, as its key's ending after '@': '' for the map's. */
 function respawnTag(o: Obj): string {
   if (o.kind === 'c-coin') return '';
-  if (prop<boolean>(o, 'respawn') === false) return '@x';
+  if (prop<boolean>(o, 'respawn') === false) return 'x';
   const s = prop<number | null>(o, 'respawnS');
-  return s === null ? '' : `@${s}`;
+  return s === null ? '' : String(s);
 }
 
-export const pickupKey = (o: Obj): string => `${o.kind === 'mine' ? 'm' : o.kind === 'c-coin' ? 'c' : 'p'}:${o.id}${respawnTag(o)}`;
+export const pickupKey = (o: Obj): string => `${o.kind === 'mine' ? 'm' : o.kind === 'c-coin' ? 'c' : 'p'}:${o.id}@${respawnTag(o)}`;
 
 /** A key's own respawn: seconds, null for never, undefined for none (the map's). */
 function ownRespawn(key: string): number | null | undefined {
