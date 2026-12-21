@@ -17,7 +17,7 @@ import { queueObjEdit } from '../net/objEdits';
 import { cam, toScreen, toWorld } from '../render/camera';
 import { room } from '../state';
 import { addObj, clampDrag, OBJ_INFO, objs, objVersion, pendLen, tiltOf, wheelDir, type Obj } from '../track/objects';
-import { prop, PROPS, sameProps, sanitizeProps, type ObjProps } from '../track/objProps';
+import { prop, PROPS, sameProps, sanitizeProps, type ObjProps, type PropValue } from '../track/objProps';
 import { closestOnSeg, near, segs, segVersion, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
@@ -175,10 +175,16 @@ export function deleteSelection(): void {
 
 // ---- Editing
 
+/** A setting as it works now: a wheel with no direction set shows the way it turns (as it was dragged out). */
+export function propNow(o: Obj, key: string): PropValue | null {
+  if (key === 'dir' && !o.p?.dir) return wheelDir(o) === 1 ? 'cw' : 'ccw';
+  return prop<PropValue | null>(o, key);
+}
+
 /**
  * A wheel left to turn the way it was drawn would flip if an edit swung its
  * end past the hub: then the way it turned is written into its settings.
- * Any other edit leaves "as drawn" alone.
+ * Any other edit leaves it unset.
  */
 function pinDir(o: Obj, next: Obj, p: ObjProps | undefined): ObjProps | undefined {
   if ((o.kind !== 'ferris' && o.kind !== 'slot') || p?.dir) return p;

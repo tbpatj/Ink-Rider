@@ -43,7 +43,8 @@ const DEG = 180 / Math.PI;
 
 const speed = (max: number): PropDef => ({ key: 'speed', label: 'Speed', kind: 'num', min: 0.1, max, step: 0.05, unit: '×', log: true, def: 1, tip: 'How fast it moves, against the usual' });
 const tilt = (label = 'Tilt'): PropDef => ({ key: 'tilt', label, kind: 'angle', min: -60, max: 60, step: 1, unit: '°', def: 0, tip: 'Clockwise from level' });
-const dir: PropDef = { key: 'dir', label: 'Turns', kind: 'choice', def: 'auto', choices: [['auto', 'As drawn'], ['cw', 'Clockwise'], ['ccw', 'Anticlockwise']] };
+// Left out, a wheel turns the way it was dragged out (wheelDir): the panel shows that as the choice.
+const dir: PropDef = { key: 'dir', label: 'Turns', kind: 'choice', def: null, choices: [['cw', 'Clockwise'], ['ccw', 'Anticlockwise']] };
 const respawn: PropDef[] = [
   { key: 'respawn', label: 'Comes back', kind: 'bool', def: true, tip: 'Off: once taken, gone for good' },
   { key: 'respawnS', label: 'Back after', kind: 'num', min: 1, max: 600, step: 1, unit: 's', def: null, when: 'respawn', tip: 'Empty: the map\'s time' },

@@ -14,7 +14,7 @@
 import { $ } from '../dom';
 import { editor, eraseIds, retypeSegs } from '../editor/editor';
 import {
-  clearSelection, pruneSelection, sel, selCount, selectedObjs, selectedSegs, setProp, setSize, sizeOf, sizeRange,
+  clearSelection, propNow, pruneSelection, sel, selCount, selectedObjs, selectedSegs, setProp, setSize, sizeOf, sizeRange,
 } from '../editor/select';
 import { game } from '../game/ride';
 import { rules } from '../mode/rules';
@@ -23,7 +23,7 @@ import { cam, screenToWorldDelta, toScreen, view } from '../render/camera';
 import { flags } from '../track/flags';
 import { LINE_TYPES, TYPE_ORDER } from '../track/lineTypes';
 import { OBJ_INFO, OBJ_KINDS, objs, objVersion, type Obj, type ObjKind } from '../track/objects';
-import { cleanNum, prop, PROPS, type PropDef, type PropValue } from '../track/objProps';
+import { cleanNum, PROPS, type PropDef, type PropValue } from '../track/objProps';
 import { segVersion } from '../track/track';
 import { objIconHtml, setIcon } from './icons';
 
@@ -187,10 +187,10 @@ function propTarget(ids: string[], key: string): Target {
   const now = (): Obj[] => ids.map((id) => objs.get(id)).filter((o): o is Obj => !!o);
   return {
     get() {
-      const list = now(), v = list.length ? prop<PropValue | null>(list[0], key) : null;
-      return { v, mixed: list.some((o) => prop<PropValue | null>(o, key) !== v) };
+      const list = now(), v = list.length ? propNow(list[0], key) : null;
+      return { v, mixed: list.some((o) => propNow(o, key) !== v) };
     },
-    set(v) { for (const o of now()) if (prop<PropValue | null>(o, key) !== v) setProp(o, key, v); },
+    set(v) { for (const o of now()) if (propNow(o, key) !== v) setProp(o, key, v); },
   };
 }
 

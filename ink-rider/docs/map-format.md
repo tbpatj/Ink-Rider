@@ -131,7 +131,7 @@ plays out the same way for everyone. No motion is saved.
 | `amp` | degrees | `pend` 10–85, `swing` 10–80 | `pend` about 60, `swing` about 52 | How far it swings either side. |
 | `every` | seconds | `launch` 0.75–10, `missile` 1.5–15 | `launch` 2, `missile` 4 | Time between shots. A missile launcher fires two at a time. |
 | `v` | px/s | 200–1200 | 620 | Ball speed. |
-| `dir` | `"auto"`, `"cw"`, `"ccw"` | | `"auto"` | Which way a wheel turns. `auto` follows how it was drawn: b left of a turns anticlockwise; anywhere else (right of, above or below a) clockwise. |
+| `dir` | `"cw"`, `"ccw"` | | the way it was drawn | Which way a wheel turns. Left out, it follows how it was placed: b left of a turns anticlockwise; anywhere else (right of, above or below a) clockwise. |
 | `n` | count | 2–12, whole | 6 | Gondolas, capped at as many as fit round the rim. |
 | `dur` | seconds | 1–60 | as listed above | How long a collectable lasts. |
 | `power` | multiplier | 0.25–2.5 | 1 | How strong an item or mine is: a blast's push, how long freeze or zero-G lasts, how big a boost or jump. |
