@@ -3,7 +3,8 @@
 After joining a room everyone lands on a main menu the host drives (the
 others watch the host choose): **Versus** (draw with a little ink, then race,
 over several rounds), **Race** (everyone rides a big hand-made map, through
-every checkpoint to the finish; finishers watch the rest, then the results),
+every checkpoint to the finish, for 1 to 5 laps; finishers watch the rest,
+then the results),
 **Free draw** (a blank canvas) or **Load a map**.
 
 Draw a track together and ride it live on a bike, scooter, skateboard,

@@ -35,6 +35,7 @@ import { cam } from '../render/camera';
 import { nameOf, room } from '../state';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
+import { pickChoices } from '../util/opts';
 import { LINE_TYPES, type LineTypeId } from '../track/lineTypes';
 import { claims, clearClaims, flushClaims, heldClaim } from '../net/claims';
 import { addObj, OBJ_INFO, OBJ_KINDS, objs, removeObj, type Obj, type ObjKind } from '../track/objects';
@@ -221,17 +222,11 @@ export function sendVsTo(to: string): void {
   if (vs.on) gameMsg({ ...wire(), mt: mapTypesWire(), j: 1 }, to);
 }
 
-const num = (v: unknown, ok: readonly number[], d: number): number => (ok.includes(v as number) ? (v as number) : d);
-
 export function sanitizeOpts(o: unknown): VsOpts {
   const x = (o && typeof o === 'object' ? o : {}) as Partial<VsOpts>;
   return {
     map: builtinById(x.map) || x.map === CUSTOM_MAP || isMapId(x.map) ? (x.map as string) : DEFAULT_OPTS.map,
-    rounds: num(x.rounds, VS_CHOICES.rounds, DEFAULT_OPTS.rounds),
-    ink: num(x.ink, VS_CHOICES.ink, DEFAULT_OPTS.ink),
-    drawS: num(x.drawS, VS_CHOICES.drawS, DEFAULT_OPTS.drawS),
-    raceS: num(x.raceS, VS_CHOICES.raceS, DEFAULT_OPTS.raceS),
-    win: num(x.win, VS_CHOICES.win, DEFAULT_OPTS.win),
+    ...pickChoices(x, VS_CHOICES, DEFAULT_OPTS),
     ...sanitizeContent(x),
   };
 }

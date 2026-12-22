@@ -19,6 +19,7 @@ import { layout } from './layout';
 import { openMapDialog } from './mapDialog';
 import { renderPicker } from './picker';
 import { syncVsUi } from './versusUi';
+import { isChoiceKey } from '../util/opts';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -37,18 +38,36 @@ function mainMenu(): string {
     <p class="hint">Pick your vehicle in the box ${matchMedia('(max-width:720px), (max-height:500px)').matches ? 'below' : 'at the top right'} (or press V).</p>`;
 }
 
-/** The settings behind the cog: label, a line on what it does, how a value reads. */
-const SETTINGS: [Exclude<keyof typeof VS_CHOICES, 'rounds'>, string, string, (v: number) => string][] = [
+/** An option picked from a list: its key, label, a line on what it does, how a value reads. */
+type OptRow<K extends string> = [k: K, label: string, note: string, fmt: (v: number) => string];
+
+const mins = (s: number): string => `${s / 60} min`;
+
+/** Versus: the Rounds row under the maps. */
+const VS_ROUNDS: OptRow<'rounds'> = ['rounds', 'Rounds', 'At most; the match can end sooner', String];
+/** Versus: the settings behind the cog. */
+const SETTINGS: OptRow<Exclude<keyof typeof VS_CHOICES, 'rounds'>>[] = [
   ['win', 'Points to win', 'First to this many wins, even before the last round', String],
   ['ink', 'Ink per round', 'How much line each player can draw or erase', (v) => `${v}`],
   ['drawS', 'Drawing time', 'How long everyone has to draw', (v) => `${v}s`],
-  ['raceS', 'Race time limit', 'The round ends after this, finished or not', (v) => `${v / 60} min`],
+  ['raceS', 'Race time limit', 'The round ends after this, finished or not', mins],
+];
+/** Race: the rows under the maps. */
+const RACE_ROWS: OptRow<keyof typeof RACE_CHOICES>[] = [
+  ['laps', 'Laps', 'Every checkpoint, then the finish, each lap', String],
+  ['limitS', 'Time limit', 'The race ends after this, finished or not', mins],
 ];
 
-/** A row of choices, one picked: a segmented control. */
-const seg = (k: keyof typeof VS_CHOICES, fmt: (v: number) => string): string =>
-  `<div class="seg">${(VS_CHOICES[k] as readonly number[]).map((v) =>
-    `<button data-mid="opt:${k}:${v}" class="${menu.opts[k] === v ? 'on' : ''}">${fmt(v)}</button>`).join('')}</div>`;
+/**
+ * A label and a row of choices, one picked (a segmented control). Its
+ * buttons are `opt:k:v` (versus) or `ropt:k:v` (race); see act().
+ */
+function optRow<K extends string>(p: 'opt' | 'ropt', choices: Record<K, readonly number[]>, now: Record<K, number>, [k, label, note, fmt]: OptRow<K>, cls = ''): string {
+  const seg = choices[k].map((v) => `<button data-mid="${p}:${k}:${v}" class="${now[k] === v ? 'on' : ''}">${fmt(v)}</button>`).join('');
+  return `<div class="setRow${cls ? ` ${cls}` : ''}"><div class="setLabel"><b>${label}</b><small>${note}</small></div><div class="seg">${seg}</div></div>`;
+}
+const vsRow = <K extends keyof typeof VS_CHOICES>(r: OptRow<K>, cls = ''): string => optRow('opt', VS_CHOICES, menu.opts, r, cls);
+const raceRow = <K extends keyof typeof RACE_CHOICES>(r: OptRow<K>, cls = ''): string => optRow('ropt', RACE_CHOICES, menu.race, r, cls);
 
 /**
  * Usable items on or off, and the way into the grid: one row for versus
@@ -94,8 +113,7 @@ function contentGrid(c: ContentOpts, p: '' | 'r'): string {
 }
 
 function settingsPanel(): string {
-  const rows = SETTINGS.map(([k, label, note, fmt]) =>
-    `<div class="setRow"><div class="setLabel"><b>${label}</b><small>${note}</small></div>${seg(k, fmt)}</div>`).join('') + contentRow(menu.opts, '');
+  const rows = SETTINGS.map((r) => vsRow(r)).join('') + contentRow(menu.opts, '');
   return `<div class="vsSettings panel" role="dialog" aria-label="Versus settings">
       <div class="setHead"><b>Settings</b><button data-mid="settings" class="setClose" aria-label="Close settings">✕</button></div>
       ${rows}
@@ -164,14 +182,12 @@ function versusMaps(settingsOpen: boolean): string {
     <p>${isHost() ? 'Pick a map.' : `${hostName()} is picking a map…`}</p>
     <div class="maps files">${builtin}${tiles}${customTile('vcustom', o.map === CUSTOM_MAP)}</div>
     ${note}
-    <div class="setRow rounds"><div class="setLabel"><b>Rounds</b><small>At most; the match can end sooner</small></div>${seg('rounds', String)}</div>
-    <p class="summary">First to ${o.win} points · ${o.ink} ink a round · ${o.drawS}s to draw · ${o.raceS / 60} min races</p>
+    ${vsRow(VS_ROUNDS, 'rounds')}
+    <p class="summary">First to ${o.win} points · ${o.ink} ink a round · ${o.drawS}s to draw · ${mins(o.raceS)} races</p>
     ${warn}
     <div class="row"><button data-mid="back">Back</button>${o.map === CUSTOM_MAP ? '<button data-mid="openmap">Load a map file</button>' : ''}<button data-mid="start" class="on"${check.ok ? '' : ' disabled'}>Start</button></div>
     ${settingsOpen ? settingsPanel() : ''}`;
 }
-
-const mins = (s: number): string => `${s / 60} min`;
 
 function raceMaps(): string {
   const o = menu.race, n = segs.size;
@@ -181,18 +197,15 @@ function raceMaps(): string {
     : st && 'error' in st ? `<p class="warn">${esc(st.error)}.</p>` : '';
   const canStart = o.map === CUSTOM_MAP ? n > 0 : !!o.map && !(st && 'error' in st);
   return `<h2>Race</h2>
-    <p>${isHost() ? 'Pick a map. Everyone rides it at once, through every checkpoint to the finish.' : `${hostName()} is picking a map…`}</p>
+    <p>${isHost() ? 'Pick a map. Everyone rides it at once: every checkpoint, then the finish, for each lap.' : `${hostName()} is picking a map…`}</p>
     <div class="maps files">${tiles}${customTile('rcustom', o.map === CUSTOM_MAP)}</div>
     ${note}
-    <div class="setRow rounds"><div class="setLabel"><b>Time limit</b><small>The race ends after this, finished or not</small></div>${segRace()}</div>
+    ${RACE_ROWS.map((r) => raceRow(r, 'rounds')).join('')}
+    <p class="summary">${o.laps} lap${o.laps === 1 ? '' : 's'} · ${mins(o.limitS)} limit</p>
     ${contentRow(o, 'r')}
     ${warn}
     <div class="row"><button data-mid="back">Back</button>${o.map === CUSTOM_MAP ? '<button data-mid="openmap">Load a map file</button>' : ''}<button data-mid="rstart" class="on"${canStart ? '' : ' disabled'}>Start</button></div>`;
 }
-
-const segRace = (): string =>
-  `<div class="seg">${RACE_CHOICES.limitS.map((v) =>
-    `<button data-mid="ropt:limitS:${v}" class="${menu.race.limitS === v ? 'on' : ''}">${mins(v)}</button>`).join('')}</div>`;
 
 function loadMap(): string {
   return isHost()
@@ -268,7 +281,7 @@ function act(mid: string): void {
   else if (a === 'rmap') setRaceOpt('map', b);
   // The custom tile: race the track the room has, or load one if there is none.
   else if (a === 'rcustom') { if (segs.size) setRaceOpt('map', CUSTOM_MAP); else openMapDialog(); }
-  else if (a === 'ropt' && b === 'limitS') setRaceOpt('limitS', Number(c));
+  else if (a === 'ropt' && isChoiceKey(RACE_CHOICES, b)) setRaceOpt(b, Number(c));
   else if (a === 'rstart') chooseRaceStart();
   else if (a === 'load') go('load-map');
   else if (a === 'settings') go(menu.screen === 'versus:settings' ? 'versus:maps' : 'versus:settings');
@@ -278,7 +291,7 @@ function act(mid: string): void {
   else if (a === 'vcustom') { if (segs.size) setOpt('map', CUSTOM_MAP); else openMapDialog(); }
   else if (a === 'openmap') openMapDialog();
   else if (a === 'map') setOpt('map', b);
-  else if (a === 'opt' && (b === 'rounds' || b === 'ink' || b === 'drawS' || b === 'raceS' || b === 'win')) setOpt(b, Number(c));
+  else if (a === 'opt' && isChoiceKey(VS_CHOICES, b)) setOpt(b, Number(c));
 }
 
 export function initMenuUi(): void {

@@ -64,10 +64,22 @@ export interface Rules {
   onFinish: ((ride: Ride) => void) | null;
   /** Fell out of bounds (versus: out of the round; race: back to the last checkpoint). */
   onLost: (() => void) | null;
-  /** Does crossing the finish count now? Null: always (race mode asks for every checkpoint first). */
-  canFinish: (() => boolean) | null;
+  /**
+   * Rode onto the finish line: 'stop' finishes the ride (onFinish), 'go-on'
+   * rides on (another lap), 'not-yet' rides on too (not every checkpoint yet).
+   * With a hook the line counts once per crossing: it re-arms when the rider
+   * has left it (or, after 'not-yet', passes a checkpoint), and a spawn on the
+   * line starts it disarmed. Null: every step in reach finishes (free draw, versus).
+   */
+  onFinishLine: (() => 'stop' | 'go-on' | 'not-yet') | null;
   /** Passed a checkpoint (its id), each time. */
   onCheckpoint: ((id: string) => void) | null;
+  /**
+   * The checkpoints passed, when the mode keeps them (race: per lap, kept
+   * through respawns); null for the ride's own (game.reached). Read to skip
+   * passed ones and to draw them filled.
+   */
+  passed: (() => ReadonlySet<string>) | null;
   /** The ink ran out. */
   onInkOut: (() => void) | null;
   /** The crash/lost/finish banner text, instead of the usual. */
@@ -91,7 +103,7 @@ export interface Rules {
 
 const FREE: Rules = {
   draw: true, flags: true, lineTypes: true, forceType: null, objects: true, select: true, keepClear: null, fixedMapScenery: false, place: null, onPlace: null, ride: 'free', ink: null, killY: null, raceStart: null, clock: null,
-  onFinish: null, onLost: null, canFinish: null, onCheckpoint: null, onInkOut: null, banner: null, coins: 'show', onCoin: null, respawn: undefined, crashBack: null,
+  onFinish: null, onLost: null, onFinishLine: null, onCheckpoint: null, passed: null, onInkOut: null, banner: null, coins: 'show', onCoin: null, respawn: undefined, crashBack: null,
 };
 
 export const rules: Rules = { ...FREE };

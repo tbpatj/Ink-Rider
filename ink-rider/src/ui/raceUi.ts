@@ -6,8 +6,8 @@ import { go, menu } from '../mode/menu';
 import { segs } from '../track/track';
 import { renderMenu } from './menuUi';
 import {
-  amDone, checkpointCount, clock, cycleFollow, endRace, giveUp, inRace, myPlace, ordinal, race, raceEvents, raceLeft, raceMapName,
-  raceSpectating, raceStandings, raceWatchable, racers, startRace,
+  amDone, checkpointCount, clock, cycleFollow, endRace, giveUp, inRace, myPlace, ordinal, progressOf, race, raceEvents, raceLeft,
+  raceSpectating, raceStandings, raceTitle, raceWatchable, racers, splitProgress, startRace,
 } from '../mode/race';
 import { isHost } from '../mode/versus';
 import { nameOf, room } from '../state';
@@ -25,6 +25,17 @@ const you = (id: string): string => (id === room.me ? ' <small class="you">you</
 
 let cardKey = '';
 
+/**
+ * How far round a rider is: the lap (only with laps) and the checkpoints of
+ * it (only with checkpoints), e.g. "lap 2/3 · 1/4", or '' with neither.
+ * `cpWord` names the checkpoints part ("1/4 checkpoints").
+ */
+function progressText(id: string, cpWord = ''): string {
+  if (race.cpN < 0) return ''; // nobody we've heard from has the map: no telling
+  const n = checkpointCount(), laps = race.opts.laps, { lap, cp } = splitProgress(progressOf(id));
+  return [laps > 1 ? `lap ${lap}/${laps}` : '', n ? `${cp}/${n}${cpWord}` : ''].filter(Boolean).join(' · ');
+}
+
 /** Waiting for everyone's map. */
 function loadingCard(): string {
   const rows = racers().map((id) => {
@@ -32,19 +43,20 @@ function loadingCard(): string {
     return `<li>${dot(id)}<b>${esc(nameOf(id))}</b>${you(id)}<span class="${ok ? 'ok' : 'wait'}">${ok ? 'ready' : 'loading…'}</span></li>`;
   }).join('');
   const mine = race.load === 'failed' ? `<p class="err">${esc(race.loadErr)}. You'll watch this race.</p>` : '';
-  return `<div class="sKicker">Race</div><h2>${esc(raceMapName())}</h2>
+  return `<div class="sKicker">Race</div><h2>${esc(raceTitle())}</h2>
     <p class="muted">Loading the map… the race starts when everyone has it.</p>
     <ul class="rLoad">${rows}</ul>${mine}`;
 }
 
 /** The standings: finishers by time, then the rest by checkpoints. */
 function resultsCard(): string {
-  const order = raceStandings(), n = checkpointCount(), best = order.length ? race.done.get(order[0]) : undefined;
+  const order = raceStandings(), best = order.length ? race.done.get(order[0]) : undefined;
   const winner = typeof best === 'number' ? order[0] : null;
   const rows = order.map((id, i) => {
     const t = race.done.get(id), fin = typeof t === 'number';
     const v = vehicleOf(id);
-    const what = fin ? `<b class="rT">${clock(t)}</b>` : `<span class="rDnf">${t === null ? 'gave up' : 'DNF'}${n ? ` · ${race.cps.get(id) || 0}/${n} checkpoints` : ''}</span>`;
+    const how = progressText(id, ' checkpoints');
+    const what = fin ? `<b class="rT">${clock(t)}</b>` : `<span class="rDnf">${t === null ? 'gave up' : 'DNF'}${how ? ` · ${how}` : ''}</span>`;
     const behind = fin && typeof best === 'number' && i > 0 ? `<small class="rGap">+${(t - best).toFixed(1)} s</small>` : '';
     return `<div class="rRow${id === room.me ? ' me' : ''}${fin ? '' : ' dnf'}" style="--c:${colorOf(id)}">
       <span class="rPlace p${fin ? i + 1 : 0}">${fin ? i + 1 : '–'}</span>
@@ -56,7 +68,7 @@ function resultsCard(): string {
   const foot = isHost()
     ? '<div class="row"><button id="raceMenu">Main menu</button><button id="raceMaps">Change map</button><button id="raceAgain" class="on">Race again</button></div>'
     : '<p class="wait">Waiting for the host…</p>';
-  return `<div class="sKicker">Race results · ${esc(raceMapName())}</div>${head}<div class="rRows">${rows || '<p class="muted">Nobody raced.</p>'}</div>${foot}`;
+  return `<div class="sKicker">Race results · ${esc(raceTitle())}</div>${head}<div class="rRows">${rows || '<p class="muted">Nobody raced.</p>'}</div>${foot}`;
 }
 
 function renderCard(): void {
@@ -64,7 +76,7 @@ function renderCard(): void {
   const show = race.on && (race.phase === 'load' || race.phase === 'results');
   $('raceCard').hidden = !show;
   if (!show) { cardKey = ''; return; }
-  const key = `${race.n}|${race.phase}|${room.host}|${[...race.loaded].join()}|${race.load}|${[...race.done].join()}|${[...race.cps].join()}|${racers().join()}`;
+  const key = `${race.n}|${race.phase}|${room.host}|${[...race.loaded].join()}|${race.load}|${[...race.done].join()}|${[...race.progress].join()}|${racers().join()}`;
   if (key === cardKey) return;
   cardKey = key;
   card.innerHTML = race.phase === 'load' ? loadingCard() : resultsCard();
@@ -84,12 +96,13 @@ function renderWatch(): void {
   $('raceWatch').hidden = !show;
   if (!show) { watchKey = ''; return; }
   const list = raceWatchable(), id = race.follow;
-  const key = `${list.join()}|${id}|${id ? race.cps.get(id) || 0 : ''}`;
+  const key = `${list.join()}|${id}|${id ? progressOf(id) : ''}`;
   if (key === watchKey) return;
   watchKey = key;
-  const n = checkpointCount();
+  const laps = race.opts.laps > 1, n = checkpointCount();
+  const how = id ? (laps ? progressText(id) : n ? `checkpoint ${progressText(id)}` : '') || 'riding' : '';
   $('raceWatchWho').innerHTML = id && list.includes(id)
-    ? `${dot(id)}<b>${esc(nameOf(id))}</b><small>${n ? `checkpoint ${race.cps.get(id) || 0}/${n}` : 'riding'} · ${list.indexOf(id) + 1} of ${list.length}</small>`
+    ? `${dot(id)}<b>${esc(nameOf(id))}</b><small>${how} · ${list.indexOf(id) + 1} of ${list.length}</small>`
     : '<b>Nobody left riding</b><small>Waiting for the results…</small>';
   for (const b of ['raceWatchPrev', 'raceWatchNext']) $<HTMLButtonElement>(b).disabled = list.length < 2;
 }
@@ -109,13 +122,15 @@ export function syncRaceUi(): void {
   }
   const now = performance.now(), ph = race.phase, live = ph === 'race' && now >= race.go;
   const label = ph === 'load' ? 'Loading' : ph === 'results' ? 'Results' : !live ? 'Get ready' : raceSpectating() ? (inRace() ? 'Done · watching' : 'Watching') : 'Racing';
-  setInfo($('raceInfo'), label, `${raceMapName()} · `);
+  setInfo($('raceInfo'), label, `${raceTitle()} · `);
   // While racing: your time; otherwise the time left.
   const t = live && inRace() && !amDone() ? (now - race.go) / 1000 : null;
   $('raceTime').textContent = ph === 'results' ? '' : t !== null ? clock(t) : `${mmss(Math.ceil(raceLeft()))}${live ? ' left' : ''}`;
-  const n = checkpointCount();
+  // Ours from the lap's own record (race.passed, cleared each lap), so it's right at once.
+  const n = checkpointCount(), laps = race.opts.laps;
+  const lapPart = laps > 1 ? `Lap ${splitProgress(progressOf(room.me as string)).lap}/${laps} · ` : '';
   $('raceCps').textContent = live && inRace() && !amDone()
-    ? `${n ? `${race.passed.size}/${n} ✓ · ` : ''}${ordinal(myPlace())}`
+    ? `${lapPart}${n ? `${race.passed.size}/${n} ✓ · ` : ''}${ordinal(myPlace())}`
     : '';
   $('raceCps').hidden = !$('raceCps').textContent;
   $('raceGiveUp').hidden = !(live && inRace() && !amDone());
