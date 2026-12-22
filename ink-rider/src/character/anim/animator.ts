@@ -20,6 +20,9 @@ const ROLL_R = 15;
 /** Steps a second, at most. */
 const CADENCE = 4.5;
 
+/** How far a whole cycle of the push goes, px. */
+const PUSH_STRIDE = 62;
+
 /** Distance over a whole cycle (two steps) at a speed. */
 export function stride(v: number): number {
   const s = v < 130 ? 46 + v * 0.13 : v < 360 ? 63 + (v - 130) * 0.313 : 135 + (v - 360) * 0.217;
@@ -124,7 +127,7 @@ export class Animator {
       for (const i of [CH.armN, CH.armF]) this.off[i] -= Math.round(this.off[i] / 360) * 360; // arms go the short way round
       this.offT = 0;
       // Up from the ground, down to it, or the body thrown right over is further to go.
-      this.offFor = Math.max(Math.min(0.16, Math.abs(this.off[CH.hip]) / 170), Math.min(0.16, Math.abs(this.off[CH.torso]) / 430), news === 'jump' || news === 'walljump' ? 0.06 : SETTLE[st]);
+      this.offFor = Math.max(Math.min(0.16, Math.abs(this.off[CH.hip]) / 170), Math.min(0.21, Math.abs(this.off[CH.torso]) / 430), news === 'jump' || news === 'walljump' ? 0.06 : SETTLE[st]);
     } else this.offT += dt;
     const left = 1 - clamp(this.offT / (this.offFor * 1.6), 0, 1), k = left * left * left;
     for (let i = 0; i < CLIP_N; i++) this.pose[i] = o[i] + this.off[i] * k + this.added[i];
@@ -191,7 +194,13 @@ export class Animator {
         if (sprint > 0) sample(CLIPS.sprint, this.phase, o, sprint);
         return bored ? 'fidget' : 'loco';
       }
-      case 'push': this.phase = (this.phase + dt * (1.5 + Math.max(0, look.up) / 250)) % 1; sample(CLIPS.push, this.phase, o); return st; // up a wall, it scrambles
+      case 'push': {
+        // Up a wall it scrambles; a block that moves is walked along, step by step; one that won't, strained at.
+        const go = clamp((v - 8) / 20, 0, 1);
+        this.phase = (this.phase + go * (on / PUSH_STRIDE) + (1 - go) * dt * (1.5 + Math.max(0, look.up) / 250)) % 1;
+        sample(CLIPS.push, this.phase, o);
+        return st;
+      }
       case 'air': {
         const u = look.up, rise = clamp((u - 60) / 380, 0, 1), fall = clamp((-u - 60) / 420, 0, 1), wild = clamp((-u - 950) / 200, 0, 1);
         const launch = clamp((u - 520) / 200, 0, 1);

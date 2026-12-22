@@ -15,7 +15,7 @@ button above the lean buttons) hops; P pauses.
 
 The runner builds up speed, runs up curves, walls and round loops, skids when
 turned, slides and rolls down slopes (hold down), jumps (hold for higher), jumps
-off walls, slides down them, and grabs and climbs edges. It works with every line
+off walls, slides down them, grabs and climbs edges, and pushes blocks. It works with every line
 type, object and item. To try it all out, `pnpm dev` and open `/?playground`:
 a course with a stretch for everything, slow motion and the numbers to tune;
 `/?playground=gallery` shows every animation frame by frame.
@@ -25,7 +25,8 @@ platforms, gates, pendulums, ball and homing-missile launchers, a ferris
 wheel, a notched slot wheel and mines, and gadgets: zero-gravity bubbles,
 wind tunnels, bumpers, conveyor belts, teleporters (two taps: in, then out),
 seesaws, launch pads (springs or catapults) and cannons (ride in, then jump
-or tap to fire). Collectables (taco: no crashing for a
+or tap to fire), and loose blocks of foam, wood, stone or iron to push, stack
+and climb. Collectables (taco: no crashing for a
 while; coin: a bonus point in versus; zero-G; reversed controls) work when
 ridden through. Usable items (bomb, laser, zero-G blast, freeze, boost, super
 jump) are picked up and used with E, a click or a tap. The host can switch
@@ -70,7 +71,7 @@ pnpm dev         # http://localhost:5173, with a local mock rooms server
 pnpm build       # typecheck, then build dist/index.html
 pnpm preview     # serve the built file (mock rooms server included)
 pnpm typecheck
-pnpm test        # the runner: how it moves, how it is animated
+pnpm test        # the runner: how it moves, how it is animated; the loose blocks
 ```
 
 `pnpm dev` and `pnpm preview` include `dev/mockRooms.ts`, a stand-in for the
@@ -139,6 +140,7 @@ src/mode/race.ts      race: loading the map, the race, spectating, results; the 
 src/maps/             the built-in versus map; library.ts lists and fetches map files from the resources
 src/game/ride.ts      the player's ride: spawn, play/pause/restart, jump, checkpoints, onion trail, fixed-step loop
 src/game/hazards.ts   objects' motion as physics movers, ball and missile paths
+src/game/blocks.ts    loose blocks in play and on everyone's screen (their physics: src/physics/blocks.ts)
 src/game/pickups.ts   collectables, held items, mines; effects.ts the effects on our ride; items.ts shots and bombs
 src/net/              socket + reconnect, server/room messages, sending, other players; claims.ts shared pickups, mines, traps, balls; objEdits.ts object edits
 src/game/claims.ts    what the claims mean: keys, how long each thing stays gone, rounds, whose claim to believe
@@ -151,7 +153,7 @@ src/styles/           CSS, split in its original cascade order
 dev/playground/       dev-only course and animation sheet for the runner; dev/test/ its tests (`pnpm test`)
 dev/mockRooms.ts      dev-only rooms server
 dev/resources.ts      dev-only stand-in for the /games page's resources; dev/mapThumbs.mjs draws map pictures
-docs/                 the map file format (map-format.md); design notes (the runner and its animation, the main menu and versus plan, the race plan, multiplayer sync, the select tool)
+docs/                 the map file format (map-format.md); design notes (the runner and its animation, loose blocks, the main menu and versus plan, the race plan, multiplayer sync, the select tool)
 ```
 
 Modules have no side effects on import; `main.ts` calls each `init*()` in

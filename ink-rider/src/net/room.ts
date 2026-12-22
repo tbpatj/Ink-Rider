@@ -23,14 +23,16 @@
 //   rcp    {n, c}                           race: I've passed c checkpoints
 //   took   {e, l:[key, at, ...]}            pickups, mines, trap lines, balls used up (net/claims.ts)
 //   obj / objs / oedit                     objects put down, passed on, moved or re-set (track/objects.ts, net/objEdits.ts)
+//   blk    {e, l:[id,x,y,a,vx,vy,w,...], t:[ms,...]} / {e, h:[ids]}  loose blocks the sender moved, or put back (game/blocks.ts)
 //   fire / hit / bomb / bboom               shots and bombs (game/items.ts)
-//   blast  {x, y, r}                        an explosion to show (a missile on me)
+//   blast  {x, y, r, p?}                    an explosion to show (a missile on me); p: only a puff
 import { editor } from '../editor/editor';
 import { arrive, becameHost, menu, onMenuMsg, sendMenu } from '../mode/menu';
 import { applyRace, onRaceLeave, onRacePlayerMsg, raceOwnsTrack, sendRaceTo } from '../mode/race';
 import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack, vs } from '../mode/versus';
 import { MAP_OWNER } from '../config';
 import { onBlastMsg } from '../game/blasts';
+import { onBlocksMsg, resendBlocks, sendBlocksTo } from '../game/blocks';
 import { onWeaponMsg } from '../game/items';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
@@ -140,7 +142,7 @@ export function onMessage(m: ServerMessage): void {
     }
     case 'throttled':
       sync.sendMs = Math.min(400, sync.sendMs * 2);
-      if (m.dropped) { resendClaims(); resendObjEdits(); } // a claim or an edit may have been one of them
+      if (m.dropped) { resendClaims(); resendObjEdits(); resendBlocks(); } // a claim, an edit or a block's resting place may have been one of them
       break;
   }
   renderHud();
@@ -188,7 +190,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'need':
       // The screen and match first: a `vs` for a new round rebuilds the track, so it must not land after it.
       // A built-in race map is fetched by each player, never sent (it is megabytes of lines).
-      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from, drawnOnly()); gameMsg(flagsMsg(), from); sendClaimsTo(from); }
+      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from, drawnOnly()); gameMsg(flagsMsg(), from); sendClaimsTo(from); sendBlocksTo(from); }
       break;
     case 'flags':
       applyFlags(d);
@@ -243,6 +245,9 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       break;
     case 'took':
       onTookMsg(from, d);
+      break;
+    case 'blk':
+      onBlocksMsg(from, d);
       break;
     case 'blast':
       onBlastMsg(d);

@@ -184,3 +184,34 @@ export function cannonAim(o: Obj, t: number): number {
 
 /** The cannon's mouth at aim angle a. */
 export const cannonMouth = (o: Obj, a: number): Vec => ({ x: o.x1 + Math.cos(a) * BARREL, y: o.y1 + Math.sin(a) * BARREL });
+
+// ---- Loose blocks (physics/blocks.ts): a and b are two opposite corners
+
+/** Thinner than this and it's made this thick, px. */
+export const BLOCK_MIN = 16;
+/** What they're made of: how heavy, for a square px. A 60 px crate weighs 36, the runner 70. */
+export const BLOCK_MATS = { foam: 0.0025, wood: 0.01, stone: 0.025, iron: 0.06 } as const;
+export type BlockMat = keyof typeof BLOCK_MATS;
+export const blockMat = (o: Obj): BlockMat => prop<string>(o, 'mat') as BlockMat;
+
+/** Where a block is put down: its middle, turn and size. One dragged flat stands on the lower corner. */
+export function blockBox(o: Obj): { x: number; y: number; a: number; w: number; h: number } {
+  const w = Math.max(BLOCK_MIN, Math.abs(o.x2 - o.x1)), h = Math.max(BLOCK_MIN, Math.abs(o.y2 - o.y1));
+  return { x: (o.x1 + o.x2) / 2, y: Math.max(o.y1, o.y2) - h / 2, a: propRad(o, 'tilt'), w, h };
+}
+export const blockMass = (o: Obj): number => { const b = blockBox(o); return b.w * b.h * BLOCK_MATS[blockMat(o)]; };
+
+/** Its four corners. */
+export function blockCorners(b: { x: number; y: number; a: number; w: number; h: number }): Vec[] {
+  const c = Math.cos(b.a), s = Math.sin(b.a);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: b.x + (i * b.w * c - j * b.h * s) / 2, y: b.y + (i * b.w * s + j * b.h * c) / 2 }));
+}
+
+/** Where each block has got to, if it has moved (game/blocks.ts), for picking one by where it's seen. */
+export const blockNow = { at: (_id: string): { x: number; y: number; a: number } | null => null };
+
+/** Squared distance from (x, y) to a block, where it is now. */
+export function blockDist2(o: Obj, x: number, y: number): number {
+  const b = { ...blockBox(o), ...blockNow.at(o.id) }, c = Math.cos(b.a), s = Math.sin(b.a), dx = x - b.x, dy = y - b.y;
+  return Math.max(0, Math.abs(dx * c + dy * s) - b.w / 2) ** 2 + Math.max(0, Math.abs(-dx * s + dy * c) - b.h / 2) ** 2;
+}

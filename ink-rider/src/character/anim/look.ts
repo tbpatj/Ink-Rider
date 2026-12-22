@@ -41,7 +41,7 @@ export function lookOf(b: Ride, o: Look): Look {
   o.hop = s.hop;
   o.frozen = b.damp > 0;
   o.st = s.mode === 'hang' ? 'hang' : s.mode === 'climb' ? 'climb'
-    : ground ? (s.roll ? 'roll' : s.slide ? 'slide' : s.want && s.gs * s.want < (o.st === 'skid' ? -20 : -120) ? 'skid' : s.crouch ? 'crouch' : s.want && Math.abs(s.gs) < 12 && s.pushT > 0.08 ? 'push' : 'loco')
+    : ground ? (s.roll ? 'roll' : s.slide ? 'slide' : s.want && s.gs * s.want < (o.st === 'skid' ? -20 : -120) ? 'skid' : s.crouch ? 'crouch' : s.want && Math.abs(s.gs) < 330 && s.pushT > 0.08 ? 'push' : 'loco')
     : Math.abs(b.gHere) < 0.15 ? 'swim' : s.sliding ? 'wall'
     // Still rising, pressed against a wall: it scrambles up it (not in the moment after a wall jump).
     : o.up > 0 && s.calm <= 0 && s.want === -s.wall && s.wallT === TUNE.wallCoyote ? 'push' : 'air';

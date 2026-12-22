@@ -87,7 +87,8 @@ Each object is an array:
   objects.
 
 Every object moves as a fixed function of the game clock, so the same map
-plays out the same way for everyone. No motion is saved.
+plays out the same way for everyone. No motion is saved. (Except a `block`,
+which moves by physics from where it's put down; that isn't saved either.)
 
 ### Hazards and moving parts
 
@@ -111,6 +112,7 @@ plays out the same way for everyone. No motion is saved.
 | `seesaw` | Seesaw with its pivot at a. | `mode`, `tilt`, `amp`, `period`, `flip`, `w` |
 | `pad` | Launch pad standing at a; a catapult's hinge is at a. | `mode`, `rot`, `stroke`, `hinge`, `tilt`, `swing`, `delay`, `v`, `w` |
 | `cannon` | Cannon at a, aiming towards b. | `v`, `auto`, `sweep`, `amp`, `period` |
+| `block` | Loose block: a box with opposite corners a and b, that falls, slides and can be pushed. | `mat`, `tilt` |
 
 ### Pickups (all placed at a)
 
@@ -150,7 +152,7 @@ plays out the same way for everyone. No motion is saved.
 
 ### Gadget settings
 
-The gadgets (`bubble` to `cannon`) reuse some key names with their own
+The gadgets (`bubble` to `block`) reuse some key names with their own
 ranges, so they are listed here by kind.
 
 | kind | key | type | range | default | meaning |
@@ -187,6 +189,8 @@ ranges, so they are listed here by kind.
 | `cannon` | `auto` | seconds | 0–10 | 0 | Fires by itself this long after a rider gets in; 0: only on a jump or tap. |
 | `cannon` | `sweep` | `true` / `false` | | `false` | Swings its aim to and fro about a→b. |
 | `cannon` | `amp`, `period` | degrees, seconds | 5–90, 1–10 | 35, 3 | `sweep` only: how far either side, and one whole swing. |
+| `block` | `mat` | `"foam"`, `"wood"`, `"stone"`, `"iron"` | | `"wood"` | What it's made of: with its size, how heavy it is. |
+| `block` | `tilt` | degrees | −90 to 90 | 0 | How it lies as it's put down, clockwise. |
 
 A launch pad and a seesaw in `touch` mode are set off by whoever rides onto
 them first, and everyone in the room sees the same throw: the moment is

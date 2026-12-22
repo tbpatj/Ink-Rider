@@ -36,7 +36,7 @@ export interface Contact {
 }
 
 /** A mover's flags. */
-export const KILL = 1, BOUNCES = 2, SOFT = 4, /** Its motion (vx1..vy2) was given, not worked out from where it was. */ GIVEN = 8, /** Flies at you (a wrecking ball, a tennis ball): any touch knocks someone on foot over. */ HITS = 16;
+export const KILL = 1, BOUNCES = 2, SOFT = 4, /** Its motion (vx1..vy2) was given, not worked out from where it was. */ GIVEN = 8, /** Flies at you (a wrecking ball, a tennis ball): any touch knocks someone on foot over. */ HITS = 16, /** A loose block's side: it gives way (movers.give). */ PUSH = 32;
 
 /** A mover's shape. */
 export const SEG = 0, BALL = 1, DISC = 2;
@@ -91,7 +91,13 @@ export const blankMover = (): Mover => ({
 const moving = (m: Mover): boolean => m.vx1 !== 0 || m.vy1 !== 0 || m.vx2 !== 0 || m.vy2 !== 0;
 
 /** onTouch(tag, nx, ny): our ride touched a tagged mover, the way out of it (nx, ny). May come several times a step. */
-export const movers = { list: [] as Mover[], n: 0, onTouch: (_tag: number, _nx: number, _ny: number): void => {} };
+export const movers = {
+  list: [] as Mover[], n: 0, onTouch: (_tag: number, _nx: number, _ny: number): void => {},
+  /** Something overlaps a PUSH mover: how much of `depth` the block took, px (physics/blocks.ts giveWay). */
+  give: (_m: Mover, _x: number, _y: number, _nx: number, _ny: number, _depth: number, _mass: number, _vn: number): number => 0,
+};
+/** What a ride weighs against a loose block, for each unit of its points' mass. */
+export const RIDE_UNIT = 50;
 
 /** A field's shapes. */
 export const CIRCLE = 0, BOX = 1;
@@ -408,13 +414,19 @@ function collide(p: BodyPoint, last: boolean): Contact | null {
     const d2 = dx * dx + dy * dy;
     if (d2 >= R * R) continue;
     // How far the mover's surface moved here this step: the blend of its ends' motion.
-    const vx = m.vx1 + (m.vx2 - m.vx1) * u, vy = m.vy1 + (m.vy2 - m.vy1) * u;
+    let vx = m.vx1 + (m.vx2 - m.vx1) * u, vy = m.vy1 + (m.vy2 - m.vy1) * u;
     let d = Math.sqrt(d2);
     if (d < 1e-6) { // dead centre: back out the way it came, relative to the mover
       dx = p.ox - (qx - vx); dy = p.oy - (qy - vy); d = Math.hypot(dx, dy);
       if (d < 1e-6) { dx = 0; dy = -1; d = 1; }
     }
-    const ux = dx / d, uy = dy / d, depth = R - Math.min(d, R);
+    const ux = dx / d, uy = dy / d, loose = (m.flags & PUSH) !== 0;
+    let depth = R - Math.min(d, R);
+    if (loose) {
+      // A loose block: both move out of it, each by the other's mass.
+      depth -= movers.give(m, qx + ux * m.th, qy + uy * m.th, ux, uy, depth, RIDE_UNIT / p.im, ((p.x - p.ox) * ux + (p.y - p.oy) * uy) / DT);
+      vx = m.vx1 + (m.vx2 - m.vx1) * u; vy = m.vy1 + (m.vy2 - m.vy1) * u;
+    }
     p.x += ux * depth; p.y += uy * depth;
     nx += ux; ny += uy; hit = true; special = true;
     if (depth > deep) {
@@ -427,7 +439,7 @@ function collide(p: BodyPoint, last: boolean): Contact | null {
     if (!(m.flags & SOFT)) hard = true;
     if (m.tag >= 0) movers.onTouch(m.tag, ux, uy);
     // Crushed: still deep in something moving after the last pass, against a line (a belt's surface doesn't count).
-    if (last && onLine && depth > p.r * 0.6 && moving(m)) crush = true;
+    if (last && onLine && depth > p.r * 0.6 && !loose && moving(m)) crush = true;
   }
   if (!hit) return null;
   const l = Math.hypot(nx, ny) || 1;

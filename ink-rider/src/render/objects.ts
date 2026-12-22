@@ -14,6 +14,7 @@ import {
 } from '../track/objects';
 import { prop, propRad } from '../track/objProps';
 import { COLLECTS, ITEMS, PICKUP_BADGE_R, PICKUP_BOB, type CollectId, type ItemId, type PickupId } from '../track/pickups';
+import { blockRest, drawBlock } from './blocks';
 import { drawGate } from './gate';
 import { drawBelt, drawBubble, drawBumper, drawCannon, drawPad, padSel, drawSeesaw, drawTele, drawWind, seesawRest, slab, teleLink } from './gadgets';
 import { ART_IDS, artSprite } from './pickupArt';
@@ -237,6 +238,7 @@ const DRAW: Record<HazardKind, Drawing> = {
   seesaw: { draw: (o, t, _r, ms) => drawSeesaw(o, t, ms), rest: seesawRest },
   pad: { draw: (o, _t, _r, ms) => drawPad(o, ms), sel: padSel },
   cannon: { draw: drawCannon },
+  block: { draw: drawBlock, far: true, rest: blockRest },
 };
 
 /** A missile launcher, selected: how near its missiles lock on. */

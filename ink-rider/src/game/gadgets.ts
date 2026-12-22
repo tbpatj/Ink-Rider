@@ -19,7 +19,7 @@ import {
 import { prop } from '../track/objProps';
 import { objs, type Obj } from '../track/objects';
 import { stepClock, stepTau } from './clock';
-import { addBlast } from './blasts';
+import { addPuff } from './blasts';
 import { ball, boxField, circleField, seg, tag, type PartsDef, type TagFn } from './parts';
 import type { Vec } from '../util/math';
 
@@ -136,8 +136,8 @@ export function teleTouch(b: Ride, o: Obj): boolean {
   settle(b);
   teleReady.set(o.id, b.t + prop(o, 'cd'));
   // Seen by everyone (the ride itself they see jump with our pose).
-  addBlast(from.x, from.y, PORTAL_R, true);
-  addBlast(to.x, to.y, PORTAL_R, true);
+  addPuff(from.x, from.y, PORTAL_R, true);
+  addPuff(to.x, to.y, PORTAL_R, true);
   gadgetHooks.moved(b);
   return true;
 }
@@ -233,7 +233,7 @@ function shoot(b: Ride, o: Obj, a: number): void {
   moveRide(b, out.x - c.x, out.y - c.y, false);
   settle(b);
   addVelocity(b, Math.cos(a) * prop(o, 'v'), Math.sin(a) * prop(o, 'v'));
-  addBlast(m.x, m.y, BARREL_HW + 10, true);
+  addPuff(m.x, m.y, BARREL_HW + 10, true);
   gadgetHooks.moved(b);
 }
 

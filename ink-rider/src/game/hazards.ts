@@ -31,8 +31,9 @@ import { claim, isFree } from '../net/claims';
 import { ballKey } from './claims';
 import { hurt } from './effects';
 import { sceneTau, stepClock, stepTau, syncClock } from './clock';
-import { ball, disc, emitAside, emitInto, emitted, fieldR, fieldsInto, given, resetTags, seg, slab, tag, touchesPart, type PartsDef, type TagFn } from './parts';
+import { ball, blank, disc, emitAside, emitInto, emitted, fieldR, fieldsInto, given, resetTags, seg, slab, tag, touchesPart, type PartsDef, type TagFn } from './parts';
 import { GADGET_PARTS } from './gadgets';
+import { blockParts, blocks, type Block } from '../physics/blocks';
 
 
 const solid = (s: Seg): boolean => rideType(s.type) !== 's';
@@ -417,6 +418,14 @@ const PARTS: Record<HazardKind, PartsDef> = {
   },
   slot: { moves: false, shots: true, parts: (o, t) => { disc(o.x1, o.y1, wheelR(o), wheelAngle(o, t), wheelSpin(o) * DT, SLOT_N, slotNotch(o)); } },
   mine: { moves: false, shots: false, parts: () => {} },
+  // A loose block: where the physics has it (game/blocks.ts), not a matter of τ.
+  block: {
+    moves: false, shots: false, far: true,
+    parts: (o, _t, _ms, live) => {
+      const b = blocks.get(o.id);
+      if (live && b && nearBox(b.x, b.y, b.x, b.y, Math.hypot(b.hw, b.hh))) blockParts(b, blank);
+    },
+  },
   ...GADGET_PARTS,
 };
 
@@ -426,7 +435,7 @@ const before: Mover[] = [];
 /** The fields of every object in play (they don't move): built again when objects or filters change. */
 let allFields: Field[] = [];
 let fieldObj = -1, fieldContent = -1;
-function objFields(): Field[] {
+export function objFields(): Field[] {
   if (fieldObj === objVersion && fieldContent === contentVersion) return allFields;
   fieldObj = objVersion; fieldContent = contentVersion;
   allFields = [];
@@ -488,6 +497,37 @@ export function prepareStep(b: Ride): void {
     const r = fieldR(f);
     if (nearBox(f.cx, f.cy, f.cx, f.cy, r)) fields.list[fields.n++] = f;
   }
+}
+
+const around: Mover[] = [], earlier: Mover[] = [];
+
+/**
+ * The other objects' parts near any of `list`, at the end of a step ending at
+ * τ = t (shared time ms), with how far they moved in it, for the loose
+ * blocks to meet: spikes hold them up, a wrecking ball knocks them away.
+ * Tennis balls and missiles don't touch them.
+ */
+export function partsRound(list: Block[], t: number, ms: number): { parts: Mover[]; n: number } {
+  let n = 0;
+  for (const o of objs.values()) {
+    if (OBJ_INFO[o.kind].cat !== 'object' || o.kind === 'block' || !objOn(o.kind)) continue;
+    const def = PARTS[o.kind as HazardKind], r = objExt(o);
+    if (!list.some((b) => (b.x - o.x1) ** 2 + (b.y - o.y1) ** 2 < (r + b.hw + b.hh + 20) ** 2)) continue;
+    const start = n;
+    emitInto(around, start);
+    def.parts(o, t, ms, null);
+    n = emitted();
+    for (let i = start; i < n; i++) { around[i].src = o.id; around[i].part = i - start; }
+    if (!def.moves) continue;
+    emitInto(earlier, 0);
+    def.parts(o, t - DT, ms - DT * 1000, null);
+    if (emitted() !== n - start) continue;
+    for (let i = start; i < n; i++) {
+      const m = around[i], q = earlier[i - start];
+      m.vx1 = m.x1 - q.x1; m.vy1 = m.y1 - q.y1; m.vx2 = m.x2 - q.x2; m.vy2 = m.y2 - q.y2;
+    }
+  }
+  return { parts: around, n };
 }
 
 /** Forget cached paths for objects that are gone (the lines' changes are caught by version). */
