@@ -191,6 +191,7 @@ function versusMaps(settingsOpen: boolean): string {
 
 function raceMaps(): string {
   const o = menu.race, n = segs.size;
+  const laps = o.map === CUSTOM_MAP && !flags.cps.length ? 1 : o.laps; // as raceLaps (mode/race.ts)
   const { tiles, note } = listedTiles('races', o.map, 'rmap');
   const st = o.map && o.map !== CUSTOM_MAP ? mapStatus('races', o.map) : null;
   const warn = o.map === CUSTOM_MAP && n > 0 && !flags.finish ? '<p class="warn">This track has no finish flag: the race ends on the time limit.</p>'
@@ -201,7 +202,7 @@ function raceMaps(): string {
     <div class="maps files">${tiles}${customTile('rcustom', o.map === CUSTOM_MAP)}</div>
     ${note}
     ${RACE_ROWS.map((r) => raceRow(r, 'rounds')).join('')}
-    <p class="summary">${o.laps} lap${o.laps === 1 ? '' : 's'} · ${mins(o.limitS)} limit</p>
+    <p class="summary">${laps} lap${laps === 1 ? '' : 's'}${laps < o.laps ? ' (more need checkpoints on the map)' : ''} · ${mins(o.limitS)} limit</p>
     ${contentRow(o, 'r')}
     ${warn}
     <div class="row"><button data-mid="back">Back</button>${o.map === CUSTOM_MAP ? '<button data-mid="openmap">Load a map file</button>' : ''}<button data-mid="rstart" class="on"${canStart ? '' : ' disabled'}>Start</button></div>`;

@@ -4,6 +4,7 @@ import type { DrawFrame } from '../physics/frame';
 import { RIDER, riderJoints, type Joints } from '../physics/rider';
 import { along, type Vec } from '../util/math';
 import { dot, INK, limb, PANTS, SHOE, SKIN } from './primitives';
+import { drawBareHead } from './runner';
 import type { DrawPose } from './vehicles';
 
 /** A head with a helmet over the top and back and a visor at the front. */
@@ -24,7 +25,7 @@ export function drawHead(h: Vec, color: string, up: Vec, fwd: Vec): void {
  * A person from joints: far leg and arm first, fainter, then torso, near leg
  * and arm, head.
  */
-function drawPerson(j: Joints & { H: Vec }, color: string, fwdHint: Vec): void {
+function drawPerson(j: Joints & { H: Vec }, color: string, fwdHint: Vec, bare = false): void {
   const leg = (hip: Vec, k: Vec, foot: Vec): void => {
     ctx.strokeStyle = PANTS; ctx.lineWidth = 4.5; limb(hip, k, foot);
     const l = Math.hypot(foot.x - k.x, foot.y - k.y) || 1, sx = (foot.x - k.x) / l, sy = (foot.y - k.y) / l;
@@ -44,7 +45,7 @@ function drawPerson(j: Joints & { H: Vec }, color: string, fwdHint: Vec): void {
   const ux = j.H.x - j.neck.x, uy = j.H.y - j.neck.y, l = Math.hypot(ux, uy) || 1, up = { x: ux / l, y: uy / l };
   let fwd = { x: -up.y, y: up.x };
   if (fwd.x * fwdHint.x + fwd.y * fwdHint.y < 0) fwd = { x: -fwd.x, y: -fwd.y };
-  drawHead(j.H, color, up, fwd);
+  if (bare) drawBareHead(j.H, color, up, fwd); else drawHead(j.H, color, up, fwd);
 }
 
 /** The rider on their vehicle (nothing once they have come off). */
@@ -55,8 +56,8 @@ export function drawRider(pose: DrawPose, g: DrawFrame, color: string): void {
   drawPerson({ ...riderJoints(g, H, rider(pose.pts, g)), H }, color, g.fwd);
 }
 
-/** The rider come off: points 2.. are the ragdoll (see physics/crash.ts). */
-export function drawRag(pts: readonly Vec[], color: string): void {
+/** The rider come off: points 2.. are the ragdoll (see physics/crash.ts). `bare`: no helmet (a runner). */
+export function drawRag(pts: readonly Vec[], color: string, bare = false): void {
   const [H, sh, hip, kn, fn, kf, ff, en, hn, ef, hf] = pts.slice(2);
   const neck = along(H, sh, 8.5);
   // Forward is whichever side the knees point, so the face and shoes agree.
@@ -64,5 +65,5 @@ export function drawRag(pts: readonly Vec[], color: string): void {
   let fwd = { x: -sy / l, y: sx / l };
   const kx = (kn.x + kf.x) / 2 - hip.x, ky = (kn.y + kf.y) / 2 - hip.y;
   if (fwd.x * kx + fwd.y * ky < 0) fwd = { x: -fwd.x, y: -fwd.y };
-  drawPerson({ H, neck, sh, hip, knees: [kn, kf], feet: [fn, ff], elbows: [en, ef], hands: [hn, hf] }, color, fwd);
+  drawPerson({ H, neck, sh, hip, knees: [kn, kf], feet: [fn, ff], elbows: [en, ef], hands: [hn, hf] }, color, fwd, bare);
 }

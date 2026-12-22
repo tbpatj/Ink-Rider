@@ -6,6 +6,7 @@ import {
   AIR, BOOST, BOUNCE, BOUNCY, DT, G, BELT_GRIP, GRIP, GRIP_PULL, HILL_ASSIST, HILL_ASSIST_MAX, HILL_TOUCH_T, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
   STICK_REACH, TRAP_DELAY,
 } from './constants';
+import type { Run } from '../character/state';
 import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
 
 /** What a point touched this step: the summed normal and the kinds of line. */
@@ -35,7 +36,7 @@ export interface Contact {
 }
 
 /** A mover's flags. */
-export const KILL = 1, BOUNCES = 2, SOFT = 4, /** Its motion (vx1..vy2) was given, not worked out from where it was. */ GIVEN = 8;
+export const KILL = 1, BOUNCES = 2, SOFT = 4, /** Its motion (vx1..vy2) was given, not worked out from where it was. */ GIVEN = 8, /** Flies at you (a wrecking ball, a tennis ball): any touch knocks someone on foot over. */ HITS = 16;
 
 /** A mover's shape. */
 export const SEG = 0, BALL = 1, DISC = 2;
@@ -72,15 +73,18 @@ export interface Mover {
   notchR: number;
   /** A segment's surface running from a to b, px per step, the part itself still (a conveyor). Never crushes. */
   belt: number;
-  /** KILL, BOUNCES, SOFT, GIVEN. */
+  /** KILL, BOUNCES, SOFT, GIVEN, HITS. */
   flags: number;
   /** Something that wants to know we touched it (a tennis ball pops): onTouch gets it. -1 for nothing. */
   tag: number;
+  /** Which object it is part of (its id), and which of its parts: the same from step to step, though the list isn't. */
+  src: string;
+  part: number;
 }
 
 /** A blank mover, for the lists to reuse. */
 export const blankMover = (): Mover => ({
-  shape: SEG, x1: 0, y1: 0, x2: 0, y2: 0, th: 0, vx1: 0, vy1: 0, vx2: 0, vy2: 0, ang: 0, spin: 0, notches: 0, notchR: 0, belt: 0, flags: 0, tag: -1,
+  shape: SEG, x1: 0, y1: 0, x2: 0, y2: 0, th: 0, vx1: 0, vy1: 0, vx2: 0, vy2: 0, ang: 0, spin: 0, notches: 0, notchR: 0, belt: 0, flags: 0, tag: -1, src: '', part: 0,
 });
 
 /** Does it move (not counting a belt's surface or a disc's spin)? */
@@ -199,6 +203,8 @@ export interface Ride {
   gScale: number;
   /** Extra share of speed lost per step, in the air too (frozen). */
   damp: number;
+  /** Spikes don't hurt (a taco): someone on foot walks on them. */
+  tough?: boolean;
   /**
    * Share of gravity on the ride as a whole this step: gScale times the
    * fields it's in (zero-G bubbles), weighted by mass. What hover pads,
@@ -213,6 +219,8 @@ export interface Ride {
   gny: number;
   /** Ride time of the crash. */
   crashT: number;
+  /** A character's own state (character/controller.ts), made on its first step. */
+  run?: Run;
 }
 
 /** Why the rider came off: the head touched a line, something deadly, or a crush. */
@@ -250,6 +258,8 @@ export interface Controls {
   brake: boolean;
   left: boolean;
   right: boolean;
+  /** Jump held down (a character jumps higher for it). */
+  jump?: boolean;
 }
 
 /** What the sled's rider can do: nothing. */
@@ -317,7 +327,7 @@ export function liftClear(b: Ride): void {
 }
 
 /** Speed along honey after a step on it: always a little slower, much slower above HONEY_TOP. */
-function honeyed(vt: number): number {
+export function honeyed(vt: number): number {
   const top = HONEY_TOP * DT, a = Math.abs(vt) * (1 - HONEY);
   return Math.sign(vt) * (a > top ? Math.max(top, a * 0.97) : a);
 }

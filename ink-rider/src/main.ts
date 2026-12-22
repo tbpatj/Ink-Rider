@@ -7,6 +7,7 @@
 import './styles/index.css';
 import { initClaims } from './game/claims';
 import { initBoundsLoop } from './game/ride';
+import { params } from './config';
 import { loadSettings } from './settings';
 import { initCanvasInput } from './input/canvasInput';
 import { initKeyboard, initPageGuards } from './input/keyboard';
@@ -63,3 +64,5 @@ initVersusUi();
 initRace();
 initRaceUi();
 startLoop();
+// The runner's test ground (dev/playground): `pnpm dev`, then /?playground. Never in the build.
+if (import.meta.env.DEV && params.has('playground')) void import('../dev/playground/main').then((m) => m.startPlayground());

@@ -2,6 +2,8 @@
 // vehicles smoothed for drawing.
 import { isVehicleId, VEHICLES, type VehicleDef } from '../physics/vehicles';
 import type { DrawPose, PosePoint } from '../render/vehicles';
+import { Animator } from '../character/anim/animator';
+import { bodyAt, readLook, STILL, type Look } from '../character/anim/look';
 import { room, type Ghost } from '../state';
 
 /** How far in the past other players are drawn, to glide between updates. */
@@ -25,6 +27,7 @@ export function onPose(from: string, d: Record<string, unknown>): void {
   const p = (q as number[]).map((v, i) => i < 2 ? v : v + q[i % 2]); // back to world units
   const g = peer.ghost || (peer.ghost = { snaps: [], ang: [] });
   g.snaps.push({ t: performance.now(), v: d.v, dir: d.d === -1 ? -1 : 1, crashed: !!d.c, paused: !!d.z, p, fx: Number.isInteger(d.f) ? (d.f as number) & 255 : 0,
+    look: readLook(d.a) ?? undefined,
     cannon: typeof d.n === 'string' && d.n.length <= 64 ? d.n : undefined });
   if (g.snaps.length > 4) g.snaps.shift();
 }
@@ -54,6 +57,20 @@ function rollWheels(g: Ghost, def: VehicleDef, pts: PosePoint[]): void {
   }
 }
 
+const place = { x: 0, y: 0, ux: 0, uy: -1 };
+
+/** Another player's runner: animated here from what they say it's doing and how far it's drawn to move. */
+function animate(g: Ghost, look: Look | undefined, dir: number, paused: boolean, pts: PosePoint[]): Pick<DrawPose, 'body' | 'face'> {
+  const now = performance.now();
+  bodyAt(pts, place);
+  const m = (g.anim ??= { a: new Animator(), t: now, x: place.x, y: place.y });
+  const dt = (now - m.t) / 1000, dx = place.x - m.x, dy = place.y - m.y;
+  if (dt > 1) m.a.reset(); // out of sight a while
+  m.t = now; m.x = place.x; m.y = place.y;
+  m.a.step(paused || !look ? { ...STILL, n: look?.n ?? 0 } : look, dir, place, dt, Math.hypot(dx, dy));
+  return { body: m.a.pose, face: m.a.face };
+}
+
 /** Where a player's rider last was (its first point), if we've had a pose: to check what they say happened near them. */
 export function riderAt(from: string): { x: number; y: number } | null {
   const p = room.peers.get(from)?.ghost?.snaps.at(-1)?.p;
@@ -79,6 +96,11 @@ export function ghostPose(g: Ghost): DrawPose {
   for (let i = 0; i < b.p.length / 2; i++) {
     const kind = def.pts[i]?.kind || 'rag';
     pts.push({ x: a.p[2 * i] + (b.p[2 * i] - a.p[2 * i]) * k, y: a.p[2 * i + 1] + (b.p[2 * i + 1] - a.p[2 * i + 1]) * k, kind, ang: 0 });
+  }
+  if (def.character && !b.crashed) {
+    // Everything as it was at the time drawn: what they do and the way they face from the same pose.
+    const s = k < 1 ? a : b;
+    return { v: b.v, dir: s.dir, crashed: false, paused: b.paused, pts, fx: b.fx, cannon: b.cannon, ...animate(g, s.look, s.dir, b.paused, pts) };
   }
   rollWheels(g, def, pts);
   return { v: b.v, dir: b.dir, crashed: b.crashed, paused: b.paused, pts, fx: b.fx, cannon: b.cannon };

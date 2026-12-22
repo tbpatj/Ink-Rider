@@ -11,11 +11,11 @@
 // Only touches that land on the track are claimed: the held item, the
 // banner and other controls keep theirs.
 import { $ } from '../dom';
-import { queueJump, resumeFollow, turn } from '../game/ride';
+import { onFoot, queueJump, resumeFollow, turn } from '../game/ride';
 import { hideTip } from '../ui/tapTip';
 import { hold, type HoldKey } from './held';
 
-type Key = HoldKey | 'turn' | 'jump';
+type Key = HoldKey | 'turn';
 
 export interface Site { key: Key; x: number; y: number; r: number }
 
@@ -80,16 +80,19 @@ function apply(): void {
   for (const b of document.querySelectorAll<HTMLElement>('#touch button[data-key]')) {
     const k = b.dataset.key as Key;
     b.classList.toggle('held', held.has(k));
-    if (!isTap(k)) hold('touch', k, held.has(k));
+    if (k !== 'turn') hold('touch', k, held.has(k)); // a jump held jumps higher on foot; nothing else asks
   }
 }
 
 function press(id: number, site: Site, pad: Pad): void {
   owners.set(id, { site, pad });
   resumeFollow();
-  if (site.key === 'turn') turn(); else if (site.key === 'jump') queueJump();
+  if (site.key === 'turn') turn(); else if (site.key === 'jump' || (site.key === 'gas' && onFoot())) queueJump();
   apply();
 }
+
+/** How many fingers are on the pad. */
+export const padFingers = (): number => owners.size;
 
 /** Let go of every touch key: the pad hid, the page lost focus, the app went to the background. */
 export function releaseTouch(): void {
@@ -131,6 +134,7 @@ export function initTouchZones(): void {
     // Past the boundary by HYSTERESIS px: power distance changes by 2·d per px along the centres' line.
     if (power(s, p.x, p.y) + 2 * Math.hypot(s.x - cur.x, s.y - cur.y) * HYSTERESIS < power(cur, p.x, p.y)) {
       own.site = s;
+      if (s.key === 'gas' && onFoot()) queueJump(); // ▲ on foot is a jump, slid on to as well
       apply();
     }
   }, true);

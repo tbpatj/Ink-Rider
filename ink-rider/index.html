@@ -35,6 +35,10 @@
                                             point in world units, the rest relative to it;
                                             f the effects on you (bits: 1 taco, 2 zero-G,
                                             4 reversed, 8 frozen), left out when none
+                                            on foot also a:[state, forward, up, slope,
+                                            events, kind, strength, frozen]: what the
+                                            runner does, for you to animate it by
+                                            (character/anim/look.ts)
     flags  {s:[x,y], c:[[id,x,y],...], f, o?}  every flag: the start, checkpoints, and the
                                             finish (or null), and o the track's settings
                                             ({respawn: seconds, or null for never}); sent

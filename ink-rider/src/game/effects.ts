@@ -93,12 +93,14 @@ export function fxLeft(b: Ride | null): [FxId, number, number][] {
 export function applyFx(b: Ride): void {
   b.gScale = hasFx(b, 'zerog') ? 0 : 1;
   b.damp = hasFx(b, 'frozen') ? FREEZE_DAMP : 0;
+  b.tough = hasFx(b, 'invincible');
 }
 
 /** The controls the ride gets this step: none while frozen, swapped while reversed. Never changes `keys`. */
 export function controlsFor(b: Ride, keys: Readonly<Controls>): Readonly<Controls> {
   if (hasFx(b, 'frozen')) return NO_KEYS;
   if (!hasFx(b, 'reverse')) return keys;
+  if (b.def.character) return { ...keys, left: keys.right, right: keys.left }; // jump stays jump
   return { gas: keys.brake, brake: keys.gas, left: keys.right, right: keys.left };
 }
 

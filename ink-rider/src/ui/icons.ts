@@ -30,6 +30,7 @@ export const ICONS = {
   sled: '<path d="M3 15h14.5a3.5 3.5 0 0 0 0-7"/><path d="M6 15v-3M14 15v-3M4 12h13"/><circle class="f" cx="9" cy="5" r="2"/><path d="M9 7.5l1 4.5h4"/>',
   hoverboard: '<path d="M3 11.5h18"/><path d="M6 11.5l1.5 2.5h9l1.5-2.5"/><path d="M8 17.5h2M14 17.5h2M7 20.5h4M13 20.5h4" style="stroke-width:1.5"/>',
   hoverbike: '<path d="M3 13l3-3h10l5 2-2 3H6z"/><path d="M15 10l1-4h3"/><path d="M5 18.5h4M15 18.5h4" style="stroke-width:1.5"/>',
+  runner: '<circle class="f" cx="14.5" cy="4" r="2.2"/><path d="M13 7.5l-2.5 6 4 3-1 5M10.5 13.5l-2 3.5-4.5.5M13 8l-4 .5-2 3M13 8.5l3 3 3.5-.5"/>',
   flag: '<path d="M6 21V4"/><path class="f" d="M6 4h12l-3 4 3 4H6z"/>',
   checkpoint: '<path d="M6 21V4"/><path d="M6 4h12l-3 4 3 4H6z"/>',
   finish: '<path d="M6 21V4"/><path d="M6 4h13v9H6z"/><path class="f" d="M6 4h4.3v3H6zM14.6 4H19v3h-4.4zM10.3 7h4.3v3h-4.3zM6 10h4.3v3H6zM14.6 10H19v3h-4.4z"/>',

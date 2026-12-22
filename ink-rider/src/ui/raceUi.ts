@@ -3,10 +3,11 @@
 // and the card in the middle: who has loaded the map, then the results.
 import { $ } from '../dom';
 import { go, menu } from '../mode/menu';
+import { flags } from '../track/flags';
 import { segs } from '../track/track';
 import { renderMenu } from './menuUi';
 import {
-  amDone, checkpointCount, clock, cycleFollow, endRace, giveUp, inRace, myPlace, ordinal, progressOf, race, raceEvents, raceLeft,
+  amDone, checkpointCount, clock, cycleFollow, endRace, giveUp, inRace, myPlace, ordinal, progressOf, race, raceEvents, raceLaps, raceLeft,
   raceSpectating, raceStandings, raceTitle, raceWatchable, racers, splitProgress, startRace,
 } from '../mode/race';
 import { isHost } from '../mode/versus';
@@ -32,7 +33,7 @@ let cardKey = '';
  */
 function progressText(id: string, cpWord = ''): string {
   if (race.cpN < 0) return ''; // nobody we've heard from has the map: no telling
-  const n = checkpointCount(), laps = race.opts.laps, { lap, cp } = splitProgress(progressOf(id));
+  const n = checkpointCount(), laps = raceLaps(), { lap, cp } = splitProgress(progressOf(id));
   return [laps > 1 ? `lap ${lap}/${laps}` : '', n ? `${cp}/${n}${cpWord}` : ''].filter(Boolean).join(' · ');
 }
 
@@ -88,7 +89,7 @@ function renderCard(): void {
 }
 
 let watchKey = '';
-let menuLines = -1;
+let menuLines = ''; // how many lines and checkpoints the race menu was drawn for
 
 /** ◀ who you're watching ▶, while you watch. */
 function renderWatch(): void {
@@ -99,7 +100,7 @@ function renderWatch(): void {
   const key = `${list.join()}|${id}|${id ? progressOf(id) : ''}`;
   if (key === watchKey) return;
   watchKey = key;
-  const laps = race.opts.laps > 1, n = checkpointCount();
+  const laps = raceLaps() > 1, n = checkpointCount();
   const how = id ? (laps ? progressText(id) : n ? `checkpoint ${progressText(id)}` : '') || 'riding' : '';
   $('raceWatchWho').innerHTML = id && list.includes(id)
     ? `${dot(id)}<b>${esc(nameOf(id))}</b><small>${how} · ${list.indexOf(id) + 1} of ${list.length}</small>`
@@ -110,7 +111,7 @@ function renderWatch(): void {
 /** Each frame. */
 export function syncRaceUi(): void {
   // The race map card counts the room's lines (the custom map); they arrive in chunks.
-  if (menu.screen === 'race:maps' && segs.size !== menuLines) { menuLines = segs.size; renderMenu(); }
+  if (menu.screen === 'race:maps' && menuLines !== `${segs.size}|${flags.cps.length}`) { menuLines = `${segs.size}|${flags.cps.length}`; renderMenu(); }
   if ($('raceHud').hidden) { if (!race.on) for (const id of ['raceCard', 'raceCount', 'raceWatch']) $(id).hidden = true; return; }
   if (!race.on) {
     setInfo($('raceInfo'), 'Starting…');
@@ -127,7 +128,7 @@ export function syncRaceUi(): void {
   const t = live && inRace() && !amDone() ? (now - race.go) / 1000 : null;
   $('raceTime').textContent = ph === 'results' ? '' : t !== null ? clock(t) : `${mmss(Math.ceil(raceLeft()))}${live ? ' left' : ''}`;
   // Ours from the lap's own record (race.passed, cleared each lap), so it's right at once.
-  const n = checkpointCount(), laps = race.opts.laps;
+  const n = checkpointCount(), laps = raceLaps();
   const lapPart = laps > 1 ? `Lap ${splitProgress(progressOf(room.me as string)).lap}/${laps} · ` : '';
   $('raceCps').textContent = live && inRace() && !amDone()
     ? `${lapPart}${n ? `${race.passed.size}/${n} ✓ · ` : ''}${ordinal(myPlace())}`

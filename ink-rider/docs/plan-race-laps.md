@@ -93,8 +93,9 @@ structure/UI. What changed is noted inline.)
 - Point-to-point maps: no warp. Laps count the same way; you ride back to the
   line through the checkpoints (any order). (Reviews: cut the warp, it needs
   a safe after-the-loop respawn and has no UI.)
-- Backing over the line counts as a crossing (only matters with no
-  checkpoints, or a restart that kept them). Accepted.
+- Backing over the line counts as a crossing (only matters after a restart
+  that kept the checkpoints). Accepted. A map with no checkpoints is one lap,
+  whatever was picked (`raceLaps()`): else rocking over the line wins.
 
 ### UI
 

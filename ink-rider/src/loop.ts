@@ -23,10 +23,13 @@ import { syncSelPanel } from './ui/selectPanel';
 /** Longest frame we catch up on; after a stall the game just runs slower. */
 const MAX_FRAME = 0.1;
 
+/** How fast the game runs: 1, or slower for a close look (dev/playground). */
+export const pace = { speed: 1 };
+
 let last = 0;
 
 function frame(now: number): void {
-  const dt = Math.min(Math.max(0, (now - last) / 1000), MAX_FRAME);
+  const dt = Math.min(Math.max(0, (now - last) / 1000), MAX_FRAME) * pace.speed;
   last = now;
   tickVs();
   tickRace();
