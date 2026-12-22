@@ -20,9 +20,9 @@
 //                            a custom map, checkpoints on the map (-1 not known yet),
 //                            who is done (time or null) and progress, as the host
 //                            knows them; j:1 to a late joiner
-//   rload  {n}       I have the map
+//   rload  {n, cc}   I have the map, with cc checkpoints on it
 //   rcp    {n, c}    I've passed c gates in all (a lap is its checkpoints, then the line)
-//   finish {t, v, n} I crossed the finish, t seconds after "go"
+//   finish {t, v, n, l} I crossed the finish, t seconds after "go", after l laps
 //   out    {n}       I gave up
 import { CUSTOM_MAP, fetchMap, isMapId, prettyName, putMapOnTrack } from '../maps/library';
 import { game, savedCheckpoint, spawn } from '../game/ride';
@@ -31,7 +31,7 @@ import { gameMsg } from '../net/socket';
 import type { Ride } from '../physics/body';
 import { cam } from '../render/camera';
 import { nameOf, room } from '../state';
-import { flags, resetFlags } from '../track/flags';
+import { flags, MAX_CPS, resetFlags } from '../track/flags';
 import { clearSegs, segs } from '../track/track';
 import { sanitizeContent, setContent, type ContentOpts } from '../track/content';
 import { clearClaims, flushClaims } from '../net/claims';
@@ -85,7 +85,7 @@ export const race = {
    * the finish line (see splitProgress). Ours too: our lap comes from it.
    */
   progress: new Map<string, number>(),
-  /** Checkpoints on the race's map: ours once it's on the track, else the host's word; -1 not known. */
+  /** Checkpoints on the race's map: ours once it's on the track, else the host's or a player's word; -1 not known. */
   cpN: -1,
   /** Our own checkpoints passed this lap (respawns don't forget them): the ride's record (rules.passed). */
   passed: new Set<string>(),
@@ -213,7 +213,7 @@ export function applyRace(d: Record<string, unknown>): void {
   if (!race.on || n !== race.n) resetRace(n, sanitizeRaceOpts(d.o), Number(d.cn) || 0, !(d.j && ph === 'results'));
   race.on = true;
   // The host's count of checkpoints, until our own map says.
-  if (race.cpN < 0 && Number.isInteger(d.cc) && (d.cc as number) >= 0) race.cpN = d.cc as number;
+  if (race.cpN < 0 && Number.isInteger(d.cc) && (d.cc as number) >= 0 && (d.cc as number) <= MAX_CPS) race.cpN = d.cc as number;
   race.phase = ph;
   setContent(race.opts);
   race.deadline = now + (Number(d.left) || 0);
@@ -289,11 +289,10 @@ function checkCustomLoaded(): void {
 
 function mapReady(): void {
   race.load = 'ok';
-  // A listed map is the same file for everyone. A custom map's flags come from
-  // the host, who counted them as the race began: keep its word over ours.
-  if (race.opts.map !== CUSTOM_MAP || race.cpN < 0) race.cpN = flags.cps.length;
+  // Ours from now on: our own laps are counted against the flags we ride past.
+  race.cpN = flags.cps.length;
   race.loaded.add(room.me as string);
-  gameMsg({ k: 'rload', n: race.n });
+  gameMsg({ k: 'rload', n: race.n, cc: race.cpN });
   game.saved = null;
   // Whatever phase we're in, its rules and our parked ride now fit the map.
   applyPhaseRules();
@@ -325,11 +324,11 @@ function setMyProgress(p: number): void {
  * next lap: the checkpoints are to pass again, and a crash goes back to the
  * start, just past the line.
  */
-function onFinishLine(): 'stop' | 'go-on' {
+function onFinishLine(): 'stop' | 'go-on' | 'not-yet' {
   const need = flags.cps.filter((c) => !race.passed.has(c.id)).length;
   if (need) {
     toast(`Not yet: ${need} checkpoint${need === 1 ? '' : 's'} to go`);
-    return 'go-on';
+    return 'not-yet';
   }
   const { lap } = splitProgress(progressOf(room.me as string)), laps = race.opts.laps;
   if (lap >= laps) return 'stop';
@@ -355,7 +354,7 @@ function onFinish(ride: Ride): void {
   race.done.set(room.me as string, t);
   race.progress.set(room.me as string, totalGates());
   flushClaims(); // what we took on the way counts: it must reach them before we're done
-  gameMsg({ k: 'finish', t, v: ride.v, n: race.n });
+  gameMsg({ k: 'finish', t, v: ride.v, n: race.n, l: race.opts.laps });
   applyPhaseRules(); // riding's over: watch
   raceEvents.changed();
 }
@@ -437,15 +436,20 @@ export function giveUp(): void {
 export function onRacePlayerMsg(from: string, d: Record<string, unknown>): boolean {
   // Another race's (or none): not ours, so a stray `finish` is handled as usual.
   if (!race.on || d.n !== race.n) return false;
-  if (d.k === 'rload') race.loaded.add(from);
-  else if (!race.players.has(from) || race.phase !== 'race') return true;
-  // Only the finish message passes the last gate. Not knowing the map yet, take their word.
-  else if (d.k === 'rcp' && Number.isInteger(d.c)) race.progress.set(from, Math.max(progressOf(from), Math.min(d.c as number, race.cpN >= 0 ? totalGates() - 1 : Infinity)));
-  else if (d.k === 'finish' && !race.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
-    // Every lap first (an old build would stop after one). Their `rcp`s come
-    // ahead of this on the same socket; allow a lap's slack, so a count we
-    // have a little wrong, or an `rcp` missed while joining, never loses a real finish.
-    if (race.cpN >= 0 && progressOf(from) < totalGates() - gatesPerLap()) return true;
+  if (d.k === 'rload') {
+    race.loaded.add(from);
+    // Not having the map ourselves (yet, or at all): theirs says how many checkpoints.
+    if (race.cpN < 0 && Number.isInteger(d.cc) && (d.cc as number) >= 0 && (d.cc as number) <= MAX_CPS) race.cpN = d.cc as number;
+  } else if (!race.players.has(from) || race.phase !== 'race') return true;
+  // Only the finish message passes the last gate. With no count yet (their
+  // `rload` comes first, so rarely) there's nothing to check it by: skip it.
+  else if (d.k === 'rcp' && Number.isInteger(d.c)) {
+    if (race.cpN >= 0) race.progress.set(from, Math.max(progressOf(from), Math.min(d.c as number, totalGates() - 1)));
+  } else if (d.k === 'finish' && !race.done.has(from) && typeof d.t === 'number' && Number.isFinite(d.t)) {
+    // Every lap first: their own build counts them (an old one would stop
+    // after one, and says nothing of laps). Not checked against the gates we
+    // have for them: a missed `rcp` must never lose a real finish.
+    if (race.opts.laps > 1 && d.l !== race.opts.laps) return true;
     // No faster than the time since "go" (plus a little for the trip).
     race.done.set(from, Math.min(Math.max(0, d.t), r1((performance.now() - race.go) / 1000 + 2)));
     race.progress.set(from, totalGates());

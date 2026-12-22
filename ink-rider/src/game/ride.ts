@@ -43,9 +43,12 @@ export const game = {
   finished: false,
   /**
    * With rules.onFinishLine: the next time we ride onto the finish line it
-   * counts. Off after a crossing and after a spawn, on again once we're clear of it.
+   * counts. Off after a crossing and after a spawn on it, on again once we're
+   * clear of it, or (after a 'not-yet') once we pass a checkpoint.
    */
   finishArmed: false,
+  /** The last crossing was too soon ('not-yet'): the next checkpoint re-arms the line. */
+  finishEarly: false,
   /** Onion skins: the ride as it was, oldest first. Only ever our own. */
   trail: [] as DrawPose[],
   /** performance.now() of a jump press not yet used (0: none). */
@@ -168,7 +171,10 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false, at: S
   // Racing: the clock is the race's, from the moment it went, respawns or not.
   if (rules.raceStart !== null) game.ride.t = Math.max(0, (performance.now() - rules.raceStart) / 1000);
   game.finished = false;
-  game.finishArmed = false;
+  // Spawned on the line (a start just past it): that's no crossing. Anywhere
+  // else, riding onto it is, even from a checkpoint close by.
+  game.finishArmed = !flags.finish || !inReach(game.ride, flags.finish, FLAG_REACH);
+  game.finishEarly = false;
   game.trail = [];
   skinSteps = 0;
   cam.follow = true;
@@ -340,14 +346,21 @@ function recordSkin(b: Ride): void {
   if (game.trail.length > ONION_COUNTS[ONION_COUNTS.length - 1]) game.trail.shift();
 }
 
+/** Is the ride (its first points: wheels and rider) within `reach` of a flag's pole? */
+const inReach = (b: Ride, f: Vec, reach: number): boolean => b.pts.slice(0, 3).some((p) => poleDist2(p, f) < reach * reach);
+
 /** Passing checkpoints and the finish (not after a crash). */
 function checkFlags(b: Ride): void {
   if (b.crashed) return;
-  const near = (f: { x: number; y: number }, reach = FLAG_REACH): boolean => b.pts.slice(0, 3).some((p) => poleDist2(p, f) < reach * reach);
+  const near = (f: Vec, reach = FLAG_REACH): boolean => inReach(b, f, reach);
   for (const c of flags.cps) {
     if (passedCheckpoints().has(c.id) || !near(c)) continue;
     game.reached.add(c.id);
     game.saved = { id: c.id, gx: b.gx, gy: b.gy, t: b.t, dir: b.dir };
+    // Turned away from the line for want of checkpoints: a new one may be what
+    // it was waiting for, so it counts again at once, however close this one
+    // is. Not after a lap: a checkpoint on the line would count the next one.
+    if (game.finishEarly) game.finishArmed = true;
     if (rules.onCheckpoint) rules.onCheckpoint(c.id);
     else toast(`Checkpoint ${game.reached.size} of ${flags.cps.length} saved`);
     updateRideUi();
@@ -377,7 +390,9 @@ function finishCrossed(f: Vec, near: (f: Vec, reach?: number) => boolean): boole
   }
   if (!near(f)) return false;
   game.finishArmed = false;
-  return hook() === 'stop';
+  const said = hook();
+  game.finishEarly = said === 'not-yet';
+  return said === 'stop';
 }
 
 let acc = 0;

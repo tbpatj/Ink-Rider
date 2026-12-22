@@ -66,11 +66,12 @@ export interface Rules {
   onLost: (() => void) | null;
   /**
    * Rode onto the finish line: 'stop' finishes the ride (onFinish), 'go-on'
-   * rides on (not every checkpoint yet, or another lap). With a hook the line
-   * counts once per crossing: it re-arms when the rider has left it, and a
-   * spawn starts it disarmed. Null: every step in reach finishes (free draw, versus).
+   * rides on (another lap), 'not-yet' rides on too (not every checkpoint yet).
+   * With a hook the line counts once per crossing: it re-arms when the rider
+   * has left it (or, after 'not-yet', passes a checkpoint), and a spawn on the
+   * line starts it disarmed. Null: every step in reach finishes (free draw, versus).
    */
-  onFinishLine: (() => 'stop' | 'go-on') | null;
+  onFinishLine: (() => 'stop' | 'go-on' | 'not-yet') | null;
   /** Passed a checkpoint (its id), each time. */
   onCheckpoint: ((id: string) => void) | null;
   /**

@@ -70,13 +70,22 @@ structure/UI. What changed is noted inline.)
   `'stop'`. Else: progress +1, `race.passed.clear()`, `game.saved = null`
   (a crash now goes back to the start, just past the line), send `rcp`,
   toast `Lap 2 of 3 · 1:02.3` (`Final lap` on the last), `'go-on'`.
-- Receiving: `rcp` clamped to `totalGates() - 1`; `finish` sets it to
-  `totalGates()` and, when the count is known, is refused unless the sender's
-  progress is within a lap of it (review #7: an old build finishing after one
-  lap; a lap's slack so a slightly wrong count or an `rcp` missed while
-  joining never loses a real finish).
-- The count: a custom map keeps the host's `cc` over our own flags; with no
-  count known, progress text shows nothing rather than guessing.
+- Receiving: `rcp` clamped to `totalGates() - 1`, and dropped while no count
+  is known. `finish` sets progress to `totalGates()`; with laps it carries
+  `l` (the laps the sender rode) and is refused only without it (review #7:
+  an old build finishing after one lap). It isn't checked against the gates
+  we hold for the sender, so a missed `rcp` never loses a real finish (code
+  review: a refusal there was silent to the rider).
+- The count: once the map is on our track, `cpN` is our own flags' count
+  (our laps are counted against the flags we ride past); before that, or
+  without the map, the host's `cc` or a player's `rload` `cc`. With no count
+  known, progress text shows nothing rather than guessing.
+- After a crossing too soon (`'not-yet'`), passing a checkpoint re-arms the
+  line, so a last checkpoint close to it still lets it count at once. Not
+  after a lap: a checkpoint on the line would count the next lap in a step.
+- A spawn arms the line unless it puts the rider on it (within reach, not
+  the 1.5× re-arm radius): a respawn at a checkpoint by the line still lets
+  the next crossing count.
 - Banner: "back to your last checkpoint or the start".
 
 ### Accepted limits
