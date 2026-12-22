@@ -3,6 +3,7 @@
 // game/effects.ts. Ours are sent (`blast {x, y, r}`) so the others see them.
 import { gameMsg } from '../net/socket';
 import { r1 } from '../util/math';
+import { blastBlocks } from '../physics/blocks';
 
 export interface Blast { x: number; y: number; r: number; t0: number }
 
@@ -21,6 +22,7 @@ export const missileBlasts = { on: (_key: string): void => {} };
 export function addBlast(x: number, y: number, r: number, send = false, missile?: string): void {
   blasts.push({ x, y, r, t0: performance.now() });
   if (blasts.length > 40) blasts.shift();
+  if (r >= 40) blastBlocks(x, y, r * 1.7); // loose blocks go flying (not for a bolt's puff)
   if (send) gameMsg(missile ? { k: 'blast', x: r1(x), y: r1(y), r: Math.round(r), m: missile } : { k: 'blast', x: r1(x), y: r1(y), r: Math.round(r) });
 }
 

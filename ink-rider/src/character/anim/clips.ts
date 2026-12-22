@@ -126,9 +126,10 @@ export const CLIPS = {
     [[0, 96, 98, 2], [0.25, 78, 120, 42], [0.5, 50, 122, 40], [0.65, 52, 138, 20], [0.82, 88, 128, 6]],
     [[0, 6, 36], [0.5, 50, 30]],
     [[0, { shift: -4, torso: 60, head: -28 }], [0.5, { shift: -4, torso: 57, head: -26 }]], {}),
+  /** Sat right down on the ground, leaning back on one hand: a leg out in front along it, the other knee up. */
   slide: clip(0.5, true, [
-    [0, { shift: -7, torso: -52, head: 30, thighN: 82, kneeN: 6, footN: 6, thighF: 98, kneeF: 84, footF: 0, armN: -58, elbowN: 8, armF: 62, elbowF: 18 }],
-    [0.5, { shift: -7, torso: -50, head: 28, thighN: 83, kneeN: 8, footN: 4, thighF: 100, kneeF: 86, footF: 0, armN: -56, elbowN: 10, armF: 68, elbowF: 16 }],
+    [0, { shift: -3, torso: -58, head: 44, thighN: 89, kneeN: 4, footN: 2, thighF: 121, kneeF: 68, footF: -36, armN: -60, elbowN: 8, armF: 72, elbowF: 24 }],
+    [0.5, { shift: -3, torso: -61, head: 46, thighN: 90, kneeN: 3, footN: -2, thighF: 124, kneeF: 72, footF: -36, armN: -58, elbowN: 6, armF: 80, elbowF: 20 }],
   ]),
   roll: clip(1, true, [[0, { ...TUCK, hip: 2 }]]),
   push: gait(

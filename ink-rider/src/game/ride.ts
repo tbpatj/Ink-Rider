@@ -19,11 +19,12 @@ import { flags, poleDist2, type Checkpoint } from '../track/flags';
 import { trackBounds, type Bounds } from '../track/track';
 import { applyFx, clearFx, controlsFor, hasFx, mayJump } from './effects';
 import { prepareStep } from './hazards';
+import { resetBlocks, stepWithRide, tickBlocks } from './blocks';
 import { clearWeapons, tickWeapons, touchBombs, useItem } from './items';
 import { setHeld } from './pickups';
 import { checkTouches } from './touches';
 import { cannonStep, clearGadgets, gadgetHooks, inCannon } from './gadgets';
-import { beginSteps, stopSteps, tickStep } from './clock';
+import { beginSteps, stepClock, stepTau, stopSteps, syncClock, tickStep } from './clock';
 import { objs } from '../track/objects';
 import { updateRideUi } from '../ui/rideUi';
 import { room } from '../state';
@@ -156,6 +157,7 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false, at: S
     if (save.dir === -1) { turnAround(game.ride); settle(game.ride); }
     game.reached.add(flag.id);
   } else {
+    resetBlocks();
     game.ride = createRide(v, flags.start, !!paused, crashes);
     game.reached.clear();
     game.safe = [];
@@ -440,6 +442,7 @@ export function simulate(dt: number): number {
   const ride = game.ride;
   tickClaims(); // a new round or screen: what was taken is back
   tickWeapons(ride, game.finished); // shots and bombs fly whether or not we ride
+  tickBlocks(dt, !!ride && running(ride), (bounds?.y1 ?? Infinity) + FAR);
   if (!ride || !running(ride)) { acc = 0; stopSteps(); if (ride) settle(ride); return 1; }
   acc += dt;
   // Each step's own time on the shared clock, for the trap lines and launch
@@ -448,6 +451,8 @@ export function simulate(dt: number): number {
   beginSteps(acc);
   while (acc >= DT && running(ride)) {
     traps.now = tickStep();
+    syncClock(ride);
+    stepWithRide(stepTau(ride), stepClock.now); // the loose blocks, before we meet them
     prepareStep(ride); // the objects' moving parts, where they are this step
     if (inCannon(ride)) {
       // Held in a cannon: no physics; a jump (or a tap) fires it.

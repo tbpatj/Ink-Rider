@@ -11,11 +11,12 @@
 // circle sweeps (character/world.ts), so nothing thin is ever stepped over.
 import { fields, fieldWeight, honeyed, movers, traps, type Controls, type HitWhy, type Ride } from '../physics/body';
 import { AIR, BOOST, DT, G, MAX_V, POP, STICK, STICK_REACH } from '../physics/constants';
+import { blockOf, giveWay, press, RUNNER_M, shove } from '../physics/blocks';
 import { rideType } from '../track/content';
 import { findLedge, ledge } from './ledge';
 import type { Ev, Run } from './state';
 import { TUNE as T } from './tuning';
-import { blocked, corner, crosses, faceAt, gather, hits, isPart, kills, knocks, lineSolid, ray, rayHit, soft, sweep, swept, touching, type Hit } from './world';
+import { blocked, corner, crosses, faceAt, gather, hits, isPart, kills, knocks, lineSolid, ray, rayHit, soft, surfaceV, sweep, swept, touching, type Hit } from './world';
 
 const RAD = Math.PI / 180;
 const cosd = (a: number): number => Math.cos(a * RAD);
@@ -48,7 +49,7 @@ export function newRun(b: Ride): Run {
   return {
     mode: 'air', x: NaN, y: NaN, ux: ex, uy: ey, vx: 0, vy: 0, ex, ey, rx: -ey, ry: ex,
     gs: 0, nx: ex, ny: ey, sx: ex, sy: ey, seg: null, onMover: false, cvx: 0, cvy: 0, cn: [0, 0, 0],
-    crouch: false, slide: false, roll: false, skid: false, pushT: 0, key: 0, keyDir: 1, want: 0,
+    crouch: false, slide: false, roll: false, skid: false, pushT: 0, shoveT: 0, key: 0, keyDir: 1, want: 0,
     buffer: 0, coyote: 0, noSnap: 0, lock: 0, keep: 0, keepT: 0,
     jumping: false, lofted: false, airT: 0, calm: 0, wall: 0, wallT: 0, sliding: false, slideT: 0, peel: 0,
     lx: 0, ly: 0, lnx: ex, lny: ey, side: 1, ledgeSeg: null, ledgeMover: false, ledgeSrc: '', ledgePart: 0, ledgeT: 0, climbT: 0, fromX: 0, fromY: 0,
@@ -132,6 +133,9 @@ function stand(ux: number, uy: number): boolean {
   return false;
 }
 
+/** A falling block with this much in it (mass × px/s) flattens us: iron from a storey up, never a crate. */
+const CRUSHING = 55000;
+
 /** Push out of whatever overlaps us: something that moved, a line just drawn. */
 function pushOut(): void {
   const sx = S.x, sy = S.y;
@@ -148,6 +152,21 @@ function pushOut(): void {
         if (depth <= 0) continue;
         // A ball: told here, since thrown clear below we'd be out of its reach by touch(). No ducking what already hit us.
         if (knocks(q)) S.kill = true;
+        const b = blockOf(q.mover);
+        if (b && q.mover) {
+          // A loose block: it moves out of us as we do out of it. Stood under one, all of that is its to do.
+          const ours = S.vx * q.nx + S.vy * q.ny, came = b.vx * q.nx + b.vy * q.ny - ours, down = S.mode === 'ground' && q.nx * S.nx + q.ny * S.ny < -0.5;
+          if (down && came * b.m > CRUSHING) { S.crush = true; return; }
+          if (!(down && c && !S.crouch && b.m > RUNNER_M)) { // (a heavy one: duck, below)
+            const took = giveWay(q.mover, q.qx, q.qy, q.nx, q.ny, depth, down ? Infinity : RUNNER_M, ours), by = depth - took;
+            S.x += q.nx * by; S.y += q.ny * by; moved = by > 0.02 || moved;
+            if (it === 3 && down) deepMover = Math.max(deepMover, by / r);
+            // Knocked along by what it still has.
+            const add = Math.min(came, b.vx * q.nx + b.vy * q.ny - ours);
+            if (add > 40 && !down) { if (S.mode === 'ground') S.gs += add * (q.nx * -S.ny + q.ny * S.nx); else { S.vx += add * q.nx; S.vy += add * q.ny; } }
+            continue;
+          }
+        }
         // Something else comes down on our head: duck first.
         if (c && !S.crouch && !knocks(q) && S.mode === 'ground' && q.nx * S.ux + q.ny * S.uy < -0.3) { S.crouch = true; moved = true; c = 99; break; }
         S.x += q.nx * depth; S.y += q.ny * depth; moved = true;
@@ -211,6 +230,7 @@ function land(h: Hit, nx: number, ny: number): boolean {
   if (part) { S.x = h.qx + nx * (FOOT_R + 0.01); S.y = h.qy + ny * (FOOT_R + 0.01); } // met with the head or chest: feet to it
   if ((part && (blocked(S.x, S.y, FOOT_R, 1) || crosses(ox, oy, S.x, S.y))) || !stand(nx, ny)) { S.x = ox; S.y = oy; S.ux = oux; S.uy = ouy; S.crouch = oc; return false; }
   const sx = h.vx / DT, sy = h.vy / DT, vx = S.vx - sx, vy = S.vy - sy, vn = -(vx * nx + vy * ny);
+  if (h.mover) press(h.mover, h.qx, h.qy, nx, ny, RUNNER_M * Math.max(0, vn));
   const tx = -ny, ty = nx;
   let gs = vx * tx + vy * ty;
   // A slope catches a fall: some of what the ground took goes down it.
@@ -295,6 +315,7 @@ function carry(): boolean {
     if (off < bd) { bd = off; best = h; }
   }
   if (!best) { S.onMover = false; return false; }
+  if (best.mover) press(best.mover, best.qx, best.qy, best.nx, best.ny, RUNNER_M * -gravityOn(best.nx, best.ny) * DT); // our weight on a loose block
   const vx = best.vx / DT, vy = best.vy / DT, nx = best.vertex ? S.nx : best.nx, ny = best.vertex ? S.ny : best.ny;
   const cn = vx * nx + vy * ny, was = S.cn[2], into = Math.max(0, -gravityOn(nx, ny)) * T.gravity;
   if (was > 60 && (was - cn) / DT > into + 1500) {
@@ -376,9 +397,21 @@ function run(dist: number): void {
     if (part === 0 && !met.vertex && upSlope()) continue;
     if (part === 0 && stepUp(dx, dy, rem)) return;
     if (part && met.nx * S.nx + met.ny * S.ny < -0.2 && !S.crouch) { S.crouch = true; continue; } // under something: duck
-    hitWall();
+    if (!shoved(dx, dy)) hitWall();
     return;
   }
+}
+
+/** Into a loose block: it goes along with us, as fast as its weight lets it. False if it can't. */
+function shoved(dx: number, dy: number): boolean {
+  if (!met.mover || !blockOf(met.mover) || met.nx * dx + met.ny * dy > -0.5) return false;
+  const g = Math.sign(S.gs), own = S.cvx * dx + S.cvy * dy, v = Math.abs(S.gs), push = S.want === g && !S.slide;
+  const to = shove(met.mover, dx, dy, v + own, push);
+  if (to === null) return false;
+  if (v + own - to > 200) event('bump', v + own - to);
+  S.gs = g * Math.max(0, Math.min(v, to - own));
+  if (push) S.shoveT = 0.1;
+  return true;
 }
 
 /** nS follows n over ~25 px of travel; at speed over 0.04 s, so a wobble in the line is no hill. */
@@ -637,7 +670,8 @@ function fly(): void {
     if (bounce(met)) continue;
     if (!soft(met) && !deadly(met) && S.noSnap <= 0 && settle(met)) { lineType = met.type; return; }
     if (part && nudge(met)) continue;
-    // Along it: only the speed into it (as it moves) goes.
+    // Along it: only the speed into it (as it moves) goes; a loose block takes some of it.
+    if (met.mover && blockOf(met.mover)) { giveWay(met.mover, met.qx, met.qy, met.nx, met.ny, 0, RUNNER_M, S.vx * met.nx + S.vy * met.ny); surfaceV(met); }
     const vn = (S.vx - met.vx / DT) * met.nx + (S.vy - met.vy / DT) * met.ny;
     if (vn < 0) {
       if (vn < -200 && met.nx * S.ex + met.ny * S.ey < -0.5) event('bump', -vn);
@@ -786,6 +820,7 @@ function holds(): boolean {
     for (let i = 0; i < n; i++) if (isPart(hits[i], S.ledgeSrc, S.ledgePart)) {
       S.lx += hits[i].vx; S.ly += hits[i].vy; S.x += hits[i].vx; S.y += hits[i].vy; S.fromX += hits[i].vx; S.fromY += hits[i].vy;
       S.cvx = hits[i].vx / DT; S.cvy = hits[i].vy / DT;
+      press(hits[i].mover!, S.lx, S.ly, S.lnx, S.lny, RUNNER_M * G * DT); // hanging on a loose block pulls at it
       return true;
     }
     return false;
@@ -898,7 +933,7 @@ export function stepRunner(b: Ride, keys: Readonly<Controls>, onHit: (b: Ride, w
   for (const p of b.pts) { p.px = p.x; p.py = p.y; p.pang = p.ang; p.foot = null; }
   read(b, s);
   s.kill = s.crush = false;
-  for (const k of ['buffer', 'coyote', 'noSnap', 'lock', 'calm', 'ledgeT', 'keepT'] as const) s[k] = Math.max(0, s[k] - DT);
+  for (const k of ['buffer', 'coyote', 'noSnap', 'lock', 'calm', 'ledgeT', 'keepT', 'shoveT'] as const) s[k] = Math.max(0, s[k] - DT);
   const keep = AIR * (1 - b.damp);
   s.vx *= keep; s.vy *= keep; s.gs *= keep;
   feel(b, s);
@@ -909,7 +944,8 @@ export function stepRunner(b: Ride, keys: Readonly<Controls>, onHit: (b: Ride, w
   } else if (s.mode === 'air') air();
   else if (s.mode === 'hang') hang();
   else climb();
-  s.pushT = s.mode === 'ground' && s.want && Math.abs(s.gs) < 12 && s.wallT === T.wallCoyote ? s.pushT + DT : 0;
+  if (s.want && s.want * s.gs < -1) s.shoveT = 0;
+  s.pushT = s.mode === 'ground' && s.want && ((Math.abs(s.gs) < 12 && s.wallT === T.wallCoyote) || s.shoveT > 0) ? s.pushT + DT : 0;
   if (s.mode === 'ground') {
     s.vx = -s.ny * s.gs + s.cvx; s.vy = s.nx * s.gs + s.cvy;
     if (s.airT) s.airT = 0;

@@ -58,6 +58,7 @@ export const ICONS = {
   seesaw: '<path d="M3 16L21 9" style="stroke-width:2.5"/><path class="f" d="M12 13l-3.5 7h7z"/>',
   pad: '<path d="M5 9h14" style="stroke-width:3"/><path d="M12 10l-3 2 6 2-6 2 3 2" style="stroke-width:1.5"/><path d="M6 20h12"/><path d="M12 6V2M9.5 4.5L12 2l2.5 2.5" style="opacity:.6"/>',
   cannon: '<path d="M6 15l11-7.5 2 3L8 18z"/><circle cx="8" cy="18" r="3"/><path d="M19.5 6.5l1.5-1M21 9.5h1.5" style="opacity:.6"/>',
+  block: '<rect x="9" y="9.5" width="11" height="11" rx="1"/><path d="M9 9.5l11 11M20 9.5l-11 11" style="opacity:.5"/><path d="M1.5 15h5M4.5 12.5L7 15l-2.5 2.5"/>',
   mine: '<circle class="f" cx="12" cy="14" r="5.5"/><path d="M12 4.5v4M4.5 14H6.5M17.5 14h2M6.7 8.7l1.4 1.4M17.3 8.7l-1.4 1.4"/><path d="M3 21h18"/>',
 } as const;
 

@@ -129,6 +129,10 @@ export const PROPS: Record<ObjKind, PropDef[]> = {
     num('amp', 'Swing', 5, 90, 1, '°', 35, { when: 'sweep', tip: 'How far either side it turns' }),
     num('period', 'Swing time', 1, 10, 0.1, 's', 3, { when: 'sweep', tip: 'One whole swing, there and back' }),
   ],
+  block: [
+    { key: 'mat', label: 'Made of', kind: 'choice', def: 'wood', choices: [['foam', 'Foam: a kick sends it flying'], ['wood', 'Wood'], ['stone', 'Stone: heavy'], ['iron', 'Iron: very heavy']], tip: 'What it weighs, with its size: the heavier, the slower it is to push' },
+    { ...tilt('Clockwise, as it\'s put down'), label: 'Angle' },
+  ],
   'c-taco': [dur(10), ...respawn],
   'c-coin': [],
   'c-zerog': [dur(4), ...respawn],

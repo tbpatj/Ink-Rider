@@ -248,7 +248,7 @@ export function sweep(x: number, y: number, r: number, dx: number, dy: number, m
 }
 
 /** How far a hit's mover moves at the hit this step, into its vx, vy. */
-function surfaceV(h: Hit): void {
+export function surfaceV(h: Hit): void {
   const m = h.mover;
   h.vx = h.vy = 0;
   if (!m) return;

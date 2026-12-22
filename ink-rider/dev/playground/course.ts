@@ -145,6 +145,18 @@ const STATIONS: [string, string, string, (p: Pen) => void][] = [
     p.obj('slot', 4500, -20, 4500, -200).line([[4760, -150], [5000, -150]]);
     p.line([[-300, 500], [5000, 500], [5000, 300]]);
   }],
+  ['blocks', 'Blocks', 'Push them: foam, wood, stone, iron. Knock the stack over, drop one in the gap, climb on the big one.', (p) => {
+    p.line([[-300, -260], [-300, 0], [2300, 0]]);
+    const at = (x: number, y: number, w: number, h: number, mat = 'wood'): void => { p.obj('block', x, y, x + w, y - h, mat === 'wood' ? undefined : { mat }); };
+    at(150, 0, 50, 50, 'foam'); at(400, 0, 40, 40); at(620, 0, 64, 64); at(860, 0, 60, 60, 'stone'); at(1100, 0, 56, 56, 'iron');
+    // A stack, and a tall thin one to topple.
+    for (let i = 0; i < 4; i++) at(1400 + (i % 2) * 3, -i * 36, 36, 36);
+    at(1600, 0, 24, 120);
+    at(1800, 0, 110, 110);
+    // A gap to fill, and a slope to send things down.
+    p.line([[2300, 0], [2300, 90], [2420, 90], [2420, 0], [2700, 0], [3100, 170], [3700, 170], [3700, -60]]);
+    at(2120, 0, 90, 80); at(2560, 0, 44, 44); at(2625, 0, 44, 44, 'foam');
+  }],
   ['gadgets', 'Gadgets', 'Launch pads, bumpers, a cannon, a teleporter, wind and a zero-G bubble.', (p) => {
     p.line([[-300, -200], [-300, 0], [4200, 0], [4200, -300]]);
     p.obj('pad', 250, -7).obj('bumper', 560, -60).obj('pad', 900, -9, 900, -9, { mode: 'flip' });

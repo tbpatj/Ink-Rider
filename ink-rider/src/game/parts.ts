@@ -60,6 +60,9 @@ function next(shape: Mover['shape']): Mover {
   return m;
 }
 
+/** A segment to fill in. */
+export const blank = (): Mover => next(SEG);
+
 /** A thick segment from a to b (th: half its thickness). */
 export function seg(ax: number, ay: number, bx: number, by: number, th: number, flags = 0, belt = 0): Mover {
   const m = next(SEG);

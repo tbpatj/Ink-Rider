@@ -23,6 +23,7 @@
 //   rcp    {n, c}                           race: I've passed c checkpoints
 //   took   {e, l:[key, at, ...]}            pickups, mines, trap lines, balls used up (net/claims.ts)
 //   obj / objs / oedit                     objects put down, passed on, moved or re-set (track/objects.ts, net/objEdits.ts)
+//   blk    {e, l:[id,x,y,a,vx,vy,w,...]} / {e, h:[ids]}  loose blocks the sender moved, or put back (game/blocks.ts)
 //   fire / hit / bomb / bboom               shots and bombs (game/items.ts)
 //   blast  {x, y, r}                        an explosion to show (a missile on me)
 import { editor } from '../editor/editor';
@@ -31,6 +32,7 @@ import { applyRace, onRaceLeave, onRacePlayerMsg, raceOwnsTrack, sendRaceTo } fr
 import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack, vs } from '../mode/versus';
 import { MAP_OWNER } from '../config';
 import { onBlastMsg } from '../game/blasts';
+import { onBlocksMsg, sendBlocksTo } from '../game/blocks';
 import { onWeaponMsg } from '../game/items';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
@@ -188,7 +190,7 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
     case 'need':
       // The screen and match first: a `vs` for a new round rebuilds the track, so it must not land after it.
       // A built-in race map is fetched by each player, never sent (it is megabytes of lines).
-      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from, drawnOnly()); gameMsg(flagsMsg(), from); sendClaimsTo(from); }
+      if (room.host === room.me) { sendMenu(from); sendVsTo(from); sendRaceTo(from); if (!raceOwnsTrack()) sendState(from, drawnOnly()); gameMsg(flagsMsg(), from); sendClaimsTo(from); sendBlocksTo(from); }
       break;
     case 'flags':
       applyFlags(d);
@@ -243,6 +245,9 @@ function onGameMessage(from: string, d: Record<string, unknown>): void {
       break;
     case 'took':
       onTookMsg(from, d);
+      break;
+    case 'blk':
+      onBlocksMsg(from, d);
       break;
     case 'blast':
       onBlastMsg(d);

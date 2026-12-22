@@ -42,8 +42,10 @@ export interface Run {
   slide: boolean;
   roll: boolean;
   skid: boolean;
-  /** Seconds spent pushing at a wall. */
+  /** Seconds spent pushing at a wall, or a block. */
   pushT: number;
+  /** Pushing a loose block along, till this runs out (contact comes and goes). */
+  shoveT: number;
   // Input
   /** The left/right key as it was latched, and which way along the surface it means. */
   key: number;

@@ -29,6 +29,7 @@ const ROWS: Row[] = [
   { name: 'slide', every: 0.06, n: 12, warm: 1, look: (t) => (t < 0.08 ? { fwd: 500 } : t < 0.5 ? { st: 'slide', fwd: 450 } : { fwd: 300 }) },
   { name: 'roll', every: 0.04, n: 15, warm: 1, look: (t) => (t < 0.08 ? { fwd: 640 } : t < 0.4 ? { st: 'roll', fwd: 600 } : { fwd: 500 }) },
   { name: 'push', every: 0.06, n: 12, warm: 0.5, look: () => ({ st: 'push' }) },
+  { name: 'push a block', every: 0.04, n: 14, warm: 0.5, look: run(180, { st: 'push' }) },
   { name: 'wall slide, leap', every: 0.05, n: 14, warm: 0.4, look: (t) => (t < 0.25 ? { st: 'wall', up: -200 } : { st: 'air', fwd: 640, up: 660 - (t - 0.25) * 2000, n: 1, ev: 'walljump', v: 660 }) },
   { name: 'hang', every: 0.07, n: 12, warm: 0.6, look: (t) => (t < 0 ? { st: 'air', up: 200 } : { st: 'hang', n: 1, ev: 'grab', v: 350 }) },
   { name: 'climb', every: 0.03, n: 14, warm: 0, look: (t) => (t < 0.05 ? { st: 'hang' } : t < 0.33 ? { st: 'climb' } : { fwd: 0 }) },

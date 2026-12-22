@@ -28,7 +28,7 @@ import { COLLECTS, ITEMS, type CollectId, type ItemId, type PickupId } from './p
 import { prop, propRad, sanitizeProps, type ObjProps } from './objProps';
 import { dirAB, len, pingPong, radiusRound, ring, slabEnds, TAU } from './geom';
 import {
-  BARREL, BARREL_HW, BUBBLE_MIN, bubbleR, bumperBar, bumperEnds, bumperR, BUMPER_TH, CANNON_BASE, GADGET_TH, padEnds, padFlip, padStroke, plankEnds, PORTAL_R, windCorners, windW,
+  BARREL, BARREL_HW, blockBox, blockCorners, blockDist2, BUBBLE_MIN, bubbleR, bumperBar, bumperEnds, bumperR, BUMPER_TH, CANNON_BASE, GADGET_TH, padEnds, padFlip, padStroke, plankEnds, PORTAL_R, windCorners, windW,
 } from './gadgets';
 
 export { slabEnds } from './geom';
@@ -36,7 +36,7 @@ export { slabEnds } from './geom';
 export type HazardKind =
   | 'spike' | 'plat' | 'gate' | 'pend' | 'launch' | 'swing' | 'missile' | 'ferris' | 'slot' | 'mine'
   // The gadgets (track/gadgets.ts):
-  | 'bubble' | 'wind' | 'bumper' | 'belt' | 'tele' | 'seesaw' | 'pad' | 'cannon';
+  | 'bubble' | 'wind' | 'bumper' | 'belt' | 'tele' | 'seesaw' | 'pad' | 'cannon' | 'block';
 export type ObjKind = HazardKind | `c-${CollectId}` | `i-${ItemId}`;
 
 /** What an object is, for menus and the content filters. */
@@ -51,7 +51,7 @@ export type ObjCat = 'object' | 'collectable' | 'item';
  * launch, missile: at a, aiming towards b. ferris, slot: centre a, rim at b.
  * bubble: centre a, rim at b. wind, belt: from a to b (the way it blows, or
  * runs). tele: in at a, out at b. bumper, seesaw, pad: at a. cannon: at a,
- * aiming towards b.
+ * aiming towards b. block: a box with corners a and b, that moves about from there.
  */
 export interface Obj {
   id: string;
@@ -236,6 +236,10 @@ const HAZARDS: Record<HazardKind, ObjInfo> = {
   cannon: {
     name: 'Cannon', how: 'Tap where it sits; drag to aim. Ride into it, then jump or tap to fire', cat: 'object', icon: 'cannon', weight: 0.9, maxDrag: 300, minDrag: 30, tap: { x: 50, y: -50 },
     reach: (o) => ring({ x: o.x1, y: o.y1 }, BARREL + BARREL_HW), dist2: (o, x, y) => inside(toA(o, x, y), CANNON_BASE + 8), ext: () => BARREL + BARREL_HW + 30,
+  },
+  block: {
+    name: 'Block', how: 'Drag out a box, any size. It falls, slides and stacks: push it along on foot, or ride into it. Select it to make it foam, wood, stone or iron', cat: 'object', icon: 'block', weight: 1, maxDrag: 400, minDrag: 24, tap: { x: 60, y: -60 },
+    reach: (o) => blockCorners(blockBox(o)), dist2: blockDist2, size: 'Size', pad: 6,
   },
   mine: { name: 'Mine', how: 'Tap the track where it sits. Once it goes off it\'s gone for the rest of the race or versus round (in free draw it\'s back a little later)', cat: 'object', icon: 'mine', weight: 1, maxDrag: 0, minDrag: 0, tap: { x: 0, y: 0 }, reach: none, dist2: toA, pad: 20 },
 };

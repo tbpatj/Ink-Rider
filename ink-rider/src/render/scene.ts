@@ -1,5 +1,6 @@
 // Drawing one frame: the world under the camera, then everyone's vehicles.
 // Reads state only; the frame loop (src/loop.ts) decides what to draw.
+import { between } from './blocks';
 import { canvas, ctx } from '../dom';
 import { game, inCannonNow } from '../game/ride';
 import { heldCannon } from '../game/gadgets';
@@ -70,6 +71,7 @@ export function render(pose: DrawPose | null, alpha = 1): void {
   }
   const mine = inCannonNow() ? heldCannon() : null;
   if (mine && room.code) cannonRiders.set(mine.id, colorOf(room.me));
+  between.alpha = alpha;
   drawObjects(t, game.ride, drawShared(alpha, game.ride));
   drawPreview(t);
   drawSelection();
