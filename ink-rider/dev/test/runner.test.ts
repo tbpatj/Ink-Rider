@@ -2,7 +2,9 @@
 import { expect, flat, line, near, on, put, clear, Sim, trace } from './lib';
 import { arcPts, curve, type Pt } from '../playground/course';
 import { TUNE } from '../../src/character/tuning';
+import { BALL, blankMover, CIRCLE, fields, HITS, movers, SEG, type Field } from '../../src/physics/body';
 import { DT } from '../../src/physics/constants';
+import { BALL_R, PEND_R, PLAT_TH } from '../../src/track/objects';
 import { segs } from '../../src/track/track';
 import { ray, gather } from '../../src/character/world';
 
@@ -183,6 +185,76 @@ export const tests: Record<string, () => string | void> = {
     let hung = false;
     flat([...line([[0, 0], [-400, 0]]), ...line([[-600, 500], [600, 500]])], 20, 12).run('l', 1.5, (r) => { if (r.mode === 'hang') hung = true; });
     expect(hung, 'an open edge still grabbed');
+  },
+  'a pendulum or a tennis ball knocks it off its feet'() {
+    // A ball from the left at a runner standing, running, in the air, and one it comes down on.
+    const cases: [string, number, number, number, number, number, string][] = [
+      ['pendulum, standing', PEND_R, -120, -30, 300, 0, '.'], ['pendulum, slow', PEND_R, -60, -20, 60, 0, '.'],
+      ['tennis ball, standing', BALL_R, -200, -30, 700, 0, '.'], ['tennis ball, running at it', BALL_R, 200, -25, -500, 0, 'r'],
+      ['pendulum under it', PEND_R, 0, -60, 0, 0, 'up'],
+    ];
+    for (const [name, r, x, y, vx, vy, keys] of cases) {
+      const s = flat(FLOOR, 0, keys === 'up' ? -200 : 0);
+      if (keys !== 'up') s.run('.', 0.1);
+      let bx = x, by = y;
+      s.before = () => { bx += vx * DT; by += vy * DT; movers.list[0] = Object.assign(blankMover(), { shape: BALL, x1: bx, y1: by, x2: bx, y2: by, th: r, vx1: vx * DT, vy1: vy * DT, vx2: vx * DT, vy2: vy * DT, flags: HITS }); movers.n = 1; };
+      let mode = '';
+      s.run(keys === 'up' ? '.' : keys, 1.5, () => { if (s.crashed) { mode = s.crashed; return true; } return; });
+      expect(mode === 'kill', `${name}: crashed`);
+      if (vx && keys === '.') expect(s.s.vx > 40, `${name}: thrown along, ${s.s.vx.toFixed(0)}`);
+    }
+  },
+  'a ball crashes it at any speed and timing'() {
+    const missed: string[] = [];
+    for (const r of [PEND_R, BALL_R]) for (const v of [40, 150, 400, 700, 712, 1200, 2000]) for (const at of [0, 0.3, 0.6, 0.9]) for (const h of [-12, -30, -48]) for (const keys of ['.', 'l', 'r']) {
+      const s = flat(FLOOR).run(keys, 0.1), from = s.s.x + 100 + at * v * DT, y = h - (h === -12 && r === PEND_R ? 5 : 0);
+      let bx = from, popped = false;
+      movers.onTouch = () => { popped = true; };
+      s.before = () => { bx -= v * DT; movers.list[0] = Object.assign(blankMover(), { shape: BALL, x1: bx, y1: y, x2: bx, y2: y, th: r, vx1: -v * DT, vx2: -v * DT, flags: HITS, tag: 1 }); movers.n = popped ? 0 : 1; };
+      s.run(keys, Math.min(4, 400 / v), () => popped || !!s.crashed);
+      if (popped !== !!s.crashed || (!popped && !(keys === 'l' && v < 700))) missed.push(`r ${r} v ${v} at ${at} h ${h} ${keys} popped ${popped}`);
+    }
+    expect(!missed.length, `missed: ${missed.length}, ${missed.slice(0, 4).join('; ')}`);
+  },
+  'grabs a ferris wheel gondola as it comes by, and climbs on'() {
+    const got: string[] = [];
+    // [how the seat moves, px/s, and its tilt]
+    for (const [vx, vy, tilt] of [[0, 0, 0], [0, -90, 0], [0, 90, 0], [80, 40, 0], [-80, -60, 0], [0, 60, 0.2], [0, -300, 0]]) for (const way of [1, -1]) {
+      const s = flat(line([[-900, 600], [900, 600]]), 0, 0);
+      let cx = way * (20 + 54), cy = -36;
+      const c = Math.cos(tilt) * 54, d = Math.sin(tilt) * 54;
+      s.before = () => {
+        cx += vx * DT; cy += vy * DT;
+        movers.list[0] = Object.assign(blankMover(), { shape: SEG, x1: cx - c, y1: cy - d, x2: cx + c, y2: cy + d, th: PLAT_TH, vx1: vx * DT, vy1: vy * DT, vx2: vx * DT, vy2: vy * DT }); movers.n = 1;
+      };
+      s.s.vy = vy; // as if it had fallen in beside it
+      let hung = false, on = false;
+      s.run(way > 0 ? 'r' : 'l', 1.2, (r) => { if (r.mode === 'hang') hung = true; if (hung && r.mode === 'ground' && r.onMover) { on = true; return true; } return; });
+      got.push(`${vx},${vy}${tilt ? ' tilted' : ''} ${way}: ${hung ? 'hung' : '-'}${on ? ' on' : ''}`);
+    }
+    expect(got.every((g) => g.endsWith('hung on')), `every one grabbed and climbed: ${got.join('; ')}`);
+  },
+  'keeps its momentum out of a zero-G bubble'() {
+    const bubble = { shape: CIRCLE, cx: 0, cy: -130, ux: 1, uy: 0, hl: 150, hw: 150, g: 0, wind: 0, drag: 0, feather: 20 } as Field;
+    const go = (keys: string, held: number, g = 0): { inside: number; out: number; top: number; vx: number } => {
+      const s = flat(FLOOR).run('.', 0.2);
+      fields.list[0] = { ...bubble, g }; fields.n = 1;
+      let inside = 0, out = 0, top = 0, vx = 0;
+      const see = (r: { x: number; y: number; vx: number; vy: number }): void => { top = Math.max(top, -r.y); if (r.y > -270) { if (!out) inside = -r.vy; } else if (r.y < -310 && !out) { out = -r.vy; vx = r.vx; } };
+      s.jump(keys, held, see).run(keys, 1.6, see);
+      fields.n = 0;
+      return { inside, out, top, vx };
+    };
+    const tap = go('.', 0.03), hold = go('.', 0.6), run = go('r', 0.03);
+    expect(tap.inside > 400 && tap.inside < 600, `a tap floats up, not a rocket: ${tap.inside.toFixed(0)}`);
+    expect(hold.inside > tap.inside + 150, `held goes faster: ${hold.inside.toFixed(0)}`);
+    for (const [n, g] of [['tap', tap], ['hold', hold], ['run', run]] as const) {
+const slowed = Math.sqrt(Math.max(0, g.inside * g.inside - 2 * 1000 * 45));
+      expect(g.out > slowed - 40, `${n}: only gravity slows it as it leaves, ${g.inside.toFixed(0)} to ${g.out.toFixed(0)}, not ${slowed.toFixed(0)}`);
+      const most = 281 + (g.inside * g.inside) / 2000;
+      expect(g.top > most - 60, `${n}: carried up by it to about ${most.toFixed(0)}, got ${g.top.toFixed(0)}`);
+    }
+    return `tap ${tap.inside.toFixed(0)} px/s to ${tap.top.toFixed(0)} up, held ${hold.inside.toFixed(0)} to ${hold.top.toFixed(0)}`;
   },
   'walks off a ledge and falls, a slow one too'() {
     for (const v of [130, 660]) {

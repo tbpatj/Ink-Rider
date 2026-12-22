@@ -15,7 +15,7 @@ import { rideType } from '../track/content';
 import { findLedge, ledge } from './ledge';
 import type { Ev, Run } from './state';
 import { TUNE as T } from './tuning';
-import { blocked, corner, crosses, faceAt, gather, hits, kills, lineSolid, ray, rayHit, soft, sweep, swept, touching, type Hit } from './world';
+import { blocked, corner, crosses, faceAt, gather, hits, kills, knocks, lineSolid, ray, rayHit, soft, sweep, swept, touching, type Hit } from './world';
 
 const RAD = Math.PI / 180;
 const cosd = (a: number): number => Math.cos(a * RAD);
@@ -146,10 +146,14 @@ function pushOut(): void {
         const q = hits[i], cx = S.x + S.ux * h - q.qx, cy = S.y + S.uy * h - q.qy;
         const depth = Math.min(r - (cx * q.nx + cy * q.ny), r - q.d); // less what this pass has done
         if (depth <= 0) continue;
-        // Something comes down on our head: duck first.
-        if (c && !S.crouch && S.mode === 'ground' && q.nx * S.ux + q.ny * S.uy < -0.3) { S.crouch = true; moved = true; c = 99; break; }
+        // A ball: told here, since thrown clear below we'd be out of its reach by touch(). No ducking what already hit us.
+        if (knocks(q)) S.kill = true;
+        // Something else comes down on our head: duck first.
+        if (c && !S.crouch && !knocks(q) && S.mode === 'ground' && q.nx * S.ux + q.ny * S.uy < -0.3) { S.crouch = true; moved = true; c = 99; break; }
         S.x += q.nx * depth; S.y += q.ny * depth; moved = true;
         if (q.mover) {
+          // Heard of here, as above.
+          if (q.mover.tag >= 0) movers.onTouch(q.mover.tag, q.nx, q.ny);
           if (it === 3) deepMover = Math.max(deepMover, depth / r);
           // It knocks us with its own speed (a tennis ball, a swinging gate).
           const vn = (q.vx * q.nx + q.vy * q.ny) / DT, ours = S.vx * q.nx + S.vy * q.ny;
@@ -543,6 +547,14 @@ function air(): void {
   if (S.buffer > 0 && !R.damp && airJump(a, hx, hy)) S.buffer = 0;
   // Gravity.
   const up = S.vx * S.ex + S.vy * S.ey, windy = wind.x !== 0 || wind.y !== 0;
+  if (Math.abs(R.gHere) < 0.5) {
+    // (Nearly) no gravity: whatever speed we have is ours to keep, out of it too. A tapped jump is a gentle push off, a held one a hard one.
+    S.lofted = true;
+    if (S.jumping && !jumpHeld()) {
+      const over = Math.min(up - T.floatTap, 6000 * DT);
+      if (over > 0) { S.vx -= S.ex * over; S.vy -= S.ey * over; } else S.jumping = false;
+    }
+  }
   if (!float) {
     let k = S.lofted || windy ? 1 : T.gravity;
     if (!S.lofted && S.jumping && up > 0 && !jumpHeld()) k *= T.cut;
@@ -741,10 +753,13 @@ function airJump(a: number, hx: number, hy: number): boolean {
 const HANG_UP = 44, HANG_OUT = 13;
 
 function grab(a: number, hx: number, hy: number): void {
-  const up = S.vx * S.ex + S.vy * S.ey, vh = S.vx * hx + S.vy * hy;
-  if (up > 420 || S.ux * S.ex + S.uy * S.ey < 0.9) return;
-  const side = a || (Math.abs(vh) > 60 ? Math.sign(vh) : 0);
-  if (!side || (a && vh * a < -60) || !findLedge(S, side, hx, hy)) return;
+  const vh0 = S.vx * hx + S.vy * hy;
+  if (S.ux * S.ex + S.uy * S.ey < 0.9) return;
+  const side = a || (Math.abs(vh0) > 60 ? Math.sign(vh0) : 0);
+  if (!side || !findLedge(S, side, hx, hy)) return;
+  // Our speed past the edge, which may be moving itself (a gondola).
+  const vx = S.vx - ledge.vx / DT, vy = S.vy - ledge.vy / DT, up = vx * S.ex + vy * S.ey, vh = vx * hx + vy * hy;
+  if (up > 420 || (a && vh * a < -60 && !ledge.mover) || (ledge.mover && vh * side < -300)) return;
   // Rising, and this jump will clear it anyway: no grabbing.
   if (up > 0 && (up * up) / (2 * G * T.gravity) > (ledge.x - S.x) * S.ex + (ledge.y - S.y) * S.ey + 6) return;
   const x = ledge.x - hx * side * HANG_OUT - S.ex * HANG_UP, y = ledge.y - hy * side * HANG_OUT - S.ey * HANG_UP;
@@ -851,6 +866,12 @@ function touch(s: Run): void {
       any = true;
       if (q.type === 't' && q.seg) traps.touch(q.seg, traps.now);
       if (kills(q)) s.kill = true;
+      if (knocks(q)) {
+        // Off our feet, thrown at its speed.
+        s.kill = true;
+        const by = (q.vx * q.nx + q.vy * q.ny) / DT - (s.vx * q.nx + s.vy * q.ny);
+        if (by > 0) { s.vx += q.nx * by; s.vy += q.ny * by; }
+      }
       if (q.mover && q.mover.tag >= 0) movers.onTouch(q.mover.tag, q.nx, q.ny);
     }
   }

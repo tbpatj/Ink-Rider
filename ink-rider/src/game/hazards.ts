@@ -15,7 +15,7 @@
 // close to our rider; from then on it is ours: it homes in, stepped with our
 // ride, and only we see it turn. When it hits someone it stops for everyone
 // (`blast {m}`), homing on them or not.
-import { centre, fields, GIVEN, KILL, movers, rideTouches, type Field, type Mover, type Ride } from '../physics/body';
+import { centre, fields, GIVEN, HITS, KILL, movers, rideTouches, type Field, type Mover, type Ride } from '../physics/body';
 import { DT, G } from '../physics/constants';
 import { contentVersion, objOn, rideType } from '../track/content';
 import {
@@ -394,7 +394,7 @@ const PARTS: Record<HazardKind, PartsDef> = {
   spike: { moves: false, shots: false, parts: (o) => { seg(o.x1, o.y1, o.x2, o.y2, 5, KILL); } },
   plat: { moves: true, shots: true, parts: (o, t) => { plank(platAt(o, t), platW(o), tiltOf(o)); } },
   gate: { moves: true, shots: true, parts: (o, t) => { const g = gateBar(o, t); seg(g[0], g[1], g[2], g[3], 4); } },
-  pend: { moves: true, shots: true, parts: (o, t) => { const c = pendAt(o, t); ball(c.x, c.y, PEND_R); } },
+  pend: { moves: true, shots: true, parts: (o, t) => { const c = pendAt(o, t); ball(c.x, c.y, PEND_R, HITS); } },
   launch: {
     moves: false, shots: false, far: true,
     parts: (o, t, _ms, live) => {
@@ -403,7 +403,7 @@ const PARTS: Record<HazardKind, PartsDef> = {
       eachBall(o, t, (k, x, y, vx, vy) => {
         const key = ballKey(o.id, bornMs(fireTime(o, k)));
         if (!nearBox(x, y, x, y, BALL_R) || !isFree(key)) return;
-        const m = ball(x, y, BALL_R);
+        const m = ball(x, y, BALL_R, HITS);
         given(m, vx, vy);
         tag(m, popBall, o, key);
       });

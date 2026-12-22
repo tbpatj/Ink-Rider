@@ -2,7 +2,7 @@
 // wheels...) as one list of surfaces, gathered once a step, and the questions
 // the controller asks of it. Nothing is allocated per step once the lists
 // have grown.
-import { BALL, BOUNCES, crumbled, DISC, discDist, KILL, movers, SEG, SOFT, type Mover } from '../physics/body';
+import { BALL, BOUNCES, crumbled, DISC, discDist, HITS, KILL, movers, SEG, SOFT, type Mover } from '../physics/body';
 import { rideType } from '../track/content';
 import type { LineTypeId } from '../track/lineTypes';
 import { near, type Seg } from '../track/track';
@@ -106,6 +106,8 @@ function hitMover(m: Mover, x: number, y: number, reach: number): void {
 
 /** Deadly to touch (spikes). */
 export const kills = (h: Hit): boolean => h.mover !== null && (h.mover.flags & KILL) !== 0;
+/** Knocks us over (a wrecking ball, a tennis ball). */
+export const knocks = (h: Hit): boolean => h.mover !== null && (h.mover.flags & HITS) !== 0;
 /** A bumper: it throws you off by itself, never ground. */
 export const soft = (h: Hit): boolean => h.mover !== null && (h.mover.flags & SOFT) !== 0;
 

@@ -36,7 +36,7 @@ export interface Contact {
 }
 
 /** A mover's flags. */
-export const KILL = 1, BOUNCES = 2, SOFT = 4, /** Its motion (vx1..vy2) was given, not worked out from where it was. */ GIVEN = 8;
+export const KILL = 1, BOUNCES = 2, SOFT = 4, /** Its motion (vx1..vy2) was given, not worked out from where it was. */ GIVEN = 8, /** Flies at you (a wrecking ball, a tennis ball): any touch knocks someone on foot over. */ HITS = 16;
 
 /** A mover's shape. */
 export const SEG = 0, BALL = 1, DISC = 2;
@@ -73,7 +73,7 @@ export interface Mover {
   notchR: number;
   /** A segment's surface running from a to b, px per step, the part itself still (a conveyor). Never crushes. */
   belt: number;
-  /** KILL, BOUNCES, SOFT, GIVEN. */
+  /** KILL, BOUNCES, SOFT, GIVEN, HITS. */
   flags: number;
   /** Something that wants to know we touched it (a tennis ball pops): onTouch gets it. -1 for nothing. */
   tag: number;

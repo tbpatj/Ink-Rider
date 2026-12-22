@@ -59,6 +59,8 @@ export const TUNE = {
   airTurn: 2300,
   airSpeed: 560,
   airDrag: 500,
+  /** Without gravity, the speed a tapped jump floats off at (a held one keeps all of `jump`). */
+  floatTap: 540,
   swim: 320,
   swimAccel: 500,
   // Walls (SebLague's three jumps, as shares of `jump`)
