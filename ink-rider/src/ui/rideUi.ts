@@ -167,7 +167,11 @@ export function initRideButtons(): void {
   $('toCp').onclick = toCheckpoint;
   $('banner').onclick = () => { if (isOver()) togglePlay(); };
   $('vehicle').onclick = () => cycleVehicle();
-  $('heldItem').onclick = () => useHeldItem();
+  // A tap on the held item uses it, but not a finger of a pinch or pan that landed on it.
+  let chipFingers = 0;
+  $('heldItem').addEventListener('touchstart', (e) => { chipFingers = e.touches.length; }, { passive: true });
+  document.addEventListener('touchstart', (e) => { if (chipFingers) chipFingers = Math.max(chipFingers, e.touches.length); }, { capture: true, passive: true });
+  $('heldItem').onclick = () => { const multi = chipFingers > 1; chipFingers = 0; if (!multi) useHeldItem(); };
   hands.changed = () => { shownPowers = '\u0000'; };
   // Keep focus off buttons so Space and Enter never "click" the last one pressed.
   document.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button')) e.preventDefault(); });

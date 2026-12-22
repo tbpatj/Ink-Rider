@@ -13,7 +13,7 @@
 // will (so both hold the same numbers), given the next revision, applied,
 // and queued for the next flush (net/objEdits.ts).
 import { coarsePointer } from '../dom';
-import { rideRunning, riding } from '../game/ride';
+import { game, rideRunning } from '../game/ride';
 import { rules } from '../mode/rules';
 import { queueObjEdit } from '../net/objEdits';
 import { cam, toScreen, toWorld } from '../render/camera';
@@ -85,8 +85,11 @@ export const selectedSegs = (): Seg[] => [...sel.segs].map((id) => segs.get(id))
  */
 export const handlesLive = (): boolean => editor.tool === 'select' && rules.select && !(coarsePointer() && rideRunning());
 
-/** Selected objects that move draw at rest while being edited, but not while a ride is in motion: a rider sees them as they really are. */
-export const heldStill = (o: Obj): boolean => sel.objs.has(o.id) && handlesLive() && !riding();
+/**
+ * Selected objects that move draw at rest while being edited, but not while a
+ * ride is still in the world (riding or crashed): it meets them as they really move.
+ */
+export const heldStill = (o: Obj): boolean => sel.objs.has(o.id) && handlesLive() && !(rideRunning() && !game.ride!.lost && !game.finished);
 
 /** The one object whose handles show: when it's all that's selected. */
 export const handleObj = (): Obj | null => (sel.objs.size === 1 && !sel.segs.size ? objs.get([...sel.objs][0]) ?? null : null);

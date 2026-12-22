@@ -70,6 +70,8 @@ let press: {
   /** Shift was down when it went down (the select tool: add to the selection). */
   shift: boolean;
 } | null = null;
+/** On a Mac, Ctrl+click is a right click. */
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 /** Shift, as of the last pointer event (the select tool's knob snaps coarser with it). */
 let shiftHeld = false;
 
@@ -192,8 +194,19 @@ function callOff(): void {
 
 /** Fingers that came down within this of each other are one gesture (a pinch that started half on a panel). */
 const TOGETHER_MS = 250;
-/** When each finger on the screen came down (touch identifiers), rebuilt from every touchstart's full list. */
-const fingerAt = new Map<number, number>();
+/** When each finger on the screen came down (touch identifiers) and whether off the canvas, rebuilt from every touchstart's full list. */
+const fingerAt = new Map<number, { t: number; off: boolean }>();
+
+/** Did a finger come down off the canvas just now (a browser may tell us before or after the canvas's own pointerdown)? */
+const offCanvasSoon = (t: number): boolean => [...fingerAt.values()].some((f) => f.off && Math.abs(t - f.t) < TOGETHER_MS);
+
+/** Forget every finger (one may have lifted unheard: the app went to the background). */
+function resetTouches(): void {
+  touches.clear();
+  fingerAt.clear();
+  pinch = null;
+  voided = false;
+}
 
 /**
  * Every finger on the screen, wherever it landed: a second one that came down
@@ -206,10 +219,12 @@ function onTouchStart(e: TouchEvent): void {
   const now = e.timeStamp, live = new Set<number>();
   for (const t of e.touches) live.add(t.identifier);
   for (const id of fingerAt.keys()) if (!live.has(id)) fingerAt.delete(id);
-  for (const t of e.changedTouches) fingerAt.set(t.identifier, now);
-  if (e.touches.length < 2 || pinch || !touches.size || !editing()) return;
+  for (const t of e.changedTouches) fingerAt.set(t.identifier, { t: now, off: t.target !== canvas });
+  if (e.touches.length < 2 || pinch || !touches.size) return;
   const offCanvas = [...e.changedTouches].some((t) => t.target !== canvas);
-  const withOther = [...e.touches].some((t) => now - (fingerAt.get(t.identifier) ?? -Infinity) < TOGETHER_MS && ![...e.changedTouches].some((c) => c.identifier === t.identifier));
+  // Riding: a finger coming down on a button or the item chip makes it two fingers, not a tap that uses the item.
+  if (!editing()) { if (press?.item && offCanvas) dropPress(); return; }
+  const withOther = [...e.touches].some((t) => now - (fingerAt.get(t.identifier)?.t ?? -Infinity) < TOGETHER_MS && ![...e.changedTouches].some((c) => c.identifier === t.identifier));
   if (!offCanvas && !withOther) return;
   const item = !!press?.item;
   callOff();
@@ -247,9 +262,12 @@ function onPointerDown(e: PointerEvent): void {
   closeMenus();
   const touch = e.pointerType === 'touch';
   if (touch) {
+    if (e.isPrimary) resetTouches(); // no other finger is down: any we still hold lifted unheard
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size >= 2) { if (touches.size === 2) { voided = false; startPinch(); } return; }
     if (pinch || voided) return;
+    // Down together with a finger on a panel or a button: two fingers, not a tap or a stroke.
+    if (offCanvasSoon(e.timeStamp)) { voided = true; return; }
   }
   dropPress();
   gestureType = e.pointerType;
@@ -258,14 +276,14 @@ function onPointerDown(e: PointerEvent): void {
   // while racing (no drawing) at once; otherwise only a tap, so strokes still
   // draw and a pinch or a pan doesn't spend it.
   // In a cannon: a click fires it at once; a touch fires on a tap (not the first finger of a pinch).
-  const cannon = inCannonNow() && e.button === 0 && !e.ctrlKey;
+  const cannon = inCannonNow() && e.button === 0 && !(MAC && e.ctrlKey);
   if (cannon && e.pointerType === 'mouse') { queueJump(); return; }
-  const item = cannon || (!!hands.held && riding() && e.button === 0 && !e.ctrlKey && !!room.code);
+  const item = cannon || (!!hands.held && riding() && e.button === 0 && !(MAC && e.ctrlKey) && !!room.code);
   if (item && !rules.draw && e.pointerType === 'mouse') { useHeldItem(w); return; }
   const noEdit = noEditNow(e);
   if (noEdit) editor.pointer.inside = false; // no tool preview under a finger while riding
   // A Mac's Ctrl+click is a right click: it pans too, never draws or places.
-  const ctrlClick = e.pointerType === 'mouse' && e.button === 0 && e.ctrlKey;
+  const ctrlClick = MAC && e.pointerType === 'mouse' && e.button === 0 && e.ctrlKey;
   const pan = !noEdit && (editor.tool === 'pan' || e.button === 1 || e.button === 2 || ctrlClick);
   if (pan) {
     panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
@@ -290,7 +308,7 @@ function onPointerMove(e: PointerEvent): void {
   shiftHeld = e.shiftKey;
   if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   // A right button pressed during a left-button drag (a chord): what the left one was doing is called off.
-  if (e.pointerType === 'mouse' && e.button === 2 && (e.buttons & 1)) { callOff(); return; }
+  if (e.pointerType === 'mouse' && e.button === 2 && (e.buttons & 1)) { callOff(); dropPress(); return; } // an item tap too
   if (pinch) { movePinch(pinch); return; }
   if (voided && touches.has(e.pointerId)) return;
   const w = toWorld(e.clientX, e.clientY);
@@ -399,4 +417,8 @@ export function initCanvasInput(): void {
   canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') editor.pointer.inside = false; });
   canvas.addEventListener('wheel', onWheel, { passive: false });
   document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+  // iOS may skip pointerup and pointercancel when the app goes to the background.
+  addEventListener('blur', resetTouches);
+  addEventListener('pagehide', resetTouches);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetTouches(); });
 }
