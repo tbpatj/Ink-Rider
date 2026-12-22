@@ -30,8 +30,10 @@ export function toggleMenu(id: string): boolean {
   return open;
 }
 
-const KEYS_HELP = '<kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart';
-const SLED_HELP = 'No steering: hold on! <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart';
+const KEYS_HELP = '<kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause';
+const SLED_HELP = 'No steering: hold on! <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause';
+/** Enter and R, unless a crash puts you back by itself (crashBack: no checkpoint to go back to). */
+const backHelp = (): string => (rules.crashBack === null ? ' <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart' : ' <kbd>R</kbd> restart');
 
 /** Bring every ride control in line with the ride's state. */
 export function updateRideUi(): void {
@@ -46,7 +48,7 @@ export function updateRideUi(): void {
   onion.hidden = !ride || !ride.paused || ride.t === 0 || over;
   onion.classList.toggle('on', settings.onion);
   onion.title = `Onion skin: ${settings.onion ? 'on' : 'off'} (O)`;
-  const cp = savedCheckpoint();
+  const cp = rules.crashBack === null ? savedCheckpoint() : null;
   $('toCp').hidden = !cp;
   const vb = $('vehicle');
   setIcon(vb, game.vehicle);
@@ -55,7 +57,7 @@ export function updateRideUi(): void {
   const inRoom = !!room.code;
   const controls = hasControls(VEHICLES[game.vehicle]);
   $('rideInfo').hidden = !inRoom || !ride || (ride.paused && ride.t === 0);
-  $('keysHelp').innerHTML = controls ? KEYS_HELP : SLED_HELP;
+  $('keysHelp').innerHTML = (controls ? KEYS_HELP : SLED_HELP) + backHelp();
   const ridingTouch = rideRunning() && coarsePointer();
   // Out of the round or finished in a race: nothing left to steer, and the buttons would cover the watch list.
   const raceOver = rules.ride === 'off' || (rules.ride === 'race' && (game.finished || !!ride?.lost));

@@ -3,12 +3,9 @@
 // new kind must have one); pickups all share one look, a bobbing outlined badge
 // with their picture (render/pickupArt.ts): round for collectables, a box for items.
 import { ctx } from '../dom';
-import { editor } from '../editor/editor';
-import { sel } from '../editor/select';
+import { heldStill } from '../editor/select';
 import { ballPopped, eachBall, eachMissile, showMissileBursts } from '../game/hazards';
 import { pickupThere } from '../game/pickups';
-import { rideRunning } from '../game/ride';
-import { rules } from '../mode/rules';
 import type { Ride } from '../physics/body';
 import { objOn } from '../track/content';
 import {
@@ -299,9 +296,6 @@ export function drawObjects(t: number, ride: Ride | null, ms: number): void {
     if (d.rest && heldStill(o)) d.rest(o); else d.draw(o, t, ride, ms);
   }
 }
-
-/** Being edited with the select tool (not while riding): kinds that have a rest drawing hold still. */
-const heldStill = (o: Obj): boolean => sel.objs.has(o.id) && editor.tool === 'select' && rules.select && !rideRunning();
 
 /** A pendulum or swing at rest, with how far it swings marked. */
 function swungRest(o: Obj): void {

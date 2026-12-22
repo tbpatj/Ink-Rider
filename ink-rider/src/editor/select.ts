@@ -13,6 +13,8 @@
 // will (so both hold the same numbers), given the next revision, applied,
 // and queued for the next flush (net/objEdits.ts).
 import { coarsePointer } from '../dom';
+import { rideRunning, riding } from '../game/ride';
+import { rules } from '../mode/rules';
 import { queueObjEdit } from '../net/objEdits';
 import { cam, toScreen, toWorld } from '../render/camera';
 import { room } from '../state';
@@ -21,7 +23,7 @@ import { prop, PROPS, propRad, sameProps, sanitizeProps, type ObjProps, type Pro
 import { closestOnSeg, near, segs, segVersion, type Seg } from '../track/track';
 import { toast } from '../ui/toast';
 import { r1, type Vec } from '../util/math';
-import { eraseIds, objBlocked, objDist2 } from './editor';
+import { editor, eraseIds, objBlocked, objDist2 } from './editor';
 
 export const sel = {
   objs: new Set<string>(),
@@ -75,6 +77,16 @@ export function pruneSelection(): void {
 
 export const selectedObjs = (): Obj[] => [...sel.objs].map((id) => objs.get(id)).filter((o): o is Obj => !!o);
 export const selectedSegs = (): Seg[] => [...sel.segs].map((id) => segs.get(id)).filter((s): s is Seg => !!s);
+
+/**
+ * Do the selection's handles show and work? With the select tool, ride or no
+ * ride: they sit at the object's anchor, which never moves. Not on a touch
+ * screen while a ride is going, where touches can't edit (input/canvasInput.ts).
+ */
+export const handlesLive = (): boolean => editor.tool === 'select' && rules.select && !(coarsePointer() && rideRunning());
+
+/** Selected objects that move draw at rest while being edited, but not while a ride is in motion: a rider sees them as they really are. */
+export const heldStill = (o: Obj): boolean => sel.objs.has(o.id) && handlesLive() && !riding();
 
 /** The one object whose handles show: when it's all that's selected. */
 export const handleObj = (): Obj | null => (sel.objs.size === 1 && !sel.segs.size ? objs.get([...sel.objs][0]) ?? null : null);
@@ -284,7 +296,7 @@ export function handlesOf(o: Obj): Partial<Record<Handle, Vec>> {
 
 /** The handle under w, if the one object with handles has one there (the end before the move, which it may sit on). */
 export function handleAt(w: Vec): Handle | null {
-  const o = handleObj();
+  const o = handlesLive() ? handleObj() : null;
   if (!o) return null;
   const r = handlePx() / cam.zoom, hs = handlesOf(o);
   for (const h of ['knob', 'end', 'x', 'y', 'move'] as Handle[]) {

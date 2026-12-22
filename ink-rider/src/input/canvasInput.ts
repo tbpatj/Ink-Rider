@@ -49,6 +49,12 @@ let eraseHeld = false;
 let replacing: Set<string> | null = null;
 const touches = new Map<number, Vec>(); // pointerId -> screen position
 let pinch: { d0: number; zoom0: number; world: Vec } | null = null; // while two fingers are (or were) down
+/**
+ * A one-finger edit was called off because another finger came down off the
+ * canvas (on a panel or a button): nothing more from the canvas's fingers
+ * until they are all up, as after a pinch.
+ */
+let voided = false;
 
 /**
  * A press waiting to see what it is: a touch (a tap, a drag, or the first
@@ -166,6 +172,51 @@ function dragTo(w: Vec): void {
   }
 }
 
+/** A one-finger edit under way on the canvas: waiting, drawing, erasing, placing, or a selection box or handle. */
+const editing = (): boolean =>
+  !!press?.edit || !!editor.stroke || !!editor.objDrag || eraseHeld || !!replacing || !!sel.rect || !!sel.drag;
+
+/**
+ * Call off the edit under way: the stroke and the object being placed are
+ * taken back, a waiting press does nothing (a tap may still use the item in
+ * our hands), and a two-tap object's first point is dropped (this may have
+ * been its second tap). An erase or replace already done stays.
+ */
+function callOff(): void {
+  if (!editing() && !editor.objFirst) return;
+  cancelStroke();
+  if (press?.item) press.edit = false; else dropPress();
+  endDrags();
+  dropObjFirst();
+}
+
+/** Fingers that came down within this of each other are one gesture (a pinch that started half on a panel). */
+const TOGETHER_MS = 250;
+/** When each finger on the screen came down (touch identifiers), rebuilt from every touchstart's full list. */
+const fingerAt = new Map<number, number>();
+
+/**
+ * Every finger on the screen, wherever it landed: a second one that came down
+ * on a panel or a button (which the canvas never hears of, so it can't be a
+ * pinch) calls off a one-finger edit, so it isn't drawn or put down; so does a
+ * canvas finger that came down with one there. A finger that was already
+ * resting off the canvas (a thumb holding the tablet) doesn't.
+ */
+function onTouchStart(e: TouchEvent): void {
+  const now = e.timeStamp, live = new Set<number>();
+  for (const t of e.touches) live.add(t.identifier);
+  for (const id of fingerAt.keys()) if (!live.has(id)) fingerAt.delete(id);
+  for (const t of e.changedTouches) fingerAt.set(t.identifier, now);
+  if (e.touches.length < 2 || pinch || !touches.size || !editing()) return;
+  const offCanvas = [...e.changedTouches].some((t) => t.target !== canvas);
+  const withOther = [...e.touches].some((t) => now - (fingerAt.get(t.identifier) ?? -Infinity) < TOGETHER_MS && ![...e.changedTouches].some((c) => c.identifier === t.identifier));
+  if (!offCanvas && !withOther) return;
+  const item = !!press?.item;
+  callOff();
+  // An item tap still to come is left to finish (a thumb may be on a button); anything else waits for every finger up.
+  if (!item) voided = true;
+}
+
 function touchMid(): Vec & { d: number } {
   const [a, b] = [...touches.values()];
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
@@ -197,8 +248,8 @@ function onPointerDown(e: PointerEvent): void {
   const touch = e.pointerType === 'touch';
   if (touch) {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size >= 2) { if (touches.size === 2) startPinch(); return; }
-    if (pinch) return;
+    if (touches.size >= 2) { if (touches.size === 2) { voided = false; startPinch(); } return; }
+    if (pinch || voided) return;
   }
   dropPress();
   gestureType = e.pointerType;
@@ -207,13 +258,15 @@ function onPointerDown(e: PointerEvent): void {
   // while racing (no drawing) at once; otherwise only a tap, so strokes still
   // draw and a pinch or a pan doesn't spend it.
   // In a cannon: a click fires it at once; a touch fires on a tap (not the first finger of a pinch).
-  const cannon = inCannonNow() && e.button === 0;
+  const cannon = inCannonNow() && e.button === 0 && !e.ctrlKey;
   if (cannon && e.pointerType === 'mouse') { queueJump(); return; }
-  const item = cannon || (!!hands.held && riding() && e.button === 0 && !!room.code);
+  const item = cannon || (!!hands.held && riding() && e.button === 0 && !e.ctrlKey && !!room.code);
   if (item && !rules.draw && e.pointerType === 'mouse') { useHeldItem(w); return; }
   const noEdit = noEditNow(e);
   if (noEdit) editor.pointer.inside = false; // no tool preview under a finger while riding
-  const pan = !noEdit && (editor.tool === 'pan' || e.button === 1 || e.button === 2);
+  // A Mac's Ctrl+click is a right click: it pans too, never draws or places.
+  const ctrlClick = e.pointerType === 'mouse' && e.button === 0 && e.ctrlKey;
+  const pan = !noEdit && (editor.tool === 'pan' || e.button === 1 || e.button === 2 || ctrlClick);
   if (pan) {
     panning = { sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y };
     cam.follow = false;
@@ -222,8 +275,8 @@ function onPointerDown(e: PointerEvent): void {
   shiftHeld = e.shiftKey;
   if (edit && editor.tool === 'select') {
     if (!selecting()) return;
-    // On a handle of the selection: drag it now (not while riding: the objects are moving under you).
-    const h = rideRunning() ? null : handleAt(w);
+    // On a handle of the selection: drag it now.
+    const h = handleAt(w);
     if (h) { beginHandle(h, w, e.shiftKey); return; }
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, w, t: performance.now(), touch, path: [], edit, item, follow, dragged: false, timer: null, shift: e.shiftKey };
     return;
@@ -236,7 +289,10 @@ function onPointerDown(e: PointerEvent): void {
 function onPointerMove(e: PointerEvent): void {
   shiftHeld = e.shiftKey;
   if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  // A right button pressed during a left-button drag (a chord): what the left one was doing is called off.
+  if (e.pointerType === 'mouse' && e.button === 2 && (e.buttons & 1)) { callOff(); return; }
   if (pinch) { movePinch(pinch); return; }
+  if (voided && touches.has(e.pointerId)) return;
   const w = toWorld(e.clientX, e.clientY);
   if (press?.id === e.pointerId && press.edit) {
     // Waiting: remember the way (replayed when it starts), start once it's a drag.
@@ -257,8 +313,8 @@ function onPointerMove(e: PointerEvent): void {
 }
 
 function onPointerEnd(e: PointerEvent): void {
-  if (touches.delete(e.pointerId) && pinch) {
-    if (!touches.size) pinch = null;
+  if (touches.delete(e.pointerId) && (pinch || voided)) {
+    if (!touches.size) { pinch = null; voided = false; }
     return; // fingers lifting after a pinch never draw
   }
   if (pinch) return;
@@ -299,8 +355,8 @@ function onPointerEnd(e: PointerEvent): void {
 
 /** The browser took the pointer away (a system gesture, a palm): nothing it was doing counts. */
 function onPointerCancel(e: PointerEvent): void {
-  if (touches.delete(e.pointerId) && pinch) {
-    if (!touches.size) pinch = null;
+  if (touches.delete(e.pointerId) && (pinch || voided)) {
+    if (!touches.size) { pinch = null; voided = false; }
     return;
   }
   if (press?.id === e.pointerId) dropPress();
@@ -342,4 +398,5 @@ export function initCanvasInput(): void {
   canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') editor.pointer.inside = false; });
   canvas.addEventListener('wheel', onWheel, { passive: false });
+  document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
 }

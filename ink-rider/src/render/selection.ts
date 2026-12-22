@@ -1,10 +1,7 @@
 // The select tool on screen (editor/select.ts): what's selected lit up, the
 // one object's handles, and the rectangle being dragged.
 import { coarsePointer, ctx } from '../dom';
-import { editor } from '../editor/editor';
-import { ARM_PX, handleObj, handlesOf, pruneSelection, sel, selectedObjs, selectedSegs, type Handle } from '../editor/select';
-import { rideRunning } from '../game/ride';
-import { rules } from '../mode/rules';
+import { ARM_PX, handleObj, handlesLive, handlesOf, pruneSelection, sel, selectedObjs, selectedSegs, type Handle } from '../editor/select';
 import { cam } from './camera';
 import { drawObjSel } from './objects';
 
@@ -31,7 +28,7 @@ export function drawSelection(): void {
   }
   ctx.setLineDash([]);
   for (const o of selectedObjs()) drawObjSel(o);
-  if (editor.tool === 'select' && rules.select && !rideRunning()) drawHandles();
+  if (handlesLive()) drawHandles();
 }
 
 const COLORS: Record<Handle, string> = { move: BLUE, x: '#dc2626', y: '#16a34a', end: BLUE, knob: '#d97706' };

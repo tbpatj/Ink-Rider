@@ -211,9 +211,13 @@ export function restart(): void {
   if (mayRespawn()) spawn(game.vehicle, false);
 }
 
-/** Back to the saved checkpoint, or the start if there is none. */
+/**
+ * Back to the saved checkpoint, or the start if there is none. Not with
+ * crashBack (versus): a crash puts you back by itself, so there's nothing to
+ * go back to, and Enter (also the key that skips a wait) must never crash you.
+ */
 export function toCheckpoint(): void {
-  if (rules.crashBack !== null) { bail(); return; }
+  if (rules.crashBack !== null) return;
   if (mayRespawn()) spawn(game.vehicle, false, true);
 }
 
