@@ -38,6 +38,10 @@ export function findLedge(s: Run, side: number, hx0: number, hy0: number): boole
   const cx = x + hx * 11 + nx * 11.5, cy = y + hy * 11 + ny * 11.5;
   if (blocked(cx, cy, 11, 1.5) || blocked(cx + s.ex * 13, cy + s.ey * 13, 8, 1)) return false;
   if (crosses(s.x + s.ux * 39, s.y + s.uy * 39, x - hx * 3 + s.ex * 4, y - hy * 3 + s.ey * 4)) return false;
+  // And nothing standing between the hanging side and the top: where a wall comes down on the end of a floor, that floor is behind it.
+  for (const up of [2, 13, 20]) {
+    if (crosses(x - hx * 4 + s.ex * up, y - hy * 4 + s.ey * up, cx + s.ex * (up - 2), cy + s.ey * (up - 2))) return false;
+  }
   ledge.x = x; ledge.y = y; ledge.nx = nx; ledge.ny = ny; ledge.seg = seg; ledge.mover = mover;
   return true;
 }

@@ -107,6 +107,7 @@ const STATIONS: [string, string, string, (p: Pen) => void][] = [
     p.line([[x + 480, -300], [x + 660, -300]]);
     p.line([[x + 700, -170], [x + 860, -170]]);
     p.line([[x + 1000, 0], [x + 1000, -150]]); // a bare wall, nothing on top
+    p.line([[x + 1200, -420], [x + 1200, -170], [x + 1050, -170]]); // a wall standing on a shelf's end: nothing to grab from the right
   }],
   ['crouch', 'Low ceilings', 'Run, hold down to slide under. Crawl through the long one.', (p) => {
     p.line([[-300, -200], [-300, 0], [3000, 0], [3000, -200]]);

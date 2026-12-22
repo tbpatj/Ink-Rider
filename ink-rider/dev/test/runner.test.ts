@@ -163,6 +163,27 @@ export const tests: Record<string, () => string | void> = {
     const h = on('lines', 1300).run('.', 0.3).run('r', 0.8); expect(h.s.gs < 200, `slowed, ${h.s.gs.toFixed(0)} at ${h.s.x.toFixed(0)}`);
     const o = on('lines', 1000, 0, -200).run('.', 0.8); let y = 0; o.run('.', 0.6, (r) => { y = Math.min(y, r.y); }); expect(y < -100, `thrown up, ${y.toFixed(0)}`);
   },
+  'no edge to grab where a wall stands on it'() {
+    // Down a wall with a floor behind its foot; the same with the floor bent, sloping, and with a gap under the wall too small to climb through.
+    const shapes: [string, Pt[][]][] = [
+      ['corner', [[[0, -400], [0, 0], [-400, 0]]]],
+      ['two lines', [[[0, -400], [0, 0]], [[0, 0], [-400, 0]]]],
+      ['sloping', [[[0, -400], [0, 0], [-400, -90]]]],
+      ['poking out', [[[0, -400], [0, 0]], [[6, 0], [-400, 0]]]],
+      ['a gap', [[[0, -400], [0, -14]], [[0, 0], [-400, 0]]]],
+    ];
+    for (const [name, lines] of shapes) for (const way of [1, -1]) for (const turn of [0, 1.1, Math.PI]) {
+      const segs = lines.flatMap((l) => line(l.map(([x, y]): Pt => [x * way, y])));
+      const s = flat([...segs, ...line([[-600, 500], [600, 500]])], 14 * way, -250, turn);
+      let hung = false;
+      s.run(way > 0 ? 'l' : 'r', 2.5, (r) => { if (r.mode === 'hang' || r.mode === 'climb') hung = true; });
+      expect(!hung, `no grab: ${name}, side ${way}, turned ${turn}`);
+    }
+    // The same corner with no wall on it is one.
+    let hung = false;
+    flat([...line([[0, 0], [-400, 0]]), ...line([[-600, 500], [600, 500]])], 20, 12).run('l', 1.5, (r) => { if (r.mode === 'hang') hung = true; });
+    expect(hung, 'an open edge still grabbed');
+  },
   'walks off a ledge and falls, a slow one too'() {
     for (const v of [130, 660]) {
       const s = flat([...line([[-500, 0], [200, 0], [200, 190]]), ...line([[200, 190], [2000, 190]])], 0).run('.', 0.3);
