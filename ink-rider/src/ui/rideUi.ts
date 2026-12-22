@@ -12,7 +12,7 @@ import { settings } from '../settings';
 import { room } from '../state';
 import { setIcon } from './icons';
 import { artSvg } from '../render/pickupArt';
-import { releaseTouch } from '../input/touchZones';
+import { padFingers, releaseTouch } from '../input/touchZones';
 import { dropTouchEdits } from '../input/canvasInput';
 
 /** Every drop-down menu. */
@@ -173,9 +173,11 @@ export function initRideButtons(): void {
   $('banner').onclick = () => { if (isOver()) togglePlay(); };
   $('vehicle').onclick = () => cycleVehicle();
   // A tap on the held item uses it, but not a finger of a pinch or pan that landed on it.
+  // A thumb on the ride buttons is no part of one.
   let chipFingers = 0;
-  $('heldItem').addEventListener('touchstart', (e) => { chipFingers = e.touches.length; }, { passive: true });
-  document.addEventListener('touchstart', (e) => { if (chipFingers) chipFingers = Math.max(chipFingers, e.touches.length); }, { capture: true, passive: true });
+  const others = (e: TouchEvent): number => e.touches.length - padFingers();
+  $('heldItem').addEventListener('touchstart', (e) => { chipFingers = others(e); }, { passive: true });
+  document.addEventListener('touchstart', (e) => { if (chipFingers) chipFingers = Math.max(chipFingers, others(e)); }, { capture: true, passive: true });
   $('heldItem').onclick = () => { const multi = chipFingers > 1; chipFingers = 0; if (!multi) useHeldItem(); };
   hands.changed = () => { shownPowers = '\u0000'; };
   // Keep focus off buttons so Space and Enter never "click" the last one pressed.

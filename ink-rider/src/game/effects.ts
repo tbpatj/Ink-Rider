@@ -93,6 +93,7 @@ export function fxLeft(b: Ride | null): [FxId, number, number][] {
 export function applyFx(b: Ride): void {
   b.gScale = hasFx(b, 'zerog') ? 0 : 1;
   b.damp = hasFx(b, 'frozen') ? FREEZE_DAMP : 0;
+  b.tough = hasFx(b, 'invincible');
 }
 
 /** The controls the ride gets this step: none while frozen, swapped while reversed. Never changes `keys`. */

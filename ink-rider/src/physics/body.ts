@@ -77,11 +77,14 @@ export interface Mover {
   flags: number;
   /** Something that wants to know we touched it (a tennis ball pops): onTouch gets it. -1 for nothing. */
   tag: number;
+  /** Which object it is part of (its id), and which of its parts: the same from step to step, though the list isn't. */
+  src: string;
+  part: number;
 }
 
 /** A blank mover, for the lists to reuse. */
 export const blankMover = (): Mover => ({
-  shape: SEG, x1: 0, y1: 0, x2: 0, y2: 0, th: 0, vx1: 0, vy1: 0, vx2: 0, vy2: 0, ang: 0, spin: 0, notches: 0, notchR: 0, belt: 0, flags: 0, tag: -1,
+  shape: SEG, x1: 0, y1: 0, x2: 0, y2: 0, th: 0, vx1: 0, vy1: 0, vx2: 0, vy2: 0, ang: 0, spin: 0, notches: 0, notchR: 0, belt: 0, flags: 0, tag: -1, src: '', part: 0,
 });
 
 /** Does it move (not counting a belt's surface or a disc's spin)? */
@@ -200,6 +203,8 @@ export interface Ride {
   gScale: number;
   /** Extra share of speed lost per step, in the air too (frozen). */
   damp: number;
+  /** Spikes don't hurt (a taco): someone on foot walks on them. */
+  tough?: boolean;
   /**
    * Share of gravity on the ride as a whole this step: gScale times the
    * fields it's in (zero-G bubbles), weighted by mass. What hover pads,

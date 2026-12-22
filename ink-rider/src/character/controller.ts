@@ -15,7 +15,7 @@ import { rideType } from '../track/content';
 import { findLedge, ledge } from './ledge';
 import type { Ev, Run } from './state';
 import { TUNE as T } from './tuning';
-import { blocked, corner, crosses, faceAt, gather, hits, kills, knocks, lineSolid, ray, rayHit, soft, sweep, swept, touching, type Hit } from './world';
+import { blocked, corner, crosses, faceAt, gather, hits, isPart, kills, knocks, lineSolid, ray, rayHit, soft, sweep, swept, touching, type Hit } from './world';
 
 const RAD = Math.PI / 180;
 const cosd = (a: number): number => Math.cos(a * RAD);
@@ -51,7 +51,7 @@ export function newRun(b: Ride): Run {
     crouch: false, slide: false, roll: false, skid: false, pushT: 0, key: 0, keyDir: 1, want: 0,
     buffer: 0, coyote: 0, noSnap: 0, lock: 0, keep: 0, keepT: 0,
     jumping: false, lofted: false, airT: 0, calm: 0, wall: 0, wallT: 0, sliding: false, slideT: 0, peel: 0,
-    lx: 0, ly: 0, lnx: ex, lny: ey, side: 1, ledgeSeg: null, ledgeMover: false, ledgeT: 0, climbT: 0, fromX: 0, fromY: 0,
+    lx: 0, ly: 0, lnx: ex, lny: ey, side: 1, ledgeSeg: null, ledgeMover: false, ledgeSrc: '', ledgePart: 0, ledgeT: 0, climbT: 0, fromX: 0, fromY: 0,
     goodX: 0, goodY: 0, good: false, kill: false, crush: false, ev: '', evT: -9, evV: 0, evN: 0, hop: 0,
   };
 }
@@ -248,6 +248,9 @@ function bounce(h: Hit): boolean {
   return true;
 }
 
+/** Spikes that hurt: with a taco they're ground like any other. */
+const deadly = (h: Hit): boolean => !R.tough && kills(h);
+
 const jumpHeld = (): boolean => !!(K.jump || K.gas);
 
 // ---- On the ground
@@ -368,7 +371,7 @@ function run(dist: number): void {
     if (L === Infinity) { S.x += dx * rem; S.y += dy * rem; smooth(rem); return; }
     S.x += dx * L; S.y += dy * L; smooth(L); rem -= L;
     S.vx = dx * Math.abs(S.gs); S.vy = dy * Math.abs(S.gs); // for what it hits
-    if (soft(met) || kills(met)) { S.gs = 0; return; }
+    if (soft(met) || deadly(met)) { S.gs = 0; return; }
     if (bounce(met)) return;
     if (part === 0 && !met.vertex && upSlope()) continue;
     if (part === 0 && stepUp(dx, dy, rem)) return;
@@ -408,7 +411,7 @@ function stepUp(dx: number, dy: number, rem: number): boolean {
   if (sweepBody(dx, dy, on) === Infinity) {
     S.x += dx * on; S.y += dy * on;
     const L = sweep(S.x, S.y, FOOT_R, -nx, -ny, up + 1);
-    if (L < Infinity && !soft(swept) && !kills(swept) && (swept.vertex || swept.nx * nx + swept.ny * ny > cosd(50))) {
+    if (L < Infinity && !soft(swept) && !deadly(swept) && (swept.vertex || swept.nx * nx + swept.ny * ny > cosd(50))) {
       S.x -= nx * L; S.y -= ny * L;
       S.hop += up - L;
       smooth(on);
@@ -632,7 +635,7 @@ function fly(): void {
     if (L === Infinity) { S.x += S.vx * t; S.y += S.vy * t; return; }
     S.x += dx * L; S.y += dy * L; t -= L / v;
     if (bounce(met)) continue;
-    if (!soft(met) && !kills(met) && S.noSnap <= 0 && settle(met)) { lineType = met.type; return; }
+    if (!soft(met) && !deadly(met) && S.noSnap <= 0 && settle(met)) { lineType = met.type; return; }
     if (part && nudge(met)) continue;
     // Along it: only the speed into it (as it moves) goes.
     const vn = (S.vx - met.vx / DT) * met.nx + (S.vy - met.vy / DT) * met.ny;
@@ -689,7 +692,7 @@ function walls(a: number, hx: number, hy: number): void {
     const h = c ? shape[c - 1][0] : 0, r = c ? shape[c - 1][1] : FOOT_R, n = touching(S.x + S.ux * h, S.y + S.uy * h, r + 5);
     for (let i = 0; i < n; i++) {
       const q = hits[i], up = q.nx * S.ex + q.ny * S.ey;
-      if (q.vertex || soft(q) || kills(q) || q.bouncy || up > 0.42 || up < -0.42) continue;
+      if (q.vertex || soft(q) || deadly(q) || q.bouncy || up > 0.42 || up < -0.42) continue;
       if (q.d - r < near) { near = q.d - r; side = Math.sign(q.nx * hx + q.ny * hy); honey = q.type === 'h'; slope = up; }
     }
   }
@@ -765,18 +768,22 @@ function grab(a: number, hx: number, hy: number): void {
   const x = ledge.x - hx * side * HANG_OUT - S.ex * HANG_UP, y = ledge.y - hy * side * HANG_OUT - S.ey * HANG_UP;
   if (!fits(STAND, x, y, S.ex, S.ey) || blocked(x, y, FOOT_R, 3) || crosses(S.x, S.y, x, y)) return;
   S.mode = 'hang';
-  S.lx = ledge.x; S.ly = ledge.y; S.lnx = ledge.nx; S.lny = ledge.ny; S.side = side; S.ledgeSeg = ledge.seg; S.ledgeMover = ledge.mover;
+  S.lx = ledge.x; S.ly = ledge.y; S.lnx = ledge.nx; S.lny = ledge.ny; S.side = side; S.ledgeSeg = ledge.seg; S.ledgeMover = ledge.mover; S.ledgeSrc = ledge.src; S.ledgePart = ledge.part;
   S.crouch = S.slide = S.roll = S.sliding = S.jumping = S.lofted = false;
   S.climbT = 0; S.gs = 0; S.airT = 0;
   R.dir = side;
   event('grab', -up);
 }
 
+/** Does the body, hanging here, overlap anything but what it hangs from? As much as grab() lets it. */
+const hangs = (x: number, y: number): boolean =>
+  !blocked(x, y, FOOT_R, 3, S) && STAND.every(([h, r]) => !blocked(x + S.ux * h, y + S.uy * h, r, 1, S));
+
 /** Is what we hold still there? It takes us along if it moves. */
 function holds(): boolean {
   if (S.ledgeMover) {
     const n = touching(S.lx, S.ly, 12);
-    for (let i = 0; i < n; i++) if (hits[i].mover && !soft(hits[i])) {
+    for (let i = 0; i < n; i++) if (isPart(hits[i], S.ledgeSrc, S.ledgePart)) {
       S.lx += hits[i].vx; S.ly += hits[i].vy; S.x += hits[i].vx; S.y += hits[i].vy; S.fromX += hits[i].vx; S.fromY += hits[i].vy;
       S.cvx = hits[i].vx / DT; S.cvy = hits[i].vy / DT;
       return true;
@@ -794,12 +801,15 @@ function letGo(): void {
 }
 
 function hang(): void {
+  const wasX = S.x, wasY = S.y;
   if (!holds() || R.damp) { letGo(); return; }
   const hx = -S.ey, hy = S.ex;
   let a = (K.right ? 1 : 0) - (K.left ? 1 : 0);
   if (hx * S.rx + hy * S.ry < -0.35) a = -a;
   S.want = a;
   const tx = S.lx - hx * S.side * HANG_OUT - S.ex * HANG_UP, ty = S.ly - hy * S.side * HANG_OUT - S.ey * HANG_UP, k = 1 - Math.exp(-45 * DT);
+  // It has taken us into the ground or a wall (or one came to us): we stay on this side of it.
+  if (!hangs(tx, ty)) { S.x = wasX; S.y = wasY; letGo(); return; }
   S.x += (tx - S.x) * k; S.y += (ty - S.y) * k;
   S.vx = S.cvx; S.vy = S.cvy;
   S.airT += DT; // how long we've hung, for the animation
@@ -809,7 +819,9 @@ function hang(): void {
 }
 
 function climb(): void {
+  const wasX = S.x, wasY = S.y;
   if (!holds()) { letGo(); return; }
+  if (crosses(wasX, wasY, S.x, S.y)) { S.x = wasX; S.y = wasY; letGo(); return; } // carried into something
   const hx = -S.ey, hy = S.ex;
   S.climbT += DT;
   const k = Math.min(1, S.climbT / T.climbTime);

@@ -108,6 +108,8 @@ function hitMover(m: Mover, x: number, y: number, reach: number): void {
 export const kills = (h: Hit): boolean => h.mover !== null && (h.mover.flags & KILL) !== 0;
 /** Knocks us over (a wrecking ball, a tennis ball). */
 export const knocks = (h: Hit): boolean => h.mover !== null && (h.mover.flags & HITS) !== 0;
+/** Is it this part of this object? */
+export const isPart = (h: Hit, src: string, part: number): boolean => h.mover !== null && h.mover.src === src && h.mover.part === part;
 /** A bumper: it throws you off by itself, never ground. */
 export const soft = (h: Hit): boolean => h.mover !== null && (h.mover.flags & SOFT) !== 0;
 
@@ -160,10 +162,10 @@ export function ray(x: number, y: number, dx: number, dy: number, max: number): 
   return best;
 }
 
-/** Does a circle at (x, y) overlap anything solid (bumpers aside) by more than `slack`? */
-export function blocked(x: number, y: number, r: number, slack = 0.5): boolean {
+/** Does a circle at (x, y) overlap anything solid (bumpers aside) by more than `slack`? `but`: not counting this moving thing. */
+export function blocked(x: number, y: number, r: number, slack = 0.5, but?: { ledgeMover: boolean; ledgeSrc: string; ledgePart: number }): boolean {
   const n = touching(x, y, r - slack);
-  for (let i = 0; i < n; i++) if (!soft(hits[i])) return true;
+  for (let i = 0; i < n; i++) if (!soft(hits[i]) && !(but?.ledgeMover && isPart(hits[i], but.ledgeSrc, but.ledgePart))) return true;
   return false;
 }
 

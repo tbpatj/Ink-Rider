@@ -56,7 +56,7 @@ function next(shape: Mover['shape']): Mover {
   const m = (out[n++] ??= blankMover());
   m.shape = shape;
   m.vx1 = m.vy1 = m.vx2 = m.vy2 = m.ang = m.spin = m.notches = m.notchR = m.belt = m.flags = 0;
-  m.tag = -1;
+  m.tag = -1; m.src = ''; m.part = 0;
   return m;
 }
 

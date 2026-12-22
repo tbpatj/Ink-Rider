@@ -474,6 +474,7 @@ export function prepareStep(b: Ride): void {
         }
       }
     }
+    for (let i = start; i < end; i++) { list[i].src = o.id; list[i].part = i - start; }
     // Keep only the parts near the ride.
     let w = start;
     for (let i = start; i < end; i++) {

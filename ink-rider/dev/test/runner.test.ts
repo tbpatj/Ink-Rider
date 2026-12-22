@@ -2,7 +2,7 @@
 import { expect, flat, line, near, on, put, clear, Sim, trace } from './lib';
 import { arcPts, curve, type Pt } from '../playground/course';
 import { TUNE } from '../../src/character/tuning';
-import { BALL, blankMover, CIRCLE, fields, HITS, movers, SEG, type Field } from '../../src/physics/body';
+import { BALL, blankMover, CIRCLE, fields, HITS, KILL, movers, SEG, type Field, type Mover } from '../../src/physics/body';
 import { DT } from '../../src/physics/constants';
 import { BALL_R, PEND_R, PLAT_TH } from '../../src/track/objects';
 import { segs } from '../../src/track/track';
@@ -233,6 +233,39 @@ export const tests: Record<string, () => string | void> = {
       got.push(`${vx},${vy}${tilt ? ' tilted' : ''} ${way}: ${hung ? 'hung' : '-'}${on ? ' on' : ''}`);
     }
     expect(got.every((g) => g.endsWith('hung on')), `every one grabbed and climbed: ${got.join('; ')}`);
+  },
+  'hanging, it is not carried through floors or walls, nor off by something else, and never by a ball'() {
+    const plank = (x: number, y: number, vx: number, vy: number, src: string): Mover => Object.assign(blankMover(), { shape: SEG, x1: x, y1: y, x2: x + 108, y2: y, th: PLAT_TH, vx1: vx * DT, vx2: vx * DT, vy1: vy * DT, vy2: vy * DT, src });
+    for (const keys of ['.', 'r']) {
+      // Down on to a floor, and sideways into a wall.
+      const s = flat(line([[-9000, 60], [9000, 60]])); let cy = -36, hung = false;
+      s.s.vy = 90; s.before = () => { cy += 90 * DT; movers.list[0] = plank(20, cy, 0, 90, 'a'); movers.n = 1; };
+      s.run('r', 0.05, (r) => { hung ||= r.mode === 'hang'; }); expect(hung, 'hangs');
+      s.run(keys, 2.5, (r) => { expect(r.y < 53, `stays over the floor (${keys}): ${r.y.toFixed(0)}`); });
+    }
+    const w = flat([...line([[-900, 900], [900, 900]]), ...line([[-80, -300], [-80, 300]])]); let wx = 20;
+    w.before = () => { wx -= 90 * DT; movers.list[0] = plank(wx, -36, -90, 0, 'a'); movers.n = 1; };
+    w.run('r', 0.05); expect(w.s.mode === 'hang', 'hangs');
+    w.run('.', 1.5, (r) => { expect(r.x > -73, `stays on its side of the wall: ${r.x.toFixed(0)}`); });
+    // Another platform passes its hands.
+    const o = flat(line([[-900, 900], [900, 900]])); let ox = 400;
+    o.before = () => { ox -= 200 * DT; movers.list[0] = plank(ox, -52, -200, 0, 'b'); movers.list[1] = plank(20, -36, 0, 0, 'a'); movers.n = 2; };
+    o.run('r', 0.05); expect(o.s.mode === 'hang', 'hangs');
+    o.run('.', 3, (r) => { expect(r.mode !== 'hang' || Math.abs(r.x) < 8, `not carried off: ${r.x.toFixed(0)}`); });
+    for (let x0 = 24; x0 < 60; x0 += 4) for (let y0 = -60; y0 <= -20; y0 += 5) for (const v of [0, -100, -300]) {
+      const b = flat(line([[-900, 900], [900, 900]])); let bx = x0;
+      b.before = () => { bx += v * DT; movers.list[0] = Object.assign(blankMover(), { shape: BALL, x1: bx, x2: bx, y1: y0, y2: y0, th: BALL_R, vx1: v * DT, vx2: v * DT, flags: HITS }); movers.n = 1; };
+      b.run('r', 0.15, (r) => { expect(r.mode !== 'hang', `no hanging from a ball at ${x0},${y0}`); });
+    }
+  },
+  'with a taco it runs over spikes, lands on them and jumps off'() {
+    const spikes = (): void => { movers.list[0] = Object.assign(blankMover(), { shape: SEG, x1: 200, y1: -4, x2: 700, y2: -4, th: 5, flags: KILL }); movers.n = 1; };
+    const s = flat(FLOOR).run('.', 0.1); s.b.tough = true; s.before = spikes;
+    s.run('r', 2); expect(s.s.x > 750, `over them: ${s.s.x.toFixed(0)}`);
+    const t = flat(FLOOR, 400, -80); t.b.tough = true; t.before = spikes;
+    t.run('.', 0.8); expect(t.s.mode === 'ground', 'stands on them');
+    let top = 0; t.jump('.', 0.4, (r) => { top = Math.min(top, r.y); }); expect(top < -80, `jumps off them: ${top.toFixed(0)}`);
+    const n = flat(FLOOR).run('.', 0.1); n.before = spikes; n.run('r', 1); expect(n.crashed === 'kill', 'without one they kill');
   },
   'keeps its momentum out of a zero-G bubble'() {
     const bubble = { shape: CIRCLE, cx: 0, cy: -130, ux: 1, uy: 0, hl: 150, hw: 150, g: 0, wind: 0, drag: 0, feather: 20 } as Field;

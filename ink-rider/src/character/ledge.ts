@@ -5,10 +5,10 @@
 import { SEG } from '../physics/body';
 import type { Seg } from '../track/track';
 import type { Run } from './state';
-import { blocked, crosses, kills, ray, rayHit, soft } from './world';
+import { blocked, crosses, kills, knocks, ray, rayHit, soft } from './world';
 
 /** The edge found by the last findLedge that found one. */
-export const ledge = { x: 0, y: 0, nx: 0, ny: 0, seg: null as Seg | null, mover: false, /** How far it moves this step, px. */ vx: 0, vy: 0 };
+export const ledge = { x: 0, y: 0, nx: 0, ny: 0, seg: null as Seg | null, mover: false, /** Which moving thing (Mover.src, part). */ src: '', part: 0, /** How far it moves this step, px. */ vx: 0, vy: 0 };
 
 /** How far ahead (from the foot's centre) we look for its top, and from how far up down to where. */
 const OUT = 21, FROM = 58, TO = 22;
@@ -23,8 +23,8 @@ const top = (s: Run, bx: number, by: number, hx: number, hy: number, out: number
 export function findLedge(s: Run, side: number, hx0: number, hy0: number): boolean {
   const hx = hx0 * side, hy = hy0 * side, bx = s.x + s.ex * FROM, by = s.y + s.ey * FROM;
   let d = top(s, bx, by, hx, hy, OUT, FROM - TO);
-  if (d === Infinity || rayHit.bouncy || soft(rayHit) || kills(rayHit)) return false;
-  const nx = rayHit.nx, ny = rayHit.ny, seg = rayHit.seg, mover = !!rayHit.mover, vx = rayHit.vx, vy = rayHit.vy;
+  if (d === Infinity || rayHit.bouncy || soft(rayHit) || kills(rayHit) || knocks(rayHit)) return false;
+  const nx = rayHit.nx, ny = rayHit.ny, seg = rayHit.seg, mover = !!rayHit.mover, src = rayHit.mover?.src ?? '', part = rayHit.mover?.part ?? 0, vx = rayHit.vx, vy = rayHit.vy;
   // A platform's ends are round: they stick out past its top by half its thickness. We hang clear of that.
   const round = rayHit.mover?.shape === SEG ? Math.max(0, rayHit.mover.th - 2) : 0;
   if (nx * s.ex + ny * s.ey < FLAT) return false;
@@ -45,6 +45,6 @@ export function findLedge(s: Run, side: number, hx0: number, hy0: number): boole
   for (const up of [2, 13, 20]) {
     if (crosses(x - hx * 4 + s.ex * up, y - hy * 4 + s.ey * up, cx + s.ex * (up - 2), cy + s.ey * (up - 2))) return false;
   }
-  ledge.x = x; ledge.y = y; ledge.nx = nx; ledge.ny = ny; ledge.seg = seg; ledge.mover = mover; ledge.vx = vx; ledge.vy = vy;
+  ledge.x = x; ledge.y = y; ledge.nx = nx; ledge.ny = ny; ledge.seg = seg; ledge.mover = mover; ledge.src = src; ledge.part = part; ledge.vx = vx; ledge.vy = vy;
   return true;
 }

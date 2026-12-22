@@ -79,6 +79,9 @@ export interface Run {
   side: number;
   ledgeSeg: Seg | null;
   ledgeMover: boolean;
+  /** Which moving thing it is (Mover.src, part). */
+  ledgeSrc: string;
+  ledgePart: number;
   ledgeT: number;
   climbT: number;
   fromX: number;

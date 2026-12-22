@@ -116,7 +116,7 @@ export const raceHidden = (id: string | null): boolean =>
 
 export const raceMapName = (o: RaceOpts = race.opts): string => (o.map === CUSTOM_MAP ? 'Custom map' : o.map ? prettyName(o.map) : 'No map');
 /** The map's name, and the laps when there's more than one. */
-export const raceTitle = (o: RaceOpts = race.opts): string => `${raceMapName(o)}${o.laps > 1 ? ` · ${o.laps} laps` : ''}`;
+export const raceTitle = (): string => `${raceMapName()}${raceLaps() > 1 ? ` · ${raceLaps()} laps` : ''}`;
 /** Checkpoints on the race's map; 0 while nobody we've heard from has it (progress then shows as none). */
 export const checkpointCount = (): number => Math.max(0, race.cpN);
 
@@ -125,13 +125,15 @@ export const checkpointCount = (): number => Math.max(0, race.cpN);
 // lap that's checkpoints passed (and the finish), as before laps.
 
 export const gatesPerLap = (): number => checkpointCount() + 1;
+/** Times round. Without checkpoints a lap can't be told from rocking over the line, so it's one. */
+export const raceLaps = (): number => (race.cpN === 0 ? 1 : race.opts.laps);
 /** Every gate in the race: the last is the final finish line. */
-export const totalGates = (): number => race.opts.laps * gatesPerLap();
+export const totalGates = (): number => raceLaps() * gatesPerLap();
 export const progressOf = (id: string): number => race.progress.get(id) || 0;
 
 /** Which lap (1-based, at most the race's laps) and how many of its checkpoints. */
 export function splitProgress(p: number): { lap: number; cp: number } {
-  const g = gatesPerLap(), lap = Math.min(race.opts.laps, Math.floor(p / g) + 1);
+  const g = gatesPerLap(), lap = Math.min(raceLaps(), Math.floor(p / g) + 1);
   return { lap, cp: Math.min(checkpointCount(), p - (lap - 1) * g) };
 }
 
@@ -330,7 +332,7 @@ function onFinishLine(): 'stop' | 'go-on' | 'not-yet' {
     toast(`Not yet: ${need} checkpoint${need === 1 ? '' : 's'} to go`);
     return 'not-yet';
   }
-  const { lap } = splitProgress(progressOf(room.me as string)), laps = race.opts.laps;
+  const { lap } = splitProgress(progressOf(room.me as string)), laps = raceLaps();
   if (lap >= laps) return 'stop';
   const now = performance.now(), lapTime = (now - race.lapAt) / 1000;
   race.lapAt = now;
@@ -354,7 +356,7 @@ function onFinish(ride: Ride): void {
   race.done.set(room.me as string, t);
   race.progress.set(room.me as string, totalGates());
   flushClaims(); // what we took on the way counts: it must reach them before we're done
-  gameMsg({ k: 'finish', t, v: ride.v, n: race.n, l: race.opts.laps });
+  gameMsg({ k: 'finish', t, v: ride.v, n: race.n, l: raceLaps() });
   applyPhaseRules(); // riding's over: watch
   raceEvents.changed();
 }
@@ -449,7 +451,8 @@ export function onRacePlayerMsg(from: string, d: Record<string, unknown>): boole
     // Every lap first: their own build counts them (an old one would stop
     // after one, and says nothing of laps). Not checked against the gates we
     // have for them: a missed `rcp` must never lose a real finish.
-    if (race.opts.laps > 1 && d.l !== race.opts.laps) return true;
+    // One lap is the race on a map without checkpoints (or we don't know yet that it's one).
+    if (race.opts.laps > 1 && d.l !== race.opts.laps && !(d.l === 1 && race.cpN <= 0)) return true;
     // No faster than the time since "go" (plus a little for the trip).
     race.done.set(from, Math.min(Math.max(0, d.t), r1((performance.now() - race.go) / 1000 + 2)));
     race.progress.set(from, totalGates());

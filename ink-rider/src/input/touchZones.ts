@@ -91,6 +91,9 @@ function press(id: number, site: Site, pad: Pad): void {
   apply();
 }
 
+/** How many fingers are on the pad. */
+export const padFingers = (): number => owners.size;
+
 /** Let go of every touch key: the pad hid, the page lost focus, the app went to the background. */
 export function releaseTouch(): void {
   if (!owners.size) return;
@@ -131,6 +134,7 @@ export function initTouchZones(): void {
     // Past the boundary by HYSTERESIS px: power distance changes by 2·d per px along the centres' line.
     if (power(s, p.x, p.y) + 2 * Math.hypot(s.x - cur.x, s.y - cur.y) * HYSTERESIS < power(cur, p.x, p.y)) {
       own.site = s;
+      if (s.key === 'gas' && onFoot()) queueJump(); // ▲ on foot is a jump, slid on to as well
       apply();
     }
   }, true);
