@@ -23,16 +23,16 @@
 //   rcp    {n, c}                           race: I've passed c checkpoints
 //   took   {e, l:[key, at, ...]}            pickups, mines, trap lines, balls used up (net/claims.ts)
 //   obj / objs / oedit                     objects put down, passed on, moved or re-set (track/objects.ts, net/objEdits.ts)
-//   blk    {e, l:[id,x,y,a,vx,vy,w,...]} / {e, h:[ids]}  loose blocks the sender moved, or put back (game/blocks.ts)
+//   blk    {e, l:[id,x,y,a,vx,vy,w,...], t:[ms,...]} / {e, h:[ids]}  loose blocks the sender moved, or put back (game/blocks.ts)
 //   fire / hit / bomb / bboom               shots and bombs (game/items.ts)
-//   blast  {x, y, r}                        an explosion to show (a missile on me)
+//   blast  {x, y, r, p?}                    an explosion to show (a missile on me); p: only a puff
 import { editor } from '../editor/editor';
 import { arrive, becameHost, menu, onMenuMsg, sendMenu } from '../mode/menu';
 import { applyRace, onRaceLeave, onRacePlayerMsg, raceOwnsTrack, sendRaceTo } from '../mode/race';
 import { applyVs, onVsLeave, onVsPlayerMsg, sendVsTo, versusOwnsTrack, vs } from '../mode/versus';
 import { MAP_OWNER } from '../config';
 import { onBlastMsg } from '../game/blasts';
-import { onBlocksMsg, sendBlocksTo } from '../game/blocks';
+import { onBlocksMsg, resendBlocks, sendBlocksTo } from '../game/blocks';
 import { onWeaponMsg } from '../game/items';
 import { game, spawn } from '../game/ride';
 import { VEHICLES, isVehicleId } from '../physics/vehicles';
@@ -142,7 +142,7 @@ export function onMessage(m: ServerMessage): void {
     }
     case 'throttled':
       sync.sendMs = Math.min(400, sync.sendMs * 2);
-      if (m.dropped) { resendClaims(); resendObjEdits(); } // a claim or an edit may have been one of them
+      if (m.dropped) { resendClaims(); resendObjEdits(); resendBlocks(); } // a claim, an edit or a block's resting place may have been one of them
       break;
   }
   renderHud();

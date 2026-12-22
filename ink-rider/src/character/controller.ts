@@ -133,8 +133,8 @@ function stand(ux: number, uy: number): boolean {
   return false;
 }
 
-/** A falling block with this much in it (mass × px/s) flattens us: iron from a storey up, never a crate. */
-const CRUSHING = 55000;
+/** A falling block with this much in it (mass × px/s) flattens us, if it's this fast and this heavy for its size: iron or stone from a storey up, never wood or foam. */
+const CRUSHING = 55000, CRUSH_SPEED = 350, CRUSH_DENSITY = 0.02;
 
 /** Push out of whatever overlaps us: something that moved, a line just drawn. */
 function pushOut(): void {
@@ -156,7 +156,7 @@ function pushOut(): void {
         if (b && q.mover) {
           // A loose block: it moves out of us as we do out of it. Stood under one, all of that is its to do.
           const ours = S.vx * q.nx + S.vy * q.ny, came = b.vx * q.nx + b.vy * q.ny - ours, down = S.mode === 'ground' && q.nx * S.nx + q.ny * S.ny < -0.5;
-          if (down && came * b.m > CRUSHING) { S.crush = true; return; }
+          if (down && came > CRUSH_SPEED && came * b.m > CRUSHING && b.m > CRUSH_DENSITY * 4 * b.hw * b.hh) { S.crush = true; return; }
           if (!(down && c && !S.crouch && b.m > RUNNER_M)) { // (a heavy one: duck, below)
             const took = giveWay(q.mover, q.qx, q.qy, q.nx, q.ny, depth, down ? Infinity : RUNNER_M, ours), by = depth - took;
             S.x += q.nx * by; S.y += q.ny * by; moved = by > 0.02 || moved;

@@ -26,13 +26,17 @@ animation goes by distance covered, so the feet don't slip; when it won't
 move, the runner strains on the spot.
 
 Blocks can be stood on, jumped off, grabbed by the edge and climbed. A heavy
-one falling from high up flattens the runner.
+one (stone or iron) falling from high up flattens the runner.
 
 ## Together (`src/game/blocks.ts`)
 
 Everyone steps every block for themselves. A block belongs to whoever moved it
 last, and they tell the others where it is ten times a second while it moves
 and once when it has come to rest. A new start puts all of them back.
+
+Blocks nobody touched (they fell, a pendulum hit them) are told of by the
+player with the lowest id among those riding. If the server drops a message,
+the resting places go out again.
 
 Two people pushing the same block at the same moment take turns owning it, so
 it may twitch a little.

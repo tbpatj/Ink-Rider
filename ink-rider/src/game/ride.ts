@@ -19,7 +19,7 @@ import { flags, poleDist2, type Checkpoint } from '../track/flags';
 import { trackBounds, type Bounds } from '../track/track';
 import { applyFx, clearFx, controlsFor, hasFx, mayJump } from './effects';
 import { prepareStep } from './hazards';
-import { resetBlocks, stepWithRide, tickBlocks } from './blocks';
+import { makeRoom, resetBlocks, stepWithRide, tickBlocks } from './blocks';
 import { clearWeapons, tickWeapons, touchBombs, useItem } from './items';
 import { setHeld } from './pickups';
 import { checkTouches } from './touches';
@@ -162,6 +162,7 @@ export function spawn(v: VehicleId, paused: boolean, atCheckpoint = false, at: S
     game.reached.clear();
     game.safe = [];
   }
+  makeRoom(game.ride.pts);
   plainSince = -1;
   // A parked spawn is a new start (a round, a phase, a screen): nothing in
   // flight. Hands empty too in free draw; a versus item carries over from

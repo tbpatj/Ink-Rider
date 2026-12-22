@@ -1,7 +1,7 @@
 // The loose blocks (src/physics/blocks.ts), without a screen: falling,
 // resting, stacking, and what the runner and the vehicles do to them.
 import { expect, flat, line, near, type Sim } from './lib';
-import { blocks, newBlock, stepBlocks, wake, type Block } from '../../src/physics/blocks';
+import { blocks, newBlock, sendHome, stepBlocks, UNTOUCHED, wake, within, type Block } from '../../src/physics/blocks';
 import { blankMover, createRide, HITS, BALL, CIRCLE, type Field, movers, NO_KEYS, SEG, step, type Mover, type Ride } from '../../src/physics/body';
 import { blockParts } from '../../src/physics/blocks';
 import { DT } from '../../src/physics/constants';
@@ -129,6 +129,25 @@ export const tests: Record<string, () => string | void> = {
       const s = world(FLOOR, 0); s.run('', 0.2); block(0, -330, 50, 50, d); s.run('', 1.5);
       expect(!!s.crashed === dead, `${dead ? 'crushed' : 'alive'}, got ${s.crashed}`);
       if (!dead) { s.run('r', 1.5); expect(s.s.x > 60, 'out from under it'); }
+    }
+  },
+  'big crates and foam dropped on the head never crush, big stone from high up does'() {
+    for (const [w, h, d, up, dead] of [[300, 200, D.wood, 20, false], [400, 400, D.foam, 20, false], [300, 200, D.wood, 300, false], [200, 200, D.stone, 10, false], [100, 100, D.stone, 300, true]] as const) {
+      const s = world(FLOOR, 0); s.run('', 0.2); block(0, -70 - up, w, h, d); s.run('', 1.5);
+      expect(!!s.crashed === dead, `${w}×${h} (${d}) from ${up}: ${dead ? 'crushed' : 'alive'}, got ${s.crashed}`);
+    }
+  },
+  'one asleep on another falls when that goes home'() {
+    world(FLOOR); const a = block(0, 0, 60, 60), top = block(300, -60, 40, 40);
+    a.x = 300; settle(1.5); near(top.y, -80, 1, 'on it'); expect(!top.awake, 'asleep');
+    sendHome(a); settle(1.5); near(top.y, -20, 1, 'down on the floor'); expect(within(a, 20, -50) && !within(a, 40, -30), 'the other back home');
+  },
+  'one block passes to who touched the other last, and never to who touched neither'() {
+    for (const [mineA, mineB, to] of [[1000, 5000, 'p'], [5000, 1000, '*'], [-1e9, -9e8, 'p']] as const) {
+      world(FLOOR); const a = block(0, 0, 40, 40), b = block(45, 0, 40, 40); settle(1);
+      for (const [q, o, m, v] of [[a, '*', mineA, 400], [b, 'p', mineB, 100]] as const) { wake(q); q.owner = o; q.mine = m; q.vx = v; }
+      settle(0.1);
+      expect(b.owner === to, `${mineA}, ${mineB}: theirs to be ${to}'s, got ${b.owner}`); if (mineA < UNTOUCHED) expect(a.owner === '*', 'ours to stay ours');
     }
   },
   'a wrecking ball sends one flying'() {

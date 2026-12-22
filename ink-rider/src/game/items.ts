@@ -28,7 +28,7 @@ import { closestOnSeg, near, rayToLine, type Seg } from '../track/track';
 import { room } from '../state';
 import { riderAt } from '../net/remote';
 import { r1, segDist2, type Vec } from '../util/math';
-import { addBlast } from './blasts';
+import { addBlast, addPuff } from './blasts';
 import { pruneMissiles } from './hazards';
 import { addFx, FX, hurt, mayJump, TOUCH_LIFT } from './effects';
 import { toast } from '../ui/toast';
@@ -317,7 +317,7 @@ export function touchBombs(b: Ride, finished: boolean): void {
 }
 
 function boltHits(b: Ride, bolt: Bolt): void {
-  addBlast(b.pts[0].x, b.pts[0].y, 26);
+  addPuff(b.pts[0].x, b.pts[0].y, 26);
   if (bolt.w === 'laser') hurt(b, { crash: true, from: { x: b.pts[0].x - bolt.dx * 40, y: b.pts[0].y - bolt.dy * 40 }, power: LASER_KNOCK * bolt.p });
   else { const fx = bolt.w === 'zgblast' ? 'zerog' : 'frozen'; addFx(b, fx, FX[fx].dur * bolt.p); }
 }

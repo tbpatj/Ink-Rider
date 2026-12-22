@@ -61,7 +61,7 @@ export interface Block {
   quiet: number;
   /** Ways it's held: normals of what it rests on that can't move. */
   braces: number[];
-  /** Who moved it last (a player's id, '' nobody), and when we last did (performance.now()). */
+  /** Who moved it last (a player's id, '' nobody), and when they did (performance.now(); long before UNTOUCHED: it only fell to them to tell of it). */
   owner: string;
   mine: number;
   /** Shown this far off from where it is, dying away (a correction from someone else). */
@@ -95,9 +95,24 @@ const SIDE_TH = 2;
 
 function turnTo(b: Block, a: number): void { b.a = a; b.c = Math.cos(a); b.s = Math.sin(a); }
 
+/** Block.mine below this: whoever it belongs to never touched it. */
+export const UNTOUCHED = -1e8;
+
+/** It's about to be put somewhere else: what sleeps against it may have nothing under it then. */
+export function wakeRound(b: Block): void {
+  for (const o of blocks.values()) if (o !== b && !o.awake && !o.home && !apart(o, b)) wake(o);
+}
+
+/** Is (x, y) within it? */
+export function within(b: Block, x: number, y: number): boolean {
+  const dx = x - b.x, dy = y - b.y;
+  return Math.abs(dx * b.c + dy * b.s) < b.hw && Math.abs(dy * b.c - dx * b.s) < b.hh;
+}
+
 /** Back where it was put down, still. */
 export function sendHome(b: Block): void {
   const d = b.def;
+  if (!b.home) wakeRound(b);
   b.x = b.px = d.x; b.y = b.py = d.y; turnTo(b, d.a); b.pa = d.a;
   b.vx = b.vy = b.w = 0; b.quiet = 0; b.braces.length = 0;
   b.home = true; b.lost = false; b.awake = false; b.owner = ''; b.mine = -1e9; b.ex = b.ey = b.ea = 0;
@@ -401,7 +416,7 @@ export function stepBlocks(parts: Mover[], n: number, fields: Field[]): void {
       if (braced(c.b, c.nx, c.ny) && !braced(c.a, c.nx, c.ny)) c.a.braces.push(-c.nx, -c.ny);
     }
     // One we moved moves others: they're ours to tell of too.
-    if (c.a.mine !== c.b.mine && moving(c.a) && moving(c.b)) { const [f, t] = c.a.mine > c.b.mine ? [c.a, c.b] : [c.b, c.a]; t.mine = f.mine; t.owner = f.owner; }
+    if (c.a.mine !== c.b.mine && Math.max(c.a.mine, c.b.mine) > UNTOUCHED && moving(c.a) && moving(c.b)) { const [f, t] = c.a.mine > c.b.mine ? [c.a, c.b] : [c.b, c.a]; t.mine = f.mine; t.owner = f.owner; }
   }
 
   for (const b of live) { b.x += b.vx * DT; b.y += b.vy * DT; turnTo(b, b.a + b.w * DT); }
