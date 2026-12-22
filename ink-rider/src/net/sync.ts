@@ -3,7 +3,8 @@
 import { editor } from '../editor/editor';
 import { fxPoseBits } from '../game/effects';
 import { heldCannon, inCannon } from '../game/gadgets';
-import { game } from '../game/ride';
+import { lookWire } from '../character/anim/look';
+import { game, ourLook } from '../game/ride';
 import { room } from '../state';
 import { objs, objWire } from '../track/objects';
 import { segs } from '../track/track';
@@ -32,6 +33,8 @@ export interface PoseMessage extends GameMessage {
   q: number[];
   /** Effects on us (game/effects.ts FX bits), left out when none. */
   f?: number;
+  /** On foot: what our runner is doing (character/anim/look.ts lookWire), for the others to animate it by. */
+  a?: number[];
   /** The cannon we're sitting in (its object id), left out when none: others draw our head in its mouth. */
   n?: string;
 }
@@ -99,8 +102,10 @@ function poseMsg(): PoseMessage | null {
   const ride = game.ride;
   if (!ride) return null;
   const f = fxPoseBits(ride), n = inCannon(ride) ? heldCannon()?.id : undefined;
+  const look = ourLook(ride);
   return {
     ...(f ? { f } : {}),
+    ...(look ? { a: lookWire(look) } : {}),
     ...(n ? { n } : {}),
     k: 'pose', v: ride.v, d: ride.dir, c: ride.crashed ? 1 : 0, z: ride.paused || ride.lost || game.finished ? 1 : 0,
     // The first point in world units, the rest relative to it: short numbers
@@ -116,12 +121,16 @@ export function sendPose(to?: string): void {
   if (m && room.code) gameMsg(m, to);
 }
 
+/** Does the runner do something else now (a new state or event), or the same quite differently (speeds, slope)? */
+const lookChanged = (a?: number[], b?: number[]): boolean =>
+  !a !== !b || (!!a && !!b && a.some((v, i) => Math.abs(v - b[i]) >= (i >= 1 && i <= 3 ? 4 : 1)));
+
 /**
  * Moved enough to be worth sending? Half a pixel while riding; a full one
  * after a crash, where the ragdoll keeps wobbling slightly for a few seconds.
  */
 function poseChanged(a: PoseMessage, b: PoseMessage | null): boolean {
-  if (!b || a.v !== b.v || a.d !== b.d || a.c !== b.c || a.z !== b.z || a.f !== b.f || a.n !== b.n || a.q.length !== b.q.length) return true;
+  if (!b || a.v !== b.v || a.d !== b.d || a.c !== b.c || a.z !== b.z || a.f !== b.f || a.n !== b.n || lookChanged(a.a, b.a) || a.q.length !== b.q.length) return true;
   const min = a.c ? 1 : 0.5;
   return a.q.some((v, i) => Math.abs(v - b.q[i]) >= min);
 }

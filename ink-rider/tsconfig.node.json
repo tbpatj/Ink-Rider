@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["vite.config.ts", "dev"]
+  "include": ["vite.config.ts", "dev/*.ts"]
 }

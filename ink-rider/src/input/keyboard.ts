@@ -1,7 +1,7 @@
 // Keyboard shortcuts, and guards that stop the page itself from zooming,
 // selecting or scrolling. The on-screen ride buttons are in touchZones.ts.
 import { $ } from '../dom';
-import { cycleVehicle, game, isOver, restart, resumeFollow, spacePressed, toCheckpoint, toggleOnion, togglePlay, turn, useHeldItem } from '../game/ride';
+import { cycleVehicle, game, isOver, onFoot, queueJump, restart, resumeFollow, spacePressed, toCheckpoint, toggleOnion, togglePlay, turn, useHeldItem } from '../game/ride';
 import { hold, releaseAll, type HoldKey } from './held';
 import { cycleFollow, raceSpectating } from '../mode/race';
 import { rules } from '../mode/rules';
@@ -46,10 +46,14 @@ function onKeyDown(e: KeyboardEvent): void {
   // Watching a race: ← and → pick who.
   if (raceSpectating() && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); cycleFollow(e.code === 'ArrowLeft' ? -1 : 1); return; }
   const key = KEYMAP[e.code];
-  if (key) { hold('keyboard', key, true); resumeFollow(); e.preventDefault(); return; }
+  if (key) {
+    // On foot, up is a jump, on the press alone; held, it jumps higher.
+    if (key === 'gas' && !e.repeat && onFoot()) queueJump();
+    hold('keyboard', key, true); resumeFollow(); e.preventDefault(); return;
+  }
   if (e.repeat) return;
   switch (e.code) {
-    case 'Space': e.preventDefault(); resumeFollow(); spacePressed(); break;
+    case 'Space': e.preventDefault(); resumeFollow(); hold('keyboard', 'jump', true); spacePressed(); break;
     case 'KeyP': togglePlay(); break;
     case 'KeyE': case 'KeyF': resumeFollow(); useHeldItem(); break;
     case 'Enter': case 'NumpadEnter': e.preventDefault(); toCheckpoint(); break;
@@ -76,7 +80,7 @@ function onKeyDown(e: KeyboardEvent): void {
 
 export function initKeyboard(): void {
   addEventListener('keydown', onKeyDown);
-  addEventListener('keyup', (e) => { const key = KEYMAP[e.code]; if (key) hold('keyboard', key, false); });
+  addEventListener('keyup', (e) => { const key = e.code === 'Space' ? 'jump' : KEYMAP[e.code]; if (key) hold('keyboard', key, false); });
   addEventListener('blur', () => releaseAll('keyboard'));
 }
 

@@ -6,6 +6,7 @@ import {
   AIR, BOOST, BOUNCE, BOUNCY, DT, G, BELT_GRIP, GRIP, GRIP_PULL, HILL_ASSIST, HILL_ASSIST_MAX, HILL_TOUCH_T, HONEY, HONEY_TOP, ITER, MAX_SPIN, MAX_V, POP, ROLL, RUB, SLIDE, SPIN_DRAG, SPRING_DAMP, STICK,
   STICK_REACH, TRAP_DELAY,
 } from './constants';
+import type { Run } from '../character/state';
 import { hasControls, isGroundKind, VEHICLES, type PointKind, type VehicleDef, type VehicleId } from './vehicles';
 
 /** What a point touched this step: the summed normal and the kinds of line. */
@@ -213,6 +214,8 @@ export interface Ride {
   gny: number;
   /** Ride time of the crash. */
   crashT: number;
+  /** A character's own state (character/controller.ts), made on its first step. */
+  run?: Run;
 }
 
 /** Why the rider came off: the head touched a line, something deadly, or a crush. */
@@ -250,6 +253,8 @@ export interface Controls {
   brake: boolean;
   left: boolean;
   right: boolean;
+  /** Jump held down (a character jumps higher for it). */
+  jump?: boolean;
 }
 
 /** What the sled's rider can do: nothing. */
@@ -317,7 +322,7 @@ export function liftClear(b: Ride): void {
 }
 
 /** Speed along honey after a step on it: always a little slower, much slower above HONEY_TOP. */
-function honeyed(vt: number): number {
+export function honeyed(vt: number): number {
   const top = HONEY_TOP * DT, a = Math.abs(vt) * (1 - HONEY);
   return Math.sign(vt) * (a > top ? Math.max(top, a * 0.97) : a);
 }

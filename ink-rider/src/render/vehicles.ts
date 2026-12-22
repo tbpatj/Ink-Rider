@@ -8,6 +8,7 @@ import type { Vec } from '../util/math';
 import { cam, worldUp } from './camera';
 import { drawOutlined } from './outline';
 import { drawRag, drawRider } from './person';
+import { drawRunner } from './runner';
 import { arcPts, dot, INK, limb, poly, SKIN } from './primitives';
 
 /** A point of a vehicle as drawn: ours from the physics, others' from their poses. */
@@ -26,6 +27,9 @@ export interface DrawPose {
   pts: PosePoint[];
   /** Effects on the rider (game/effects.ts FX bits), drawn as an outline. */
   fx?: number;
+  /** On foot: the animation's pose (character/anim/pose.ts), and how far round it faces (-1..1). */
+  body?: ArrayLike<number>;
+  face?: number;
   /** The cannon they're sitting in (object id), if any: drawn as their head in its mouth, not their vehicle. */
   cannon?: string;
 }
@@ -182,7 +186,7 @@ function drawHoverbike(pose: DrawPose, g: DrawFrame, color: string): void {
 
 const DRAW: Record<VehicleId, (pose: DrawPose, g: DrawFrame, color: string) => void> = {
   bike: drawBike, scooter: drawScooter, skateboard: drawSkateboard, wheelchair: drawWheelchair, truck: drawTruck,
-  sled: drawSled, hoverboard: drawHoverboard, hoverbike: drawHoverbike,
+  sled: drawSled, hoverboard: drawHoverboard, hoverbike: drawHoverbike, runner: (pose, _g, color) => drawRunner(pose, color),
 };
 
 /** How far a drawing reaches past its points (the rider's head over the frame), in world units. */
@@ -203,7 +207,7 @@ export function drawVehicle(pose: DrawPose, color: string, alpha: number, label:
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     DRAW[v](pose, g, color);
-    if (crashed && pts.length >= 13) drawRag(pts, color);
+    if (crashed && pts.length >= 13) drawRag(pts, color, !!def.character);
     ctx.restore();
   };
   if (outline) {

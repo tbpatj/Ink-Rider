@@ -1,3 +1,5 @@
+import type { Animator } from './character/anim/animator';
+import type { Look } from './character/anim/look';
 import type { VehicleId } from './physics/vehicles';
 import type { Vec } from './util/math';
 
@@ -20,6 +22,8 @@ export interface GhostSnap {
   fx: number;
   /** The cannon they're sitting in (object id), if any. */
   cannon?: string;
+  /** On foot: what their runner is doing. */
+  look?: Look;
 }
 
 /** Another player's vehicle as last received. */
@@ -28,6 +32,8 @@ export interface Ghost {
   /** Wheel angles, worked out from how far each wheel rolled. */
   ang: number[];
   prev?: Vec[];
+  /** Their runner's animation, when it last moved on (performance.now()) and where it was. */
+  anim?: { a: Animator; t: number; x: number; y: number };
 }
 
 export interface Peer {

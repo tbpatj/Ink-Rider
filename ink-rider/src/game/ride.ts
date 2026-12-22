@@ -7,8 +7,11 @@ import { sendPose } from '../net/sync';
 import { clearLocalClaims, tickClaims } from '../net/claims';
 import { centre, createRide, jump, onGround, settle, step, traps, type Controls, type Foot, type HitWhy, type Ride } from '../physics/body';
 import { DT } from '../physics/constants';
-import { crash, turnAround } from '../physics/crash';
-import { hasControls, isGroundKind, VEHICLE_ORDER, type VehicleId } from '../physics/vehicles';
+import { MIDDLE, newRun, pressJump, stepRunner } from '../character/controller';
+import { characterPose, crash, turnAround } from '../physics/crash';
+import { hasControls, isGroundKind, VEHICLE_ORDER, VEHICLES, type VehicleId } from '../physics/vehicles';
+import { Animator } from '../character/anim/animator';
+import { bodyAt, lookOf, STILL, type Look } from '../character/anim/look';
 import { cam } from '../render/camera';
 import type { DrawPose } from '../render/vehicles';
 import { ONION_COUNTS, saveSettings, settings } from '../settings';
@@ -31,7 +34,7 @@ export const game = {
   ride: null as Ride | null,
   vehicle: 'bike' as VehicleId,
   /** Held controls, from the keyboard or the touch buttons. */
-  keys: { gas: false, brake: false, left: false, right: false } as Controls,
+  keys: { gas: false, brake: false, left: false, right: false, jump: false } as Controls,
   /** Checkpoints passed this run (drawn filled). */
   reached: new Set<string>(),
   /**
@@ -283,7 +286,7 @@ export function resumeFollow(): void {
 
 export function turn(): void {
   const ride = game.ride;
-  if (!ride || ride.crashed || !hasControls(ride.def)) return;
+  if (!ride || ride.crashed || !hasControls(ride.def) || ride.def.character) return; // on foot, the way you run is the way you face
   turnAround(ride);
   settle(ride); // turning moves points at once: don't draw them sliding across
   sendPose();
@@ -303,6 +306,9 @@ export const rideRunning = (): boolean => !!room.code && !!game.ride && !game.ri
 
 /** The ride is running: not parked, out or done. */
 export const riding = (): boolean => !!game.ride && !game.ride.paused && !isOver() && rules.ride !== 'off';
+
+/** Is our vehicle no vehicle at all, but a character on foot? */
+export const onFoot = (): boolean => !!VEHICLES[game.vehicle].character;
 
 /** Jump (Space, the touch button): kept a moment, so a press just before landing still hops. */
 export function queueJump(): void {
@@ -335,7 +341,14 @@ function onHit(b: Ride, why: HitWhy): void {
 function tryJump(b: Ride): void {
   if (!game.jumpAt) return;
   if (performance.now() - game.jumpAt > JUMP_BUFFER_MS || b.crashed) { game.jumpAt = 0; return; }
-  if (!mayJump(b) || !onGround(b, COYOTE)) return;
+  if (!mayJump(b)) return;
+  if (b.def.character) {
+    // The runner keeps its own grace times, and jumps off walls and ledges too.
+    pressJump(b, (performance.now() - game.jumpAt) / 1000);
+    game.jumpAt = 0;
+    return;
+  }
+  if (!onGround(b, COYOTE)) return;
   jump(b, HOP, true);
   game.jumpAt = 0;
 }
@@ -346,7 +359,8 @@ let skinSteps = 0;
 function recordSkin(b: Ride): void {
   if (++skinSteps < settings.onionGap * STEPS_PER_FRAME) return;
   skinSteps = 0;
-  game.trail.push({ v: b.v, dir: b.dir, crashed: b.crashed, pts: b.pts.map((p) => ({ x: p.x, y: p.y, kind: p.kind, ang: p.ang, r: p.r })) });
+  const look = ours?.b === b && !b.crashed ? { body: ours.anim.pose.slice(), face: ours.anim.face } : null;
+  game.trail.push({ ...look, v: b.v, dir: b.dir, crashed: b.crashed, pts: b.pts.map((p) => ({ x: p.x, y: p.y, kind: p.kind, ang: p.ang, r: p.r })) });
   if (game.trail.length > ONION_COUNTS[ONION_COUNTS.length - 1]) game.trail.shift();
 }
 
@@ -402,6 +416,16 @@ function finishCrossed(f: Vec, near: (f: Vec, reach?: number) => boolean): boole
 let acc = 0;
 let bounds: Bounds | null = null;
 
+/** One step of our ride: a character by its own controller while it's on its feet, everything else by the wheels and sticks. */
+function stepRide(b: Ride): void {
+  const keys = controlsFor(b, game.keys);
+  if (!b.def.character || b.crashed) { step(b, keys, onHit); return; }
+  // Which way is right on the screen: the camera turns with gravity if asked to.
+  const run = (b.run ??= newRun(b)), gl = Math.hypot(b.gx, b.gy) || 1;
+  if (settings.turnCam) { run.rx = b.gy / gl; run.ry = -b.gx / gl; } else { run.rx = 1; run.ry = 0; }
+  stepRunner(b, keys, onHit);
+}
+
 /** Is the ride moving (stepping the physics) right now? */
 const running = (b: Ride): boolean => !b.paused && !b.lost && !game.finished;
 
@@ -436,7 +460,7 @@ export function simulate(dt: number): number {
     }
     applyFx(ride); // zero-G, frozen
     tryJump(ride);
-    step(ride, controlsFor(ride, game.keys), onHit);
+    stepRide(ride);
     recordSafe(ride);
     checkTouches(ride); // pickups, mines, teleporters, cannons; a bumper's kick
     if (inCannon(ride)) game.jumpAt = 0; // just got in: a jump pressed before doesn't fire it
@@ -468,11 +492,26 @@ const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 export function ridePose(alpha: number): DrawPose | null {
   const b = game.ride;
   if (!b) return null;
-  return {
-    v: b.v, dir: b.dir, crashed: b.crashed,
-    pts: b.pts.map((p) => ({ x: lerp(p.px, p.x, alpha), y: lerp(p.py, p.y, alpha), kind: p.kind, ang: lerp(p.pang, p.ang, alpha), r: p.r })),
-  };
+  const pts = b.pts.map((p) => ({ x: lerp(p.px, p.x, alpha), y: lerp(p.py, p.y, alpha), kind: p.kind, ang: lerp(p.pang, p.ang, alpha), r: p.r }));
+  return { v: b.v, dir: b.dir, crashed: b.crashed, pts, ...animate(b, pts, alpha) };
 }
+
+/** Our runner's animation: one for each ride, on its own clock (it stops and slows with the ride). */
+let ours: { b: Ride; anim: Animator; look: Look; t: number } | null = null;
+const place = { x: 0, y: 0, ux: 0, uy: -1 };
+
+function animate(b: Ride, pts: DrawPose['pts'], alpha: number): Pick<DrawPose, 'body' | 'face'> {
+  if (!b.def.character || b.crashed) return {};
+  if (ours?.b !== b) ours = { b, anim: new Animator(), look: { ...STILL }, t: b.t };
+  const t = b.t + (alpha - 1) * DT, dt = Math.max(0, t - ours.t);
+  ours.t = Math.max(ours.t, t);
+  if (dt > 0 || ours.anim.pose[1] === 0) ours.anim.step(lookOf(b, ours.look), b.dir, bodyAt(pts, place), dt);
+  return { body: ours.anim.pose, face: ours.anim.face };
+}
+
+/** Our runner's look, for the others to animate it by (net/sync.ts). */
+export const ourLook = (b: Ride): Look | null => (b.def.character && !b.crashed && b.run ? lookOf(b, { ...(ours?.b === b ? ours.look : STILL) }) : null);
+
 
 /**
  * Where the camera aims, from the drawn pose: the middle of the wheels, or
@@ -481,6 +520,11 @@ export function ridePose(alpha: number): DrawPose | null {
 export function cameraTarget(pose: DrawPose): Vec | null {
   const b = game.ride;
   if (!b) return null;
+  if (b.def.character && !b.crashed) {
+    // The middle of the body: the feet swing about it when a jump rights it.
+    const [l, r, h] = pose.pts, mx = (l.x + r.x) / 2, my = (l.y + r.y) / 2, d = Math.hypot(h.x - mx, h.y - my) || 1;
+    return { x: mx + (h.x - mx) / d * MIDDLE, y: my + (h.y - my) / d * MIDDLE };
+  }
   const idx = b.crashed && pose.pts.length > 4 ? [2, 4] : [0, 1];
   return centre(idx.map((i) => ({ x: pose.pts[i].x, y: pose.pts[i].y, im: b.pts[i].im })));
 }
@@ -498,6 +542,8 @@ function playBounds(): Bounds {
 /** Keep the track's extent fresh, for "fell off"; and what the game does when a gadget moves the ride. */
 export function initBoundsLoop(): void {
   setInterval(() => { bounds = playBounds(); }, 1000);
+  // The pose our runner was last drawn in, for the ragdoll to start from.
+  characterPose.of = (b) => (ours?.b === b ? { p: ours.anim.pose, face: ours.anim.face } : null);
   gadgetHooks.moved = (b) => {
     if (b !== game.ride) return;
     // Somewhere new: no trail across the jump, the camera there at once, and everyone told before anything we take there.

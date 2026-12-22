@@ -99,6 +99,7 @@ export function applyFx(b: Ride): void {
 export function controlsFor(b: Ride, keys: Readonly<Controls>): Readonly<Controls> {
   if (hasFx(b, 'frozen')) return NO_KEYS;
   if (!hasFx(b, 'reverse')) return keys;
+  if (b.def.character) return { ...keys, left: keys.right, right: keys.left }; // jump stays jump
   return { gas: keys.brake, brake: keys.gas, left: keys.right, right: keys.left };
 }
 

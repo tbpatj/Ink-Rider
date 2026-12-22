@@ -10,12 +10,13 @@
 // A light head keeps the tall riders' centre of mass low, so a wheelie or a
 // steep climb does not flip them over backwards.
 // Point kinds: wheels roll; skids (sled runners) slide with little friction;
-// hover pads float on a cushion above the nearest line (see `hover`).
+// hover pads float on a cushion above the nearest line (see `hover`); feet are
+// a character's, moved by its own controller (src/character/).
 
-export type PointKind = 'wheel' | 'skid' | 'hover' | 'head' | 'body' | 'rag';
+export type PointKind = 'wheel' | 'skid' | 'hover' | 'foot' | 'head' | 'body' | 'rag';
 
 /** Points that stand on the track. */
-export const isGroundKind = (k: PointKind): boolean => k === 'wheel' || k === 'skid' || k === 'hover';
+export const isGroundKind = (k: PointKind): boolean => k === 'wheel' || k === 'skid' || k === 'hover' || k === 'foot';
 
 /**
  * A hover cushion: each pad is pushed away from the nearest line within
@@ -57,6 +58,8 @@ export interface VehicleDef {
   /** False for vehicles you only ride along on (the sled): no gas, brake, lean or turn. */
   controls?: boolean;
   hover?: HoverDef;
+  /** On foot: src/character/ moves it instead of the wheels and sticks, until it crashes. */
+  character?: boolean;
   // Ride feel; each falls back to physics/constants.ts when left out.
   /** Damping on the soft springs, per second (SPRING_DAMP). */
   springDamp?: number;
@@ -66,7 +69,7 @@ export interface VehicleDef {
   hillAssist?: number;
 }
 
-export type VehicleId = 'bike' | 'scooter' | 'skateboard' | 'wheelchair' | 'truck' | 'sled' | 'hoverboard' | 'hoverbike';
+export type VehicleId = 'bike' | 'scooter' | 'skateboard' | 'wheelchair' | 'truck' | 'sled' | 'hoverboard' | 'hoverbike' | 'runner';
 
 const HEAD_M = 0.45;
 
@@ -134,10 +137,19 @@ export const VEHICLES: Record<VehicleId, VehicleDef> = {
           { x: 8, y: -46, r: 7, m: HEAD_M, kind: 'head' }],
     sticks: [[0, 1, 1], [0, 2, 0.12], [1, 2, 0.12]], top: 55, frame: [0, 12],
   },
+  // On foot. The two feet stand either side of the middle of the foot circle
+  // (character/controller.ts), the head above them; the sticks only close the
+  // body for rideTouches and the ragdoll. crash false: a bumped head is no
+  // crash, and turning round only turns `dir`; spikes and shots still are.
+  runner: {
+    name: 'Runner', crash: false, mirror: true, drive: 'both', accel: 0, topSpeed: 0, brake: 0, lean: 0, character: true,
+    pts: [{ x: -4, y: 0, r: 11, kind: 'foot' }, { x: 4, y: 0, r: 11, kind: 'foot' }, { x: 0, y: -39, r: 8, kind: 'head' }],
+    sticks: [[0, 1, 1], [0, 2, 1], [1, 2, 1]], top: 50,
+  },
 };
 
 /** The order V steps through. */
-export const VEHICLE_ORDER: VehicleId[] = ['bike', 'scooter', 'skateboard', 'wheelchair', 'truck', 'sled', 'hoverboard', 'hoverbike'];
+export const VEHICLE_ORDER: VehicleId[] = ['bike', 'scooter', 'skateboard', 'wheelchair', 'truck', 'sled', 'hoverboard', 'hoverbike', 'runner'];
 
 export const isVehicleId = (v: unknown): v is VehicleId => typeof v === 'string' && Object.hasOwn(VEHICLES, v);
 

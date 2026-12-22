@@ -8,10 +8,17 @@ then the results),
 **Free draw** (a blank canvas) or **Load a map**.
 
 Draw a track together and ride it live on a bike, scooter, skateboard,
-wheelchair, truck, sled, hoverboard or hover bike, with everyone else in the
-room riding at the same time. Flags mark the start, checkpoints and a finish;
+wheelchair, truck, sled, hoverboard or hover bike, or on foot as a runner, with
+everyone else in the room riding at the same time. Flags mark the start, checkpoints and a finish;
 pausing shows an onion skin of where you just were. Space (or the touch
 button above the lean buttons) hops; P pauses.
+
+The runner builds up speed, runs up curves, walls and round loops, skids when
+turned, slides and rolls down slopes (hold down), jumps (hold for higher), jumps
+off walls, slides down them, and grabs and climbs edges. It works with every line
+type, object and item. To try it all out, `pnpm dev` and open `/?playground`:
+a course with a stretch for everything, slow motion and the numbers to tune;
+`/?playground=gallery` shows every animation frame by frame.
 
 Objects go on the track with the object tool: spikes, moving and swinging
 platforms, gates, pendulums, ball and homing-missile launchers, a ferris
@@ -63,6 +70,7 @@ pnpm dev         # http://localhost:5173, with a local mock rooms server
 pnpm build       # typecheck, then build dist/index.html
 pnpm preview     # serve the built file (mock rooms server included)
 pnpm typecheck
+pnpm test        # the runner: how it moves, how it is animated
 ```
 
 `pnpm dev` and `pnpm preview` include `dev/mockRooms.ts`, a stand-in for the
@@ -123,6 +131,7 @@ src/settings.ts       the player's preferences (grid, names, onion skin), kept i
 src/state.ts          the room: who we are, the host, the other players
 src/track/            segments + spatial grid, line types, flags, objects and pickups (tables), object settings (objProps.ts), content filters, wire format, .wsgame maps
 src/physics/          Verlet points and sticks, vehicles, crash ragdoll, rider joints
+src/character/        the runner: its controller, tuning (tuning.ts), and its animation (anim/)
 src/mode/rules.ts     what the player may do now (free draw = everything); the rest of the code checks it
 src/mode/menu.ts      the room's screen ("main-menu:1", "versus:maps", ...), synced from the host
 src/mode/versus.ts    versus: rounds, phases, ink, points, spectating; the host drives the timers
@@ -139,9 +148,10 @@ src/input/            canvas pointer/touch/pinch/wheel, keyboard and touch butto
 src/render/           camera, drawing a frame (scene.ts), track, vehicles, riders, cursors
 src/ui/               lobby, main menu, vehicle picker, versus HUD and scores, race HUD and results, screen layout, room panel, toolbar and its menus, ride controls, map and clear cards, the select panel, icons, toast
 src/styles/           CSS, split in its original cascade order
+dev/playground/       dev-only course and animation sheet for the runner; dev/test/ its tests (`pnpm test`)
 dev/mockRooms.ts      dev-only rooms server
 dev/resources.ts      dev-only stand-in for the /games page's resources; dev/mapThumbs.mjs draws map pictures
-docs/                 the map file format (map-format.md); design notes (the main menu and versus plan, the race plan, multiplayer sync, the select tool)
+docs/                 the map file format (map-format.md); design notes (the runner and its animation, the main menu and versus plan, the race plan, multiplayer sync, the select tool)
 ```
 
 Modules have no side effects on import; `main.ts` calls each `init*()` in

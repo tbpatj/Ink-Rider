@@ -1,6 +1,8 @@
 import { centre, newPoint, oldCentre, type Ride } from './body';
 import { frameOf } from './frame';
-import { RIDER, riderJoints } from './rider';
+import { CLIPS } from '../character/anim/clips';
+import { CH, CLIP_N, jointsOf, newJoints, newPose } from '../character/anim/pose';
+import { RIDER, riderJoints, type Joints } from './rider';
 
 /**
  * The ragdoll's joints, in the order they are added after the wheels (0-1)
@@ -15,6 +17,21 @@ const RAG_SIZE: Record<RagJoint, [number, number]> = {
   en: [3, 0.5], hn: [2.5, 0.35], ef: [3, 0.5], hf: [2.5, 0.35],
 };
 
+/** The pose a character is drawn in, for its ragdoll to start from (game/ride.ts knows it). */
+export const characterPose: { of: (b: Ride) => { p: ArrayLike<number>; face: number } | null } = { of: () => null };
+
+/** A character's joints as drawn, as a rider's; its head point goes to where the head is drawn. */
+function runnerJoints(b: Ride): Joints {
+  const [l, r, H] = b.pts, x = (l.x + r.x) / 2, y = (l.y + r.y) / 2, d = Math.hypot(H.x - x, H.y - y) || 1, now = characterPose.of(b);
+  const p = newPose();
+  p.set(now?.p ?? CLIPS.idle.data.subarray(0, CLIP_N));
+  p[CH.squash] = 0; // bones keep their length
+  const j = jointsOf(p, x, y, (H.x - x) / d, (H.y - y) / d, (now?.face ?? b.dir) < 0 ? -1 : 1, newJoints());
+  const vx = H.x - H.ox, vy = H.y - H.oy;
+  H.x = H.px = j.H.x; H.y = H.py = j.H.y; H.ox = H.x - vx; H.oy = H.y - vy;
+  return { neck: j.neck, sh: j.sh, hip: j.hip, knees: [j.kneeN, j.kneeF], feet: [j.footN, j.footF], elbows: [j.elN, j.elF], hands: [j.handN, j.handF] };
+}
+
 /**
  * Crash: the rider comes off as a ragdoll. Every joint of the drawn pose
  * becomes a physics point (head, shoulders, hips, knees, feet, elbows, hands)
@@ -25,9 +42,9 @@ export function crash(b: Ride): void {
   b.crashed = true;
   b.crashes++;
   const rider = RIDER[b.v];
-  if (!rider) return; // only vehicles with a rider can crash
+  if (!rider && !b.def.character) return; // only vehicles with a rider can crash
   const g = frameOf(b.pts, b.dir, b.def), H = b.pts[2];
-  const J = riderJoints(g, H, rider(b.pts, g));
+  const J = rider ? riderJoints(g, H, rider(b.pts, g)) : runnerJoints(b);
   const at = { sh: J.sh, hip: J.hip, kn: J.knees[0], fn: J.feet[0], kf: J.knees[1], ff: J.feet[1],
                en: J.elbows[0], hn: J.hands[0], ef: J.elbows[1], hf: J.hands[1] };
   const v = centre(b.pts), o = oldCentre(b.pts);
@@ -50,6 +67,15 @@ export function crash(b: Ride): void {
   bone('sh', 'en'); bone('en', 'hn'); bone('sh', 'ef'); bone('ef', 'hf');
   const soft: [RagJoint, RagJoint][] = [['hip', 'fn'], ['hip', 'ff'], ['sh', 'hn'], ['sh', 'hf'], ['sh', 'kn'], ['sh', 'kf']];
   for (const [a, c] of soft) bone(a, c, 0.03);
+  if (b.def.character) {
+    // The two feet points have been carried by the body: now they're the ragdoll's own feet.
+    b.sticks = b.sticks.filter((s) => s[0] !== 0 || s[1] !== 1);
+    for (const [i, foot] of [[0, idx.fn], [1, idx.ff]]) {
+      const p = b.pts[i], f = b.pts[foot];
+      p.x = f.x; p.y = f.y; p.ox = f.ox; p.oy = f.oy; p.r = f.r; p.kind = 'rag'; p.foot = null;
+      b.sticks.push([i, foot, 0, 1]);
+    }
+  }
   if (b.def.frame) { // point 13: the vehicle's frame, braced to both wheels
     const p = g.Q(...b.def.frame), [R, F] = b.pts, n = b.pts.length;
     b.pts.push(newPoint(n, p.x, p.y, p.x - (R.x - R.ox + F.x - F.ox) / 2, p.y - (R.y - R.oy + F.y - F.oy) / 2, 4, 1, 'body'));

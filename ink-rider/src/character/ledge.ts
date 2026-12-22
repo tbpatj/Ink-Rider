@@ -1,0 +1,43 @@
+// Finding an edge to hang from: the end of something flat enough to stand on,
+// between the chest and just over the head, a little way ahead. Works on a
+// box's corner, a single floating line's end and a platform's alike. The bare
+// tip of a wall isn't one: there's nothing to stand on.
+import type { Seg } from '../track/track';
+import type { Run } from './state';
+import { blocked, crosses, kills, ray, rayHit, soft } from './world';
+
+/** The edge found by the last findLedge that found one. */
+export const ledge = { x: 0, y: 0, nx: 0, ny: 0, seg: null as Seg | null, mover: false };
+
+/** How far ahead (from the foot's centre) we look for its top, and from how far up down to where. */
+const OUT = 21, FROM = 58, TO = 22;
+/** Flat enough to pull up on to (cosine from up). */
+const FLAT = Math.cos((40 * Math.PI) / 180);
+
+/** The top of what's `out` px ahead: how far down from FROM, or Infinity. */
+const top = (s: Run, bx: number, by: number, hx: number, hy: number, out: number, max: number): number =>
+  ray(bx + hx * out, by + hy * out, -s.ex, -s.ey, max);
+
+/** Is there an edge to grab on `side` (along the level (hx, hy))? Into `ledge`. */
+export function findLedge(s: Run, side: number, hx0: number, hy0: number): boolean {
+  const hx = hx0 * side, hy = hy0 * side, bx = s.x + s.ex * FROM, by = s.y + s.ey * FROM;
+  let d = top(s, bx, by, hx, hy, OUT, FROM - TO);
+  if (d === Infinity || rayHit.bouncy || soft(rayHit) || kills(rayHit)) return false;
+  const nx = rayHit.nx, ny = rayHit.ny, seg = rayHit.seg, mover = !!rayHit.mover;
+  if (nx * s.ex + ny * s.ey < FLAT) return false;
+  // Back towards us to its edge.
+  let out = OUT, edge = false;
+  for (; out > 3; out -= 1.5) {
+    const e = top(s, bx, by, hx, hy, out - 1.5, FROM - TO + 12);
+    if (e > d + 5) { edge = true; break; }
+    d = e;
+  }
+  if (!edge) return false;
+  const x = bx + hx * out - s.ex * d, y = by + hy * out - s.ey * d;
+  // Room on top (crouched), and nothing between our head and the edge.
+  const cx = x + hx * 11 + nx * 11.5, cy = y + hy * 11 + ny * 11.5;
+  if (blocked(cx, cy, 11, 1.5) || blocked(cx + s.ex * 13, cy + s.ey * 13, 8, 1)) return false;
+  if (crosses(s.x + s.ux * 39, s.y + s.uy * 39, x - hx * 3 + s.ex * 4, y - hy * 3 + s.ey * 4)) return false;
+  ledge.x = x; ledge.y = y; ledge.nx = nx; ledge.ny = ny; ledge.seg = seg; ledge.mover = mover;
+  return true;
+}

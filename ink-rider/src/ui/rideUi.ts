@@ -1,7 +1,7 @@
 // The ride bar (play/pause, onion skin, restart, vehicle), the ride stats,
 // the crash and finish banner, and the on-screen ride buttons for touch screens.
 import { $, coarsePointer } from '../dom';
-import { cycleVehicle, game, isOver, restart, rideRunning, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay, useHeldItem } from '../game/ride';
+import { cycleVehicle, game, isOver, onFoot, restart, rideRunning, savedCheckpoint, toCheckpoint, toggleOnion, togglePlay, useHeldItem } from '../game/ride';
 import { FX, fxLeft } from '../game/effects';
 import { hands } from '../game/pickups';
 import { ITEMS } from '../track/pickups';
@@ -32,6 +32,7 @@ export function toggleMenu(id: string): boolean {
 
 const KEYS_HELP = '<kbd>↑</kbd> gas <kbd>↓</kbd> brake <kbd>←</kbd><kbd>→</kbd> lean <kbd>Z</kbd> turn <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause';
 const SLED_HELP = 'No steering: hold on! <kbd>Space</kbd> jump <kbd>E</kbd> item <kbd>P</kbd> pause';
+const FOOT_HELP = '<kbd>←</kbd><kbd>→</kbd> run <kbd>Space</kbd> or <kbd>↑</kbd> jump (hold: higher) <kbd>↓</kbd> crouch, slide <kbd>E</kbd> item <kbd>P</kbd> pause';
 /** Enter and R, unless a crash puts you back by itself (crashBack: no checkpoint to go back to). */
 const backHelp = (): string => (rules.crashBack === null ? ' <kbd>Enter</kbd> checkpoint <kbd>R</kbd> restart' : ' <kbd>R</kbd> restart');
 
@@ -55,15 +56,19 @@ export function updateRideUi(): void {
   vb.title = `Vehicle: ${VEHICLES[game.vehicle].name} (V to switch)`;
   for (const el of [b, onion, $('toCp'), $('restart'), vb]) el.setAttribute('aria-label', el.title);
   const inRoom = !!room.code;
-  const controls = hasControls(VEHICLES[game.vehicle]);
+  const controls = hasControls(VEHICLES[game.vehicle]), foot = onFoot();
   $('rideInfo').hidden = !inRoom || !ride || (ride.paused && ride.t === 0);
-  $('keysHelp').innerHTML = (controls ? KEYS_HELP : SLED_HELP) + backHelp();
+  $('keysHelp').innerHTML = (foot ? FOOT_HELP : controls ? KEYS_HELP : SLED_HELP) + backHelp();
   const ridingTouch = rideRunning() && coarsePointer();
   // Out of the round or finished in a race: nothing left to steer, and the buttons would cover the watch list.
   const raceOver = rules.ride === 'off' || (rules.ride === 'race' && (game.finished || !!ride?.lost));
   $('touch').hidden = !ridingTouch || raceOver;
   if ($('touch').hidden) releaseTouch(); // no thumb holds a key it can no longer see
   $('touch').classList.toggle('jumpOnly', !controls);
+  $('touch').classList.toggle('foot', foot); // no turn button, and ▲ is the jump
+  for (const [k, ride, walk] of [['gas', 'Gas', 'Jump'], ['brake', 'Brake', 'Crouch or slide'], ['left', 'Lean back', 'Run left'], ['right', 'Lean forward', 'Run right']]) {
+    document.querySelector(`#touch [data-key=${k}]`)?.setAttribute('aria-label', foot ? walk : ride);
+  }
   document.body.classList.toggle('riding-touch', ridingTouch);
   if (ridingTouch) { closeMenus(); dropTouchEdits(); } // and a finger already drawing stops
   const banner = $('banner');

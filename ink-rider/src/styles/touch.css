@@ -22,4 +22,6 @@ body.riding-touch #ride { top:calc(8px + env(safe-area-inset-top)); bottom:auto;
 #touch .lr [data-key=left] { grid-column:1; grid-row:2; }
 #touch .lr [data-key=right] { grid-column:2; grid-row:2; }
 /* A sled has nothing to steer, but it may still hop. */
+/* On foot the jump is ▲, under the other thumb than left and right, and there is no turning round. */
+#touch.foot [data-key=turn], #touch.foot [data-key=jump] { visibility:hidden; }
 #touch.jumpOnly .act, #touch.jumpOnly [data-key=left], #touch.jumpOnly [data-key=right] { visibility:hidden; }

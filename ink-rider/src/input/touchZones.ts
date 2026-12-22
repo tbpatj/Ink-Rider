@@ -11,11 +11,11 @@
 // Only touches that land on the track are claimed: the held item, the
 // banner and other controls keep theirs.
 import { $ } from '../dom';
-import { queueJump, resumeFollow, turn } from '../game/ride';
+import { onFoot, queueJump, resumeFollow, turn } from '../game/ride';
 import { hideTip } from '../ui/tapTip';
 import { hold, type HoldKey } from './held';
 
-type Key = HoldKey | 'turn' | 'jump';
+type Key = HoldKey | 'turn';
 
 export interface Site { key: Key; x: number; y: number; r: number }
 
@@ -80,14 +80,14 @@ function apply(): void {
   for (const b of document.querySelectorAll<HTMLElement>('#touch button[data-key]')) {
     const k = b.dataset.key as Key;
     b.classList.toggle('held', held.has(k));
-    if (!isTap(k)) hold('touch', k, held.has(k));
+    if (k !== 'turn') hold('touch', k, held.has(k)); // a jump held jumps higher on foot; nothing else asks
   }
 }
 
 function press(id: number, site: Site, pad: Pad): void {
   owners.set(id, { site, pad });
   resumeFollow();
-  if (site.key === 'turn') turn(); else if (site.key === 'jump') queueJump();
+  if (site.key === 'turn') turn(); else if (site.key === 'jump' || (site.key === 'gas' && onFoot())) queueJump();
   apply();
 }
 
